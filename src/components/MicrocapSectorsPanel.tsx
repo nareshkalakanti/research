@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import {
   REVIEW_SCORE_HEADERS,
