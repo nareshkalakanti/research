@@ -26335,6 +26335,38 @@ button.tab { font-family: inherit; }
 .mcs-score-table .vx-score {
   min-width: 3.6rem;
 }
+/* Same quiet list as Portfolio review — no cell grid. */
+.mcs-score-table {
+  border-collapse: collapse;
+}
+.mcs-score-table th,
+.mcs-score-table td {
+  border: 0;
+  border-left: 0;
+  border-right: 0;
+}
+.mcs-score-table th {
+  border-bottom: 1px solid color-mix(in srgb, var(--vx-line, var(--line)) 70%, transparent);
+}
+.mcs-score-table td {
+  border-bottom: 1px solid color-mix(in srgb, var(--vx-line, var(--line)) 35%, transparent);
+}
+/* Top tab: one row fill (not per-cell — that drew vertical seams). */
+.mcs-score-table tbody tr.mcs-stock-row--top {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--mcs-up, #0f766e) 16%, transparent) 0%,
+    color-mix(in srgb, var(--mcs-up, #0f766e) 16%, transparent) var(--mcs-fill, 0%),
+    transparent var(--mcs-fill, 0%)
+  );
+  background-repeat: no-repeat;
+}
+.mcs-score-table tbody tr.mcs-stock-row--top td {
+  background: transparent;
+}
+.mcs-score-table tbody tr.mcs-stock-row--top:hover td {
+  background: transparent;
+}
 .mcs-div-cell { vertical-align: middle; }
 /* Same capsule chrome as Value → Portfolio review (vx-score). */
 .mcs-score {

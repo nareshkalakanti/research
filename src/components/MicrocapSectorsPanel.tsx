@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import {
   REVIEW_SCORE_HEADERS,
@@ -184,6 +184,7 @@ function StocksBelow({
   minN,
   minMcap,
   maxMcap,
+  from,
   onClose,
 }: {
   sel: Sel;
@@ -191,6 +192,8 @@ function StocksBelow({
   minN: number;
   minMcap: number;
   maxMcap: number;
+  /** Top tab: return row fill + auto portfolio scores. Board: no auto-score. */
+  from: "board" | "top";
   onClose: () => void;
 }) {
   const [data, setData] = useState<StocksData | null>(null);
@@ -206,6 +209,7 @@ function StocksBelow({
   const [scorePoll, setScorePoll] = useState(0);
   const [scoreDrawer, setScoreDrawer] = useState<{ row: ReviewScoreRow; kind: ReviewDrawerKind } | null>(null);
   const closeScoreDrawer = useCallback(() => setScoreDrawer(null), []);
+  const autoScore = from === "top";
 
   useEffect(() => {
     let live = true;
@@ -252,12 +256,12 @@ function StocksBelow({
     if (!tickerKey) return;
     let live = true;
     const list = tickerKey.split(",");
-    // Auto-queue missing scores (idempotent if a slow job is already running).
+    // Top: auto-queue missing scores. Board: load saved only (no scan/auto-score).
     void fetch("/api/watchlist/scores", {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tickers: list, all: list, score: true }),
+      body: JSON.stringify({ tickers: list, all: list, ...(autoScore ? { score: true } : {}) }),
     })
       .then((r) => r.json())
       .then(
@@ -285,14 +289,15 @@ function StocksBelow({
     return () => {
       live = false;
     };
-  }, [tickerKey, scorePoll]);
+  }, [tickerKey, scorePoll, autoScore]);
 
   const scoreJobRunning = !!scoreMeta?.job?.running;
   useEffect(() => {
+    if (!autoScore) return;
     if (!scoreJobRunning && !(scoreMeta && scoreMeta.missing > 0 && scoreMeta.paused)) return;
     const t = window.setTimeout(() => setScorePoll((n) => n + 1), scoreJobRunning ? 8_000 : 30_000);
     return () => window.clearTimeout(t);
-  }, [scoreJobRunning, scoreMeta, scorePoll]);
+  }, [autoScore, scoreJobRunning, scoreMeta, scorePoll]);
 
   useEffect(() => {
     const onFilled = () => setReloadToken((n) => n + 1);
@@ -309,6 +314,14 @@ function StocksBelow({
     }
     return m;
   }, [tickers, scores]);
+
+  /** Top only: scale row fill to the strongest 12M in this leaf list. */
+  const topFillMax = useMemo(() => {
+    if (from !== "top" || !data?.ok) return 0;
+    let m = 0;
+    for (const s of data.stocks) if (s.ret_1y > m) m = s.ret_1y;
+    return m > 0 ? m : 0;
+  }, [from, data]);
 
   const title =
     sel.industry == null
@@ -330,7 +343,7 @@ function StocksBelow({
           Close
         </button>
       </div>
-      {data?.ok && data.stocks.length ? (
+      {data?.ok && data.stocks.length && autoScore ? (
         <div className="mcs-score-top" aria-label="Portfolio metrics">
           <p className="vx-hint mcs-score-status">
             {scoreMeta
@@ -386,8 +399,20 @@ function StocksBelow({
             <tbody>
               {data.stocks.map((s: MicrocapStockRow) => {
                 const sc = scores[s.ticker.toUpperCase()];
+                const fillPct =
+                  from === "top" && topFillMax > 0
+                    ? Math.max(6, Math.min(100, (Math.max(0, s.ret_1y) / topFillMax) * 100))
+                    : 0;
                 return (
-                  <tr key={s.ticker}>
+                  <tr
+                    key={s.ticker}
+                    className={from === "top" ? "mcs-stock-row mcs-stock-row--top" : undefined}
+                    style={
+                      from === "top"
+                        ? ({ ["--mcs-fill" as string]: `${fillPct}%` } as CSSProperties)
+                        : undefined
+                    }
+                  >
                     <td>
                       <a className="vx-co" href={tradingviewUrl(s.ticker, s.market)} target="_blank" rel="noopener noreferrer">
                         {s.name}
@@ -408,8 +433,14 @@ function StocksBelow({
                       <Ret n={s.ret_1y} />
                     </td>
                     <ReviewScoreCells
-                      r={sc}
-                      pending={sc ? undefined : scoreMeta?.job?.running ? "Scoring…" : "—"}
+                      r={sc && sc.scored >= 0 ? sc : null}
+                      pending={
+                        sc && sc.scored >= 0
+                          ? undefined
+                          : autoScore && scoreMeta?.job?.running
+                            ? "Scoring…"
+                            : "—"
+                      }
                       onOpen={(row, kind) => setScoreDrawer({ row, kind })}
                     />
                   </tr>
@@ -875,6 +906,7 @@ export function MicrocapSectorsPanel() {
                           minN={minN}
                           minMcap={minMcapClamped}
                           maxMcap={maxMcap}
+                          from="top"
                           onClose={() => setSel(null)}
                         />
                       ) : null}
@@ -900,6 +932,7 @@ export function MicrocapSectorsPanel() {
                     minN={minN}
                     minMcap={minMcapClamped}
                     maxMcap={maxMcap}
+                    from="board"
                     onClose={() => setSel(null)}
                   />
                 ) : null}
