@@ -7,6 +7,7 @@ import { fillHtIvFromYahoo } from "./sector-rotation-board";
 import { buildScannerData } from "./scanner";
 import { loadCachedQuartersSeries } from "./screener-quarters";
 import { rotationFetchYears } from "./sector-rotation-series";
+import { loadScreenerIndustryMap } from "./screener-industries";
 import { loadStockMaster } from "./stock-master";
 import { loadHtIvMap } from "./strategy/ht-store";
 import { isRightsOrPartlyPaid } from "./listing-name-match";
@@ -29,9 +30,23 @@ import { recoveryPeak, roce3yFromAnnual, sales3yFromAnnual } from "./value-legs-
 
 /**
  * Value page: the ranking universe (Sales growth 3Y, ROCE 3Y, P/B per stock,
- * StockScans industry) and Favour / Out of favour breadth (incl. Full Market).
+ * Screener.in sector › leaf) and Favour / Out of favour breadth (incl. Full Market).
  * Everything comes from stored data — no live fetches.
  */
+
+/** Intrinsic Value taxonomy = Screener.in sector › leaf (same as Micro Monopolies). */
+function valueTaxonomy(
+  ticker: string,
+  map?: ReturnType<typeof loadScreenerIndustryMap>,
+): { sector: string; industry: string } | null {
+  const row = (map ?? loadScreenerIndustryMap()).get(ticker.toUpperCase());
+  if (!row) return null;
+  const sector = (row.sector || "").trim();
+  if (!sector) return null;
+  const leaf = (row.sub_sector || "").trim() || (row.industry || "").trim();
+  if (!leaf) return null;
+  return { sector, industry: leaf };
+}
 
 /**
  * Screener annual series for every cached stock: 3-year sales CAGR (last FY vs
@@ -184,12 +199,13 @@ export type ValueUniverse = {
 
 const ok = (v: number | null | undefined): v is number => v != null && Number.isFinite(v);
 
-/** Same stocks and the same industry as the Scanner page, plus quality legs. */
+/** Same stocks as the Scanner page, labelled with Screener.in sector › leaf. */
 export function buildValueUniverse(_opts?: {
   /** Kept for callers; Portfolio names stay in Value (not filtered). */
   includePortfolio?: boolean;
 }): ValueUniverse {
   const scan = buildScannerData();
+  const screener = loadScreenerIndustryMap();
   const ht = loadHtIvMap();
   const rows: ValueStock[] = [];
   let asOf: string | null = null;
@@ -197,6 +213,9 @@ export function buildValueUniverse(_opts?: {
   for (const r of scan.rows) {
     // Rights entitlements / partly-paid lines are not separate companies.
     if (isRightsOrPartlyPaid(r.t, r.name)) continue;
+    const tax = valueTaxonomy(r.t, screener);
+    // Intrinsic Value industries must match Screener leaves (Cycle / Favour validation).
+    if (!tax) continue;
     const h = ht.get(r.t);
     const sc = legs.get(r.t);
     const mcapNow = r.mcap ?? h?.market_cap_cr ?? null;
@@ -227,8 +246,8 @@ export function buildValueUniverse(_opts?: {
       t: r.t,
       name: r.name,
       market: r.market || "NSE",
-      sector: r.sector,
-      industry: r.industry,
+      sector: tax.sector,
+      industry: tax.industry,
       mcap: r.mcap ?? (h?.market_cap_cr ?? null),
       web: r.web,
       sales3y,
@@ -327,6 +346,9 @@ export function valueLegsForTickers(
 export function valueLegsIncomplete(r: Pick<ValueStock, "sales3y" | "roce3y" | "pb">): boolean {
   return r.sales3y == null || r.roce3y == null || r.pb == null || r.pb <= 0;
 }
+
+/** Ranking math (client-safe module) — re-export for server callers / tests. */
+export { rankValueSet, type ValueRanked } from "./value-rank";
 
 /**
  * A gap worth fetching: legs incomplete, not explained by the company's own
@@ -480,10 +502,13 @@ export async function buildMarketScoreHistory(opts?: {
   }
 
   const master = loadStockMaster();
+  const screener = loadScreenerIndustryMap();
   const stocks = [...master.entries()].filter(([t, m]) => {
-    if (!m.tracked || !m.active || !m.industry || isRightsOrPartlyPaid(t, m.name)) return false;
+    if (!m.tracked || !m.active || isRightsOrPartlyPaid(t, m.name)) return false;
+    const tax = valueTaxonomy(t, screener);
+    if (!tax) return false;
     if (isMarket) return true;
-    return m.industry === industry;
+    return tax.industry === industry;
   });
   const years = rotationFetchYears();
   const seriesList = await runConcurrent(stocks, 8, async ([t, m]) => {
@@ -588,20 +613,23 @@ function median(xs: number[]): number | null {
 }
 
 /**
- * Breadth per StockScans industry: share of stocks trading above their 50-day
+ * Breadth per Screener.in leaf: share of stocks trading above their 50-day
  * average minus the share below it. +1 = every stock rising, −1 = every stock
  * falling. Uses the Rotation price cache (refreshed after each close).
  */
 export async function buildHeadwinds(opts?: { fresh?: boolean }): Promise<{ rows: WindRow[]; as_of: string | null }> {
   if (!opts?.fresh && windCache && Date.now() - windCache.at < 10 * 60_000) return windCache.data;
   const master = loadStockMaster();
+  const screener = loadScreenerIndustryMap();
   const stocks = [...master.entries()].filter(
-    ([t, m]) => m.tracked && m.active && m.industry && !isRightsOrPartlyPaid(t, m.name),
+    ([t, m]) => m.tracked && m.active && !isRightsOrPartlyPaid(t, m.name) && valueTaxonomy(t, screener),
   );
   const years = rotationFetchYears();
   let asOf: string | null = null;
   const stats = await runConcurrent(stocks, 8, async ([t, m]) => {
     try {
+      const tax = valueTaxonomy(t, screener);
+      if (!tax) return null;
       const bars = await rotationCloses(t, m.exchange || "NSE", years);
       if (bars.length < WIND.smaDays + 5) return null;
       const last = bars[bars.length - 1]!;
@@ -612,8 +640,8 @@ export async function buildHeadwinds(opts?: { fresh?: boolean }): Promise<{ rows
       const sma = smaCalendar(bars, bars.length - 1);
       if (sma == null) return null;
       return {
-        industry: m.industry!,
-        sector: m.sector,
+        industry: tax.industry,
+        sector: tax.sector,
         up: last.close > sma,
         ret3m: ret3mCalendar(bars),
       };
@@ -1109,9 +1137,16 @@ let cycleCache: { at: number; data: { rows: CycleRow[]; as_of: string | null } }
 export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ rows: CycleRow[]; as_of: string | null }> {
   if (!opts?.fresh && cycleCache && Date.now() - cycleCache.at < 30 * 60_000) return cycleCache.data;
   const scan = buildScannerData();
+  const screener = loadScreenerIndustryMap();
   const years = rotationFetchYears();
   let asOf: string | null = null;
-  const rows0 = scan.rows.filter((r) => r.industry && !isRightsOrPartlyPaid(r.t, r.name));
+  const rows0 = scan.rows
+    .filter((r) => !isRightsOrPartlyPaid(r.t, r.name))
+    .map((r) => {
+      const tax = valueTaxonomy(r.t, screener);
+      return tax ? { ...r, industry: tax.industry, sector: tax.sector } : null;
+    })
+    .filter((r): r is NonNullable<typeof r> => !!r && !!r.industry);
   const per = await runConcurrent(rows0, 8, async (r) => {
     if (!r.industry) return null;
     try {
@@ -1315,6 +1350,7 @@ export async function buildSectorValuation(opts?: {
 }> {
   if (!opts?.fresh && valCache && Date.now() - valCache.at < 30 * 60_000) return valCache.data;
   const scan = buildScannerData();
+  const screener = loadScreenerIndustryMap();
   const annual = new Map<string, { dates: string[]; eps: Array<number | null> }>();
   try {
     const db = openSqliteNamed("metrics.db", { readonly: true, wal: true });
@@ -1339,7 +1375,14 @@ export async function buildSectorValuation(opts?: {
   const years = rotationFetchYears();
   let asOf: string | null = null;
   const dayMs = 86_400_000;
-  const per = await runConcurrent(scan.rows, 8, async (r) => {
+  const valRows = scan.rows
+    .filter((r) => !isRightsOrPartlyPaid(r.t, r.name))
+    .map((r) => {
+      const tax = valueTaxonomy(r.t, screener);
+      return tax ? { ...r, industry: tax.industry, sector: tax.sector } : null;
+    })
+    .filter((r): r is NonNullable<typeof r> => !!r && !!r.industry);
+  const per = await runConcurrent(valRows, 8, async (r) => {
     const a = annual.get(r.t) as { dates: string[]; eps: Array<number | null>; sales?: Array<number | null> } | undefined;
     if (!a || !r.industry || isRightsOrPartlyPaid(r.t, r.name)) return null;
     try {
@@ -1439,8 +1482,8 @@ export async function buildSectorValuation(opts?: {
     }
   });
   const by = new Map<string, ValSector>();
-  for (const r of scan.rows) {
-    if (!r.industry || isRightsOrPartlyPaid(r.t, r.name)) continue;
+  for (const r of valRows) {
+    if (!r.industry) continue;
     const e = by.get(r.industry) ?? { industry: r.industry, n: 0, scored: 0, under: 0, over: 0, under_pct: 0, over_pct: 0, stocks: [] };
     e.n++;
     by.set(r.industry, e);

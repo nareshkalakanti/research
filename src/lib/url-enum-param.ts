@@ -15,16 +15,20 @@ function readEnumParam<T extends string>(
 
 const APP_TITLE = "Research · India equities";
 
-function pushParam(key: string, value: string | null) {
+function writeParam(key: string, value: string | null, mode: "push" | "replace" | "none") {
+  if (mode === "none") return;
   const url = new URL(window.location.href);
   if (value === null) url.searchParams.delete(key);
   else url.searchParams.set(key, value);
   const href = `${url.pathname}${url.search}${url.hash}`;
   const now = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   if (href === now) return;
-  window.history.pushState(window.history.state, "", href);
+  if (mode === "push") window.history.pushState(window.history.state, "", href);
+  else window.history.replaceState(window.history.state, "", href);
   if (document.title !== APP_TITLE) document.title = APP_TITLE;
 }
+
+export type UrlParamHistory = "push" | "replace" | "none";
 
 /**
  * In-page view driven by a query param. Local state switches the UI immediately;
@@ -34,7 +38,7 @@ export function useUrlEnumParam<T extends string>(
   key: string,
   allowed: readonly T[],
   fallback: T,
-): [T, (next: T) => void] {
+): [T, (next: T, history?: UrlParamHistory) => void] {
   const [value, setValueState] = useState<T>(() =>
     readEnumParam(key, allowed, fallback),
   );
@@ -51,11 +55,11 @@ export function useUrlEnumParam<T extends string>(
   }, [key, allowed, fallback]);
 
   const setValue = useCallback(
-    (next: T) => {
+    (next: T, history: UrlParamHistory = "push") => {
       if (next === valueRef.current) return;
       valueRef.current = next;
       setValueState(next);
-      pushParam(key, next === fallback ? null : next);
+      writeParam(key, next === fallback ? null : next, history);
     },
     [key, fallback],
   );
@@ -91,12 +95,12 @@ export function useUrlStringParam(
   }, [read]);
 
   const setValue = useCallback(
-    (next: string) => {
+    (next: string, history: UrlParamHistory = "push") => {
       const want = next === fallback || next === "" ? fallback : next;
       if (want === valueRef.current) return;
       valueRef.current = want;
       setValueState(want);
-      pushParam(key, want === fallback ? null : want);
+      writeParam(key, want === fallback ? null : want, history);
     },
     [key, fallback],
   );

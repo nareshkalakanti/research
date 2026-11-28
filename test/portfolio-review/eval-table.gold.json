@@ -1,5 +1,5 @@
 {
-  "note": "Stock Evaluation Table (Portfolio review) screenshots captured 2026-11-21 for later scoring validation. Quality = fundamental + management (max 11). Total = quality + valuation (max 17). Screenshots: eval-table-2026-11-21-a.png, eval-table-2026-11-21-b.png, eval-table-2026-11-21-c.png.",
+  "note": "Stock Evaluation Table gold from screenshots (2026-11-21 + 2026-11-28). Quality = F+M (max 11). Total = quality + valuation (max 17). table_pills / bubbles / ui.table_pill are screenshot colours — see test/review-score-tone.test.ts.",
   "as_of": "2026-11-21",
   "snapshots": [
     {
@@ -16,7 +16,12 @@
           "valuation": 1,
           "total": 4,
           "total_max": 17,
-          "rating": "Poor"
+          "rating": "Poor",
+          "table_pills": {
+            "fundamental": "gold",
+            "management": "gold",
+            "valuation": "gold"
+          }
         },
         {
           "t": "ARE&M",
@@ -28,7 +33,12 @@
           "valuation": 3,
           "total": 12,
           "total_max": 17,
-          "rating": "Good"
+          "rating": "Good",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "green"
+          }
         },
         {
           "t": "ROUTE",
@@ -40,9 +50,51 @@
           "valuation": 4,
           "total": 13,
           "total_max": 17,
-          "rating": "Excellent"
+          "rating": "Excellent",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "green"
+          }
         }
-      ]
+      ],
+      "ui": {
+        "drawer_bubble": {
+          "positive": "green",
+          "zero": "plain",
+          "negative": "red"
+        },
+        "table_pill": {
+          "negative": "red",
+          "zero_or_low": "gold",
+          "high_positive": "green",
+          "high_at_least": 3,
+          "columns": [
+            "fundamental",
+            "management",
+            "valuation"
+          ],
+          "plain_fraction_columns": [
+            "quality",
+            "total"
+          ],
+          "note": "F/M/V number pills only. Quality n/11 and Total n/17 are plain text. Final rating is coloured text, not a pill."
+        },
+        "quality": {
+          "format": "n / 11",
+          "pill": false
+        },
+        "total": {
+          "format": "n / 17",
+          "pill": false
+        },
+        "rating": {
+          "Average": "gold",
+          "Poor": "red",
+          "Good": "green",
+          "Excellent": "green"
+        }
+      }
     },
     {
       "id": "2026-11-21-b",
@@ -58,7 +110,12 @@
           "valuation": 4,
           "total": 13,
           "total_max": 17,
-          "rating": "Excellent"
+          "rating": "Excellent",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "green"
+          }
         },
         {
           "t": "HEGAM",
@@ -70,7 +127,12 @@
           "valuation": 4,
           "total": 12,
           "total_max": 17,
-          "rating": "Good"
+          "rating": "Good",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "green"
+          }
         },
         {
           "t": "ROUTE",
@@ -82,9 +144,51 @@
           "valuation": 4,
           "total": 12,
           "total_max": 17,
-          "rating": "Good"
+          "rating": "Good",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "green"
+          }
         }
-      ]
+      ],
+      "ui": {
+        "drawer_bubble": {
+          "positive": "green",
+          "zero": "plain",
+          "negative": "red"
+        },
+        "table_pill": {
+          "negative": "red",
+          "zero_or_low": "gold",
+          "high_positive": "green",
+          "high_at_least": 3,
+          "columns": [
+            "fundamental",
+            "management",
+            "valuation"
+          ],
+          "plain_fraction_columns": [
+            "quality",
+            "total"
+          ],
+          "note": "F/M/V number pills only. Quality n/11 and Total n/17 are plain text. Final rating is coloured text, not a pill."
+        },
+        "quality": {
+          "format": "n / 11",
+          "pill": false
+        },
+        "total": {
+          "format": "n / 17",
+          "pill": false
+        },
+        "rating": {
+          "Average": "gold",
+          "Poor": "red",
+          "Good": "green",
+          "Excellent": "green"
+        }
+      }
     },
     {
       "id": "2026-11-21-c",
@@ -100,7 +204,12 @@
           "valuation": 1,
           "total": 7,
           "total_max": 17,
-          "rating": "Average"
+          "rating": "Average",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "gold",
+            "valuation": "gold"
+          }
         },
         {
           "t": "CKKRETAIL",
@@ -112,7 +221,12 @@
           "valuation": 0,
           "total": 6,
           "total_max": 17,
-          "rating": "Average"
+          "rating": "Average",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "gold",
+            "valuation": "gold"
+          }
         },
         {
           "t": "MAGADSUGAR",
@@ -124,7 +238,12 @@
           "valuation": 2,
           "total": 7,
           "total_max": 17,
-          "rating": "Average"
+          "rating": "Average",
+          "table_pills": {
+            "fundamental": "gold",
+            "management": "green",
+            "valuation": "gold"
+          }
         },
         {
           "t": "ARE&M",
@@ -136,7 +255,12 @@
           "valuation": 4,
           "total": 13,
           "total_max": 17,
-          "rating": "Excellent"
+          "rating": "Excellent",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "green"
+          }
         },
         {
           "t": "HEGAM",
@@ -148,9 +272,883 @@
           "valuation": 4,
           "total": 12,
           "total_max": 17,
-          "rating": "Good"
+          "rating": "Good",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "green"
+          }
+        }
+      ],
+      "ui": {
+        "drawer_bubble": {
+          "positive": "green",
+          "zero": "plain",
+          "negative": "red"
+        },
+        "table_pill": {
+          "negative": "red",
+          "zero_or_low": "gold",
+          "high_positive": "green",
+          "high_at_least": 3,
+          "columns": [
+            "fundamental",
+            "management",
+            "valuation"
+          ],
+          "plain_fraction_columns": [
+            "quality",
+            "total"
+          ],
+          "note": "F/M/V number pills only. Quality n/11 and Total n/17 are plain text. Final rating is coloured text, not a pill."
+        },
+        "quality": {
+          "format": "n / 11",
+          "pill": false
+        },
+        "total": {
+          "format": "n / 17",
+          "pill": false
+        },
+        "rating": {
+          "Average": "gold",
+          "Poor": "red",
+          "Good": "green",
+          "Excellent": "green"
+        }
+      }
+    },
+    {
+      "id": "2026-11-28-valiant",
+      "source": "eval-table-2026-11-28-valiant.png",
+      "detail_sources": {
+        "fundamental": "eval-fundamental-2026-11-28-valiant.png",
+        "management": "eval-management-2026-11-28-valiant.png",
+        "valuation": "eval-valuation-2026-11-28-valiant.png"
+      },
+      "note": "Screener-backed Stock Evaluation: Fundamental / Management / Valuation checklists for Valiant Organics (reference tool capture).",
+      "rows": [
+        {
+          "t": "VALIANTORG",
+          "name": "Valiant Organics",
+          "fundamental": 5,
+          "management": 3,
+          "quality": 8,
+          "quality_max": 11,
+          "valuation": 1,
+          "total": 9,
+          "total_max": 17,
+          "rating": "Good",
+          "fundamental_checks": [
+            {
+              "id": "bv",
+              "label": "Book Value Growth",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "sales",
+              "label": "Sales Growth",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "roce",
+              "label": "ROCE",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "icr",
+              "label": "Interest Coverage Ratio",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "capex",
+              "label": "Capex (Net Block)",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "turnover",
+              "label": "Quality Turnover",
+              "points": 1,
+              "bubble": "green"
+            }
+          ],
+          "management_checks": [
+            {
+              "id": "holders",
+              "label": "Shareholder Variation",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "pledge",
+              "label": "Pledged Percentage",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "investor",
+              "label": "Holding Investor",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "prom3y",
+              "label": "Change in Promoter Holding (3 Years)",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "promq",
+              "label": "Change in Promoter Holding (Quarterly)",
+              "points": 0,
+              "bubble": "plain"
+            }
+          ],
+          "valuation_checks": [
+            {
+              "id": "pb",
+              "label": "P/B peer valuation",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "ps",
+              "label": "P/S peer valuation",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "graham",
+              "label": "Graham analysis",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "iv",
+              "label": "Intrinsic value analysis",
+              "points": -1,
+              "bubble": "red"
+            },
+            {
+              "id": "cash",
+              "label": "Cash Rich Rating",
+              "points": 0,
+              "bubble": "plain"
+            }
+          ],
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "gold"
+          }
+        },
+        {
+          "t": "VEDL",
+          "name": "Vedanta",
+          "fundamental": 0,
+          "management": 0,
+          "quality": 0,
+          "quality_max": 11,
+          "valuation": 1,
+          "total": 1,
+          "total_max": 17,
+          "rating": "Poor",
+          "table_pills": {
+            "fundamental": "gold",
+            "management": "gold",
+            "valuation": "gold"
+          }
+        },
+        {
+          "t": "ARE&M",
+          "name": "Amara Raja Ener.",
+          "fundamental": 5,
+          "management": 4,
+          "quality": 9,
+          "quality_max": 11,
+          "valuation": 3,
+          "total": 12,
+          "total_max": 17,
+          "rating": "Good",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "green"
+          }
+        }
+      ],
+      "ui": {
+        "drawer_bubble": {
+          "positive": "green",
+          "zero": "plain",
+          "negative": "red"
+        },
+        "table_pill": {
+          "negative": "red",
+          "zero_or_low": "gold",
+          "high_positive": "green",
+          "high_at_least": 3,
+          "columns": [
+            "fundamental",
+            "management",
+            "valuation"
+          ],
+          "plain_fraction_columns": [
+            "quality",
+            "total"
+          ],
+          "note": "F/M/V number pills only. Quality n/11 and Total n/17 are plain text. Final rating is coloured text, not a pill."
+        },
+        "quality": {
+          "format": "n / 11",
+          "pill": false
+        },
+        "total": {
+          "format": "n / 17",
+          "pill": false
+        },
+        "rating": {
+          "Average": "gold",
+          "Poor": "red",
+          "Good": "green",
+          "Excellent": "green"
+        }
+      }
+    },
+    {
+      "id": "2026-11-28-zydus",
+      "source": "eval-table-2026-11-28-zydus.png",
+      "detail_sources": {
+        "fundamental": "eval-fundamental-2026-11-28-zydus.png",
+        "management": "eval-management-2026-11-28-zydus.png",
+        "valuation": "eval-valuation-2026-11-28-zydus.png"
+      },
+      "note": "Zydus Wellness reference capture — Fundamental / Management / Valuation drawers. Table pills from screenshot: ≥3 green · 0/1 gold · negative red. Quality / Total plain fractions.",
+      "ui": {
+        "drawer_bubble": {
+          "positive": "green",
+          "zero": "plain",
+          "negative": "red"
+        },
+        "table_pill": {
+          "negative": "red",
+          "zero_or_low": "gold",
+          "high_positive": "green",
+          "high_at_least": 3,
+          "columns": [
+            "fundamental",
+            "management",
+            "valuation"
+          ],
+          "plain_fraction_columns": [
+            "quality",
+            "total"
+          ],
+          "note": "F/M/V number pills only. Quality n/11 and Total n/17 are plain text. Final rating is coloured text, not a pill."
+        },
+        "quality": {
+          "format": "n / 11",
+          "pill": false
+        },
+        "total": {
+          "format": "n / 17",
+          "pill": false
+        },
+        "rating": {
+          "Average": "gold",
+          "Poor": "red",
+          "Good": "green",
+          "Excellent": "green"
+        }
+      },
+      "rows": [
+        {
+          "t": "ZYDUSWELL",
+          "name": "Zydus Wellness",
+          "fundamental": 3,
+          "management": 4,
+          "quality": 7,
+          "quality_max": 11,
+          "valuation": -2,
+          "total": 5,
+          "total_max": 17,
+          "rating": "Average",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "red"
+          },
+          "fundamental_checks": [
+            {
+              "id": "bv",
+              "label": "Book Value Growth",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "sales",
+              "label": "Sales Growth",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "roce",
+              "label": "ROCE",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "icr",
+              "label": "Interest Coverage Ratio",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "capex",
+              "label": "Capex (Net Block)",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "turnover",
+              "label": "Quality Turnover",
+              "points": 1,
+              "bubble": "green"
+            }
+          ],
+          "management_checks": [
+            {
+              "id": "holders",
+              "label": "Shareholder Variation",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "pledge",
+              "label": "Pledged Percentage",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "investor",
+              "label": "Holding Investor",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "prom3y",
+              "label": "Change in Promoter Holding (3 Years)",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "promq",
+              "label": "Change in Promoter Holding (Quarterly)",
+              "points": 0,
+              "bubble": "plain"
+            }
+          ],
+          "valuation_checks": [
+            {
+              "id": "pb",
+              "label": "P/B peer valuation",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "ps",
+              "label": "P/S peer valuation",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "graham",
+              "label": "Graham analysis",
+              "points": -1,
+              "bubble": "red"
+            },
+            {
+              "id": "iv",
+              "label": "Intrinsic value analysis",
+              "points": -1,
+              "bubble": "red"
+            },
+            {
+              "id": "cash",
+              "label": "Cash Rich Rating",
+              "points": 0,
+              "bubble": "plain"
+            }
+          ]
+        },
+        {
+          "t": "VEDL",
+          "name": "Vedanta",
+          "fundamental": 0,
+          "management": 0,
+          "quality": 0,
+          "quality_max": 11,
+          "valuation": 1,
+          "total": 1,
+          "total_max": 17,
+          "rating": "Poor",
+          "table_pills": {
+            "fundamental": "gold",
+            "management": "gold",
+            "valuation": "gold"
+          }
+        },
+        {
+          "t": "ARE&M",
+          "name": "Amara Raja Ener.",
+          "fundamental": 5,
+          "management": 4,
+          "quality": 9,
+          "quality_max": 11,
+          "valuation": 3,
+          "total": 12,
+          "total_max": 17,
+          "rating": "Good",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "green"
+          }
+        },
+        {
+          "t": "ROUTE",
+          "name": "Route Mobile",
+          "fundamental": 5,
+          "management": 4,
+          "quality": 9,
+          "quality_max": 11,
+          "valuation": 4,
+          "total": 13,
+          "total_max": 17,
+          "rating": "Excellent",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "green"
+          }
         }
       ]
+    },
+    {
+      "id": "2026-11-28-hdfc",
+      "source": "eval-table-2026-11-28-hdfc-b.png",
+      "detail_sources": {
+        "table_partial": "eval-table-2026-11-28-hdfc-a.png",
+        "fundamental": "eval-fundamental-2026-11-28-hdfc.png",
+        "management": "eval-management-2026-11-28-hdfc.png",
+        "valuation": "eval-valuation-2026-11-28-hdfc.png"
+      },
+      "note": "Reference Stock Evaluation capture. Checklist labels only (no extra drawer text). Signed check points allowed (e.g. ICR −1, prom3y −2, cash −1). Peer industry = Screener leaf. Drawer bubbles: + green · 0 plain · − red. Table F/M/V pills: − red · 0/low gold · high green. Quality plain /11 · Total plain /17.",
+      "ui": {
+        "drawer_bubble": {
+          "positive": "green",
+          "zero": "plain",
+          "negative": "red"
+        },
+        "table_pill": {
+          "negative": "red",
+          "zero_or_low": "gold",
+          "high_positive": "green",
+          "high_at_least": 3,
+          "columns": [
+            "fundamental",
+            "management",
+            "valuation"
+          ],
+          "plain_fraction_columns": [
+            "quality",
+            "total"
+          ],
+          "note": "F/M/V number pills only. Quality n/11 and Total n/17 are plain text. Final rating is coloured text, not a pill."
+        },
+        "quality": {
+          "format": "n / 11",
+          "pill": false
+        },
+        "total": {
+          "format": "n / 17",
+          "pill": false
+        },
+        "rating": {
+          "Average": "gold",
+          "Poor": "red",
+          "Good": "green",
+          "Excellent": "green"
+        }
+      },
+      "checklist_labels": {
+        "fundamental": [
+          "Book Value Growth",
+          "Sales Growth",
+          "ROCE",
+          "Interest Coverage Ratio",
+          "Capex (Net Block)",
+          "Quality Turnover"
+        ],
+        "management": [
+          "Shareholder Variation",
+          "Pledged Percentage",
+          "Holding Investor",
+          "Change in Promoter Holding (3 Years)",
+          "Change in Promoter Holding (Quarterly)"
+        ],
+        "valuation": [
+          "P/B peer valuation",
+          "P/S peer valuation",
+          "Graham analysis",
+          "Intrinsic value analysis",
+          "Cash Rich Rating"
+        ]
+      },
+      "rows": [
+        {
+          "t": "ANDHRSUGAR",
+          "name": "Andhra Sugars",
+          "screener_peer_industry": "Commodity Chemicals",
+          "fundamental": 2,
+          "management": 2,
+          "quality": 4,
+          "quality_max": 11,
+          "valuation": 4,
+          "total": 8,
+          "total_max": 17,
+          "rating": "Average",
+          "table_pills": {
+            "fundamental": "gold",
+            "management": "gold",
+            "valuation": "green"
+          }
+        },
+        {
+          "t": "PAYTM",
+          "name": "One 97",
+          "screener_peer_industry": "Financial Technology (Fintech)",
+          "fundamental": 2,
+          "management": 3,
+          "quality": 5,
+          "quality_max": 11,
+          "valuation": -2,
+          "total": 3,
+          "total_max": 17,
+          "rating": "Poor",
+          "table_pills": {
+            "fundamental": "gold",
+            "management": "green",
+            "valuation": "red"
+          }
+        },
+        {
+          "t": "MOTOGENFIN",
+          "name": "Motor & Gen Fin",
+          "screener_peer_industry": "Diversified Commercial Services",
+          "fundamental": -4,
+          "management": 3,
+          "quality": -1,
+          "quality_max": 11,
+          "valuation": 5,
+          "total": 4,
+          "total_max": 17,
+          "rating": "Poor",
+          "table_pills": {
+            "fundamental": "red",
+            "management": "green",
+            "valuation": "green"
+          }
+        },
+        {
+          "t": "HDFCBANK",
+          "name": "HDFC Bank",
+          "screener_peer_industry": "Private Sector Bank",
+          "fundamental": 0,
+          "management": 0,
+          "quality": 0,
+          "quality_max": 11,
+          "valuation": 0,
+          "total": 0,
+          "total_max": 17,
+          "rating": "Poor",
+          "table_pills": {
+            "fundamental": "gold",
+            "management": "gold",
+            "valuation": "gold"
+          },
+          "fundamental_checks": [
+            {
+              "id": "bv",
+              "label": "Book Value Growth",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "sales",
+              "label": "Sales Growth",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "roce",
+              "label": "ROCE",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "icr",
+              "label": "Interest Coverage Ratio",
+              "points": -1,
+              "bubble": "red"
+            },
+            {
+              "id": "capex",
+              "label": "Capex (Net Block)",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "turnover",
+              "label": "Quality Turnover",
+              "points": -1,
+              "bubble": "red"
+            }
+          ],
+          "management_checks": [
+            {
+              "id": "holders",
+              "label": "Shareholder Variation",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "pledge",
+              "label": "Pledged Percentage",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "investor",
+              "label": "Holding Investor",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "prom3y",
+              "label": "Change in Promoter Holding (3 Years)",
+              "points": -2,
+              "bubble": "red"
+            },
+            {
+              "id": "promq",
+              "label": "Change in Promoter Holding (Quarterly)",
+              "points": 0,
+              "bubble": "plain"
+            }
+          ],
+          "valuation_checks": [
+            {
+              "id": "pb",
+              "label": "P/B peer valuation",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "ps",
+              "label": "P/S peer valuation",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "graham",
+              "label": "Graham analysis",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "iv",
+              "label": "Intrinsic value analysis",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "cash",
+              "label": "Cash Rich Rating",
+              "points": -1,
+              "bubble": "red"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "max-score-17",
+      "source": "synthetic",
+      "note": "Ceiling case: every fundamental + management check passes; valuation max (+1×4 peer/graham/iv + cash rich +2).",
+      "rows": [
+        {
+          "t": "MAXSCORE",
+          "name": "Max Score Fixture",
+          "fundamental": 6,
+          "management": 5,
+          "quality": 11,
+          "quality_max": 11,
+          "valuation": 6,
+          "total": 17,
+          "total_max": 17,
+          "rating": "Excellent",
+          "fundamental_checks": [
+            {
+              "id": "bv",
+              "label": "Book Value Growth",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "sales",
+              "label": "Sales Growth",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "roce",
+              "label": "ROCE",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "icr",
+              "label": "Interest Coverage Ratio",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "capex",
+              "label": "Capex (Net Block)",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "turnover",
+              "label": "Quality Turnover",
+              "points": 1,
+              "bubble": "green"
+            }
+          ],
+          "management_checks": [
+            {
+              "id": "holders",
+              "label": "Shareholder Variation",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "pledge",
+              "label": "Pledged Percentage",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "investor",
+              "label": "Holding Investor",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "prom3y",
+              "label": "Change in Promoter Holding (3 Years)",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "promq",
+              "label": "Change in Promoter Holding (Quarterly)",
+              "points": 1,
+              "bubble": "green"
+            }
+          ],
+          "valuation_checks": [
+            {
+              "id": "pb",
+              "label": "P/B peer valuation",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "ps",
+              "label": "P/S peer valuation",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "graham",
+              "label": "Graham analysis",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "iv",
+              "label": "Intrinsic value analysis",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "cash",
+              "label": "Cash Rich Rating",
+              "points": 2,
+              "bubble": "green"
+            }
+          ],
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "green"
+          }
+        }
+      ],
+      "ui": {
+        "drawer_bubble": {
+          "positive": "green",
+          "zero": "plain",
+          "negative": "red"
+        },
+        "table_pill": {
+          "negative": "red",
+          "zero_or_low": "gold",
+          "high_positive": "green",
+          "high_at_least": 3,
+          "columns": [
+            "fundamental",
+            "management",
+            "valuation"
+          ],
+          "plain_fraction_columns": [
+            "quality",
+            "total"
+          ],
+          "note": "F/M/V number pills only. Quality n/11 and Total n/17 are plain text. Final rating is coloured text, not a pill."
+        },
+        "quality": {
+          "format": "n / 11",
+          "pill": false
+        },
+        "total": {
+          "format": "n / 17",
+          "pill": false
+        },
+        "rating": {
+          "Average": "gold",
+          "Poor": "red",
+          "Good": "green",
+          "Excellent": "green"
+        }
+      }
     }
   ]
 }

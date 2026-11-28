@@ -348,13 +348,7 @@ function GroupMenu({
     };
   }, [onClose]);
 
-  // Value-style groups mix in-page views with other pages (Portfolio) — separate those visually.
-  const primaryId = group.tabs[0]!.id;
-  const hasViews = group.tabs.some((t) => t.view);
-  const mainTabs = hasViews ? group.tabs.filter((t) => t.id === primaryId) : group.tabs;
-  const extraTabs = hasViews ? group.tabs.filter((t) => t.id !== primaryId) : [];
-  const sections = extraTabs.length ? [mainTabs, extraTabs] : [group.tabs];
-
+  // Keep APP_GROUPS tab order (e.g. Value: Upcycle → Intrinsic → Portfolio → …).
   const menu = (
     <div
       ref={ref}
@@ -364,38 +358,36 @@ function GroupMenu({
       style={{ left: pos.left, top: pos.top, maxHeight: pos.maxH || undefined }}
     >
       <div className="nav-menu-title">{group.label}</div>
-      {sections.map((section, si) => (
-        <div key={si} className={si > 0 ? "nav-menu-section" : undefined} role="group">
-          {section.map((t) => {
-            const viewNow = t.view ? new URLSearchParams(window.location.search).get(t.view.param) : null;
-            const on =
-              (current === t.id && (!t.view || (viewNow ?? null) === t.view.value)) ||
-              (t.id === "dashboard" && current === "governance");
-            const href = t.view?.value
-              ? `${hrefForTab(t.id)}&${t.view.param}=${encodeURIComponent(t.view.value)}`
-              : hrefForTab(t.id);
-            return (
-              <a
-                key={`${t.id}:${t.view?.value ?? t.label}`}
-                role="menuitem"
-                className={on ? "nav-menu-item on" : "nav-menu-item"}
-                href={href}
-                aria-current={on ? "page" : undefined}
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                  e.preventDefault();
-                  onPick(t);
-                }}
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d={(t.view?.value ? VIEW_ICON[t.view.value] : undefined) ?? ICON[t.id] ?? "M4 4h16v16H4z"} />
-                </svg>
-                <span>{t.label}</span>
-              </a>
-            );
-          })}
-        </div>
-      ))}
+      <div role="group">
+        {group.tabs.map((t) => {
+          const viewNow = t.view ? new URLSearchParams(window.location.search).get(t.view.param) : null;
+          const on =
+            (current === t.id && (!t.view || (viewNow ?? null) === t.view.value)) ||
+            (t.id === "dashboard" && current === "governance");
+          const href = t.view?.value
+            ? `${hrefForTab(t.id)}&${t.view.param}=${encodeURIComponent(t.view.value)}`
+            : hrefForTab(t.id);
+          return (
+            <a
+              key={`${t.id}:${t.view?.value ?? t.label}`}
+              role="menuitem"
+              className={on ? "nav-menu-item on" : "nav-menu-item"}
+              href={href}
+              aria-current={on ? "page" : undefined}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                onPick(t);
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d={(t.view?.value ? VIEW_ICON[t.view.value] : undefined) ?? ICON[t.id] ?? "M4 4h16v16H4z"} />
+              </svg>
+              <span>{t.label}</span>
+            </a>
+          );
+        })}
+      </div>
     </div>
   );
 

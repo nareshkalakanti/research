@@ -34,8 +34,9 @@ function ratingFor(total: number): Rating {
   return total >= 15 ? "Excellent" : total >= 11 ? "Good" : total >= 7 ? "Average" : "Poor";
 }
 const capAt = (r: Rating, max: Rating): Rating => (ORDER.indexOf(r) > ORDER.indexOf(max) ? max : r);
-/** Same colours as Portfolio review: ≥ 65% green · ≥ 40% amber · else red. */
-const pr = (got: number, of: number) => (!of ? "na" : got / of >= 0.65 ? "good" : got / of >= 0.4 ? "mid" : "bad");
+
+/** Napkin /20 score pills (own maxima — not Portfolio F/M/V absolute tones). */
+const pr = (got: number, of: number) => (!of ? "na" : got < 0 ? "bad" : got / of >= 0.5 ? "good" : "mid");
 
 /** Each special situation as its own block with ✓ / ✗ conditions. */
 function SpecialPanel({ checks }: { checks: QualityFlags["special"] }) {

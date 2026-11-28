@@ -9,12 +9,13 @@ import { napkinUrl, tradingviewUrl, websiteUrl } from "@/lib/links";
 import { RevenueEarningsChart } from "@/components/RevenueEarningsChart";
 import type { QuarterPanel } from "@/lib/quarter-panel";
 import { useUrlEnumParam } from "@/lib/url-enum-param";
+import { rankValueSet } from "@/lib/value-rank";
 
 /**
  * Value page (dark): an Intrinsic Value style ranking tool — Sales growth 3Y,
  * ROCE 3Y and P/B ranked inside whatever set you filter to, ranks summed into a
  * total score (lower = better) — and industry Favour / Out of favour breadth
- * (Full Market + industries). Industries are StockScans'.
+ * (Full Market + industries). Industries are Screener.in leaves.
  */
 
 type Stock = {
@@ -95,6 +96,7 @@ function setIndParam(name: string, mode: "push" | "replace"): void {
   if (mode === "push") window.history.pushState(window.history.state, "", href);
   else window.history.replaceState(window.history.state, "", href);
 }
+
 const PAGE = 25;
 
 const cr = (v: number | null) => (v == null ? "—" : `₹${v.toLocaleString("en-IN", { maximumFractionDigits: v < 100 ? 2 : 0 })} Cr`);
@@ -102,29 +104,7 @@ const pct = (v: number | null) => (v == null ? "—" : `${v.toFixed(2)}%`);
 
 /** Rank each leg inside the set (ties share the lower rank), sum = total score. */
 function rankSet(rows: Stock[]): Ranked[] {
-  // Negative equity has no P/B: rank it with the rest, last on the P/B leg.
-  const work = rows.filter(
-    (r) => r.sales3y != null && r.roce3y != null && ((r.pb != null && r.pb > 0) || r.na === "negative_equity"),
-  );
-  const rankBy = (vals: Array<[string, number]>, desc: boolean) => {
-    const s = [...vals].sort((a, b) => (desc ? b[1] - a[1] : a[1] - b[1]));
-    const out = new Map<string, number>();
-    s.forEach(([t, v], i) => out.set(t, i > 0 && v === s[i - 1]![1] ? out.get(s[i - 1]![0])! : i + 1));
-    return out;
-  };
-  // Growth from a trough is a recovery: ranked last on the growth leg.
-  const g = rankBy(work.map((r) => [r.t, r.sales_recovery ? Number.NEGATIVE_INFINITY : r.sales3y!]), true);
-  const o = rankBy(work.map((r) => [r.t, r.roce3y!]), true);
-  const p = rankBy(work.map((r) => [r.t, r.pb != null && r.pb > 0 ? r.pb : Number.POSITIVE_INFINITY]), false);
-  return work
-    .map((r) => {
-      const gR = g.get(r.t)!;
-      const rR = o.get(r.t)!;
-      const pR = p.get(r.t)!;
-      return { ...r, gR, rR, pR, total: gR + rR + pR, rank: 0 };
-    })
-    .sort((a, b) => a.total - b.total || a.gR - b.gR || a.rR - b.rR || a.pR - b.pR)
-    .map((r, i) => ({ ...r, rank: i + 1 }));
+  return rankValueSet(rows);
 }
 
 type Job = { kind: string; running: boolean; done: number; total: number; filled: number; error: string | null } | null;
@@ -268,11 +248,27 @@ const VALUE_SUBTABS = [
 ] as const;
 type ValueSubTab = (typeof VALUE_SUBTABS)[number];
 
+/** One history step: ranking tool + industry, leaving the previous Value subtab behind for Back. */
+function pushRankIndustry(name: string, returnTab: ValueSubTab): void {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("v"); // rank is the default subtab
+  url.searchParams.set("ind", name);
+  const href = `${url.pathname}${url.search}${url.hash}`;
+  if (href === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
+  window.history.pushState({ valueReturn: returnTab }, "", href);
+}
+
+const RETURN_TAB_LABEL: Partial<Record<ValueSubTab, string>> = {
+  winds: "Upcycle / Downcycle",
+  cycle: "Industry cycle",
+  valuation: "Valuation",
+  earnings: "Earnings Trends",
+};
+
 export function ValuePanel() {
   const [tab, setTab] = useUrlEnumParam("v", VALUE_SUBTABS, "rank");
   const [rows, setRows] = useState<Stock[] | null>(null);
   const [industries, setIndustries] = useState<Industry[]>([]);
-  const [sectors, setSectors] = useState<Industry[]>([]);
   const [asOf, setAsOf] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [draft, setDraft] = useState<Filters>(() => {
@@ -283,6 +279,8 @@ export function ValuePanel() {
   const [page, setPage] = useState(0);
   /** Industry currently shown because of `?ind=` (cleared filters on Back). */
   const [openedInd, setOpenedInd] = useState(readIndParam);
+  /** Value subtab to restore when leaving an industry opened from Cycle / Winds / Valuation. */
+  const [returnTab, setReturnTab] = useState<ValueSubTab | null>(null);
   /** Bumped after a quality fill / page Scan so the table picks up the new data. */
   const [reloadKey, setReloadKey] = useState(0);
   const [scanning, setScanning] = useState(false);
@@ -301,7 +299,6 @@ export function ValuePanel() {
           error?: string;
           rows?: Stock[];
           industries?: Industry[];
-          sectors?: Industry[];
           as_of?: string | null;
           unranked_fetchable?: number;
         };
@@ -309,7 +306,6 @@ export function ValuePanel() {
         if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
         setRows(j.rows ?? []);
         setIndustries(j.industries ?? []);
-        setSectors(j.sectors ?? []);
         setAsOf(j.as_of ?? null);
         setFetchable(j.unranked_fetchable ?? 0);
         setErr(null);
@@ -335,42 +331,51 @@ export function ValuePanel() {
     setPage(0);
   }, []);
 
-  // Filters apply as you change them; search waits until typing pauses.
-  useEffect(() => {
-    if (draft === applied) return;
-    const typing = draft.q !== applied.q;
-    const id = window.setTimeout(() => apply(draft), typing ? 250 : 0);
-    return () => window.clearTimeout(id);
-  }, [draft, applied, apply]);
-
-  /** Open the ranking tool on one industry (from the wind list). */
+  /** Open the ranking tool on one industry (from Cycle / Winds / Valuation). One Back returns. */
   const openIndustry = useCallback(
     (name: string) => {
       // All sizes: the companies seen on Valuation / Cycle / Winds must be here too.
+      const from = tab;
       const f = industryFilters(name);
       setDraft(f);
       apply(f);
-      setTab("rank");
       setOpenedInd(name);
-      setIndParam(name, "push");
+      setReturnTab(from === "rank" ? null : from);
+      setTab("rank", "none");
+      pushRankIndustry(name, from);
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
-    [apply, setTab],
+    [apply, setTab, tab],
   );
 
-  // Back / Forward: restore or clear the industry opened via `?ind=`.
+  const backToReturnTab = useCallback(() => {
+    const dest = returnTab;
+    setReturnTab(null);
+    setOpenedInd("");
+    setDraft(EMPTY);
+    apply(EMPTY);
+    if (dest && window.history.state && (window.history.state as { valueReturn?: string }).valueReturn === dest) {
+      window.history.back();
+      return;
+    }
+    setIndParam("", "replace");
+    if (dest) setTab(dest);
+  }, [apply, returnTab, setTab]);
+
+  // Back / Forward: restore or clear the industry opened via `?ind=` (tab comes from `v=`).
   useEffect(() => {
     const onPop = () => {
       const ind = readIndParam();
       if (ind === openedInd) return;
       setOpenedInd(ind);
+      setReturnTab(ind ? returnTab : null);
       const f = ind ? industryFilters(ind) : EMPTY;
       setDraft(f);
       apply(f);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [apply, openedInd]);
+  }, [apply, openedInd, returnTab]);
 
   const ranked = useMemo(() => {
     if (!rows) return [];
@@ -412,7 +417,7 @@ export function ValuePanel() {
     <section className="vx">
       <header className="vx-head">
         <div>
-          <span className="vx-eyebrow">
+          <span className={`vx-eyebrow${tab === "winds" ? " vx-eyebrow--cycle" : ""}`}>
             {tab === "rank"
               ? "Market analysis tool"
               : tab === "cycle"
@@ -421,7 +426,7 @@ export function ValuePanel() {
                   ? "Sector valuation"
                   : tab === "earnings"
                     ? "Wealth & analytics"
-                  : "Favour / out of favour breadth"}
+                    : "UPCYCLE / DOWN CYCLE INDICATOR"}
           </span>
           <h2 className="vx-title">
             {tab === "rank" ? (
@@ -434,7 +439,7 @@ export function ValuePanel() {
               </>
             ) : tab === "valuation" ? (
               <>
-                Undervalued &amp; <span>Overvalued Sectors</span>
+                Sector <span>Valuation</span>
               </>
             ) : tab === "earnings" ? (
               <>
@@ -442,10 +447,24 @@ export function ValuePanel() {
               </>
             ) : (
               <>
-                Favour / <span>Out of favour</span>
+                Market &amp; Sector <span>Upcycle &amp; Downcycle</span> indicator
               </>
             )}
           </h2>
+          {tab === "rank" && returnTab && RETURN_TAB_LABEL[returnTab] ? (
+            <div className="vx-back-row">
+              <button type="button" className="vx-back" onClick={backToReturnTab}>
+                ← Back to {RETURN_TAB_LABEL[returnTab]}
+                {openedInd ? ` · ${openedInd}` : ""}
+              </button>
+              {openedInd ? <IndustrySignalChips industry={openedInd} /> : null}
+            </div>
+          ) : tab === "rank" && openedInd ? (
+            <div className="vx-back-row">
+              <span className="vx-ind-focus">{openedInd}</span>
+              <IndustrySignalChips industry={openedInd} />
+            </div>
+          ) : null}
         </div>
         <div className="vx-actions">
           <PageScanButton
@@ -465,10 +484,13 @@ export function ValuePanel() {
             onSubmit={(e) => {
               e.preventDefault();
               apply(draft);
+              setOpenedInd(draft.industries.length === 1 ? draft.industries[0]! : "");
+              if (draft.industries.length === 1) setIndParam(draft.industries[0]!, "replace");
+              else setIndParam("", "replace");
             }}
           >
             <span className="vx-label vx-label--title">Filters</span>
-            <div className="vx-grid vx-filters-grid">
+            <div className="vx-grid vx-filters-grid vx-filters-grid--tool">
               <label className="vx-field vx-filters-search">
                 <span className="vx-label">Search company</span>
                 <input
@@ -478,23 +500,12 @@ export function ValuePanel() {
                 />
               </label>
               <div className="vx-field vx-filters-pick">
-                <span className="vx-label">Sector</span>
-                <MultiPick
-                  label="Sector"
-                  allLabel="All sectors"
-                  values={draft.sectors}
-                  onChange={(v) => setDraft({ ...draft, sectors: v })}
-                  options={sectors.map((i) => ({ id: i.name, label: i.name, count: i.n, title: `${i.ranked} of ${i.n} ranked` }))}
-                  searchable
-                />
-              </div>
-              <div className="vx-field vx-filters-pick">
                 <span className="vx-label">Industry</span>
                 <MultiPick
                   label="Industry"
                   allLabel="All industries"
                   values={draft.industries}
-                  onChange={(v) => setDraft({ ...draft, industries: v })}
+                  onChange={(v) => setDraft({ ...draft, industries: v, sectors: [] })}
                   options={industries.map((i) => ({ id: i.name, label: i.name, count: i.n, title: `${i.ranked} of ${i.n} ranked` }))}
                   searchable
                 />
@@ -502,7 +513,7 @@ export function ValuePanel() {
               <label className="vx-field vx-filters-compact">
                 <span className="vx-label">Stock count</span>
                 <select value={draft.minCount} onChange={(e) => setDraft({ ...draft, minCount: Number(e.target.value) })}>
-                  <option value={0}>No filter</option>
+                  <option value={0}>No Filter</option>
                   {[5, 10, 20, 50].map((n) => (
                     <option key={n} value={n}>
                       Industries with {n}+ stocks
@@ -512,32 +523,41 @@ export function ValuePanel() {
               </label>
               <label className="vx-field vx-filters-compact">
                 <span className="vx-label">Min market cap</span>
-                <input inputMode="numeric" value={draft.minCap} onChange={(e) => setDraft({ ...draft, minCap: e.target.value.replace(/[^\d.]/g, "") })} placeholder="₹ Cr" />
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  inputMode="numeric"
+                  value={draft.minCap}
+                  onChange={(e) => setDraft({ ...draft, minCap: e.target.value.replace(/[^\d.]/g, "") })}
+                  placeholder="₹ Cr"
+                />
               </label>
               <label className="vx-field vx-filters-compact">
                 <span className="vx-label">Max market cap</span>
-                <input inputMode="numeric" value={draft.maxCap} onChange={(e) => setDraft({ ...draft, maxCap: e.target.value.replace(/[^\d.]/g, "") })} placeholder="₹ Cr" />
-              </label>
-              <label className="vx-field vx-filters-compact">
-                <span className="vx-label">Exchange</span>
-                <select value={draft.exch} onChange={(e) => setDraft({ ...draft, exch: e.target.value })}>
-                  <option value="all">All</option>
-                  <option value="NSE">NSE</option>
-                  <option value="NSE SME">NSE SME</option>
-                  <option value="BSE">BSE</option>
-                  <option value="BSE SME">BSE SME</option>
-                </select>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  inputMode="numeric"
+                  value={draft.maxCap}
+                  onChange={(e) => setDraft({ ...draft, maxCap: e.target.value.replace(/[^\d.]/g, "") })}
+                  placeholder="₹ Cr"
+                />
               </label>
             </div>
-            <div className="vx-actions">
-              <span className="vx-hint">Filters apply instantly · ranks are recomputed inside the filtered set · lower total score = better</span>
+            <div className="vx-actions vx-filters-actions">
+              <button type="submit" className="vx-btn vx-btn--gold">
+                Apply Ranking
+              </button>
               <button
                 type="button"
-                className="vx-btn vx-push"
+                className="vx-btn"
                 onClick={() => {
                   setDraft(EMPTY);
                   apply(EMPTY);
                   setOpenedInd("");
+                  setReturnTab(null);
                   setIndParam("", "replace");
                 }}
               >
@@ -552,12 +572,6 @@ export function ValuePanel() {
             <div className="vx-card vx-kpi">
               <span className="vx-label">Companies shown</span>
               <strong>{rows ? ranked.length.toLocaleString("en-IN") : "…"}</strong>
-              {rows && unranked ? (
-                <span className="vx-kpi-sub">
-                  {rankedN.toLocaleString("en-IN")} ranked · {noData.toLocaleString("en-IN")} no data yet
-                  {notRankable ? ` · ${notRankable.toLocaleString("en-IN")} not rankable` : ""}
-                </span>
-              ) : null}
             </div>
             <div className="vx-card vx-kpi">
               <span className="vx-label">Industries</span>
@@ -694,7 +708,7 @@ export function ValuePanel() {
       ) : tab === "cycle" ? (
         <CycleView rows={rows} onOpen={openIndustry} />
       ) : tab === "valuation" ? (
-        <ValuationView onOpen={openIndustry} />
+        <ValuationView />
       ) : tab === "earnings" ? (
         <EarningsTrendsView universe={rows} />
       ) : (
@@ -704,19 +718,122 @@ export function ValuePanel() {
   );
 }
 
-const WIND_LABEL: Record<Wind["indicator"], string> = {
-  FAVOUR: "In favour",
-  OUT: "Out of favour",
-  NEUTRAL: "Neutral",
-  FEW: "Too few stocks",
+type CycleStatus = "deep_out" | "out" | "extreme_hot" | "hot" | "neutral";
+type CycleRow = {
+  industry: string;
+  status: CycleStatus;
+  ret3y: number | null;
+  ret5y: number | null;
+  n: number;
+  cov3y: number;
+  cov5y: number;
 };
+type CycleFavor = CycleStatus | "breadth_favour" | "breadth_out" | "breadth_neutral" | "few";
+/** Reference uses HEADWIND for the down signal (DOWNCYCLE in the market-score series). */
+type WindSignal = "UPCYCLE" | "HEADWIND" | "NEUTRAL";
+
+const FAVOR_LABEL: Record<CycleFavor, string> = {
+  deep_out: "Deep out of favor",
+  out: "Out of favor",
+  neutral: "Neutral",
+  hot: "Hot",
+  extreme_hot: "Extremely hot",
+  breadth_favour: "In favor",
+  breadth_out: "Out of favor",
+  breadth_neutral: "Neutral",
+  few: "Too few stocks",
+};
+
+function windSignalFromScore(score: number): WindSignal {
+  const display = 1 + score;
+  if (display >= 1.02) return "UPCYCLE";
+  if (display <= 0.98) return "HEADWIND";
+  return "NEUTRAL";
+}
+
+function favorFromWind(r: Wind, cycle?: CycleStatus | null): CycleFavor {
+  if (cycle) return cycle;
+  if (r.indicator === "FAVOUR") return "breadth_favour";
+  if (r.indicator === "OUT") return "breadth_out";
+  if (r.indicator === "FEW") return "few";
+  return "breadth_neutral";
+}
+
+function favorTone(favor: CycleFavor): "deep" | "hot" | "neu" {
+  if (favor === "deep_out" || favor === "out" || favor === "breadth_out") return "deep";
+  if (favor === "hot" || favor === "extreme_hot" || favor === "breadth_favour") return "hot";
+  return "neu";
+}
+
+/** Upcycle / Headwind / Favor chips for one Screener leaf (ranking or cycle focus). */
+function IndustrySignalChips({ industry }: { industry: string }) {
+  const [signal, setSignal] = useState<WindSignal | null>(null);
+  const [favor, setFavor] = useState<CycleFavor | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    const name = industry.trim();
+    if (!name) {
+      setSignal(null);
+      setFavor(null);
+      return;
+    }
+    void (async () => {
+      try {
+        const [wRes, cRes] = await Promise.all([
+          fetch("/api/value-tools?kind=winds", { cache: "no-store" }),
+          fetch("/api/value-tools?kind=cycle", { cache: "no-store" }),
+        ]);
+        const wj = (await wRes.json()) as { ok?: boolean; rows?: Wind[] };
+        const cj = (await cRes.json()) as { ok?: boolean; rows?: CycleRow[] };
+        if (!live) return;
+        const wind = (wj.rows ?? []).find((r) => !r.is_market && r.industry === name) ?? null;
+        const cycle = (cj.rows ?? []).find((r) => r.industry === name)?.status ?? null;
+        if (wind) {
+          setSignal(windSignalFromScore(wind.score));
+          setFavor(favorFromWind(wind, cycle));
+        } else if (cycle) {
+          setSignal(null);
+          setFavor(cycle);
+        } else {
+          setSignal(null);
+          setFavor(null);
+        }
+      } catch {
+        if (live) {
+          setSignal(null);
+          setFavor(null);
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [industry]);
+
+  if (!signal && !favor) return null;
+  const signalTone = signal === "UPCYCLE" ? "up" : signal === "HEADWIND" ? "down" : "neu";
+  return (
+    <span className="vx-ind-chips" aria-label={`${industry} cycle signals`}>
+      {favor ? <span className={`vx-pill vx-pill--favor-${favorTone(favor)}`}>{FAVOR_LABEL[favor].toUpperCase()}</span> : null}
+      {signal ? (
+        <span className={`vx-pill vx-pill--signal-${signalTone}`}>
+          {signal === "UPCYCLE" ? "▲ " : signal === "HEADWIND" ? "▼ " : "● "}
+          {signal}
+        </span>
+      ) : null}
+    </span>
+  );
+}
 
 function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
   const [rows, setRows] = useState<Wind[] | null>(null);
+  const [cycleBy, setCycleBy] = useState<Map<string, CycleStatus>>(new Map());
   const [asOf, setAsOf] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [show, setShow] = useState<"all" | Wind["indicator"]>("all");
-  const [q] = useState("");
+  const [marketSignal, setMarketSignal] = useState<WindSignal | null>(null);
+  /** Reference keeps Glass (n=1) — min stocks = 1; default out-of-favor list. */
+  const [show, setShow] = useState<"all" | "outlist" | "upcycle" | "headwind">("outlist");
   const [picked, setPicked] = useState<string[]>([]);
   const [minN, setMinN] = useState(1);
   /** Market Score history — Full Market only; expands under that row. */
@@ -726,12 +843,30 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
     let live = true;
     void (async () => {
       try {
-        const res = await fetch("/api/value-tools?kind=winds", { cache: "no-store" });
-        const j = (await res.json()) as { ok?: boolean; error?: string; rows?: Wind[]; as_of?: string | null };
+        const [wRes, cRes, mRes] = await Promise.all([
+          fetch("/api/value-tools?kind=winds", { cache: "no-store" }),
+          fetch("/api/value-tools?kind=cycle", { cache: "no-store" }),
+          fetch("/api/value-tools?kind=market-score&industry=Full%20Market", { cache: "no-store" }),
+        ]);
+        const wj = (await wRes.json()) as { ok?: boolean; error?: string; rows?: Wind[]; as_of?: string | null };
+        const cj = (await cRes.json()) as { ok?: boolean; error?: string; rows?: CycleRow[] };
         if (!live) return;
-        if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
-        setRows(j.rows ?? []);
-        setAsOf(j.as_of ?? null);
+        if (!wRes.ok || wj.ok === false) throw new Error(wj.error || `HTTP ${wRes.status}`);
+        setRows(wj.rows ?? []);
+        setAsOf(wj.as_of ?? null);
+        const map = new Map<string, CycleStatus>();
+        if (cRes.ok && cj.ok !== false) {
+          for (const r of cj.rows ?? []) map.set(r.industry, r.status);
+        }
+        setCycleBy(map);
+        if (mRes.ok) {
+          const mj = (await mRes.json()) as { ok?: boolean; signal?: string };
+          if (mj.ok !== false && mj.signal) {
+            if (mj.signal === "UPCYCLE") setMarketSignal("UPCYCLE");
+            else if (mj.signal === "DOWNCYCLE" || mj.signal === "REVERSAL") setMarketSignal("HEADWIND");
+            else if (mj.signal === "NEUTRAL") setMarketSignal("NEUTRAL");
+          }
+        }
       } catch (e) {
         if (live) setErr(e instanceof Error ? e.message : String(e));
       }
@@ -741,28 +876,42 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
     };
   }, []);
 
+  const enriched = useMemo(() => {
+    return (rows ?? []).map((r) => {
+      const cycle = r.is_market ? null : cycleBy.get(r.industry) ?? null;
+      const favor = favorFromWind(r, cycle);
+      const fromScore = windSignalFromScore(r.score);
+      const signal: WindSignal = r.is_market && marketSignal ? marketSignal : fromScore;
+      return { ...r, cycle, favor, signal };
+    });
+  }, [rows, cycleBy, marketSignal]);
+
   const counts = useMemo(() => {
-    const c = { FAVOUR: 0, OUT: 0, NEUTRAL: 0, FEW: 0 };
-    for (const r of rows ?? []) {
-      if (r.is_market) continue;
-      if (r.n >= minN) c[r.indicator]++;
+    const c = { outlist: 0, upcycle: 0, headwind: 0, all: 0 };
+    for (const r of enriched) {
+      if (r.is_market || r.n < minN) continue;
+      c.all++;
+      if (r.favor === "deep_out" || r.favor === "out") c.outlist++;
+      if (r.signal === "UPCYCLE") c.upcycle++;
+      if (r.signal === "HEADWIND") c.headwind++;
     }
     return c;
-  }, [rows, minN]);
+  }, [enriched, minN]);
+
   const list = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const industries = (rows ?? []).filter(
-      (r) =>
-        !r.is_market &&
-        r.n >= minN &&
-        (show === "all" || r.indicator === show) &&
-        (!needle || r.industry.toLowerCase().includes(needle)) &&
-        (!picked.length || picked.includes(r.industry)),
-    );
-    const market = (rows ?? []).find((r) => r.is_market);
-    // Full Market stays pinned on top whenever the list is showing.
-    return market && (show === "all" || market.indicator === show) ? [market, ...industries] : industries;
-  }, [rows, show, q, minN, picked]);
+    const industries = enriched
+      .filter((r) => {
+        if (r.is_market || r.n < minN) return false;
+        if (picked.length && !picked.includes(r.industry)) return false;
+        if (show === "outlist") return r.favor === "deep_out" || r.favor === "out";
+        if (show === "upcycle") return r.signal === "UPCYCLE";
+        if (show === "headwind") return r.signal === "HEADWIND";
+        return true;
+      })
+      .sort((a, b) => b.score - a.score || b.n - a.n);
+    const market = enriched.find((r) => r.is_market);
+    return market ? [market, ...industries] : industries;
+  }, [enriched, show, minN, picked]);
 
   return (
     <>
@@ -770,11 +919,10 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
         <div className="vx-seg" role="group" aria-label="Show">
           {(
             [
-              ["all", "All", (rows ?? []).filter((r) => !r.is_market && r.n >= minN).length],
-              ["FAVOUR", "In favour", counts.FAVOUR],
-              ["NEUTRAL", "Neutral", counts.NEUTRAL],
-              ["OUT", "Out of favour", counts.OUT],
-              ["FEW", "Too few stocks", counts.FEW],
+              ["all", "All", counts.all],
+              ["outlist", "Out of favor", counts.outlist],
+              ["upcycle", "Upcycle", counts.upcycle],
+              ["headwind", "Headwind", counts.headwind],
             ] as const
           ).map(([id, label, n]) => (
             <button key={id} type="button" className={show === id ? "on" : ""} aria-pressed={show === id} onClick={() => setShow(id)}>
@@ -798,19 +946,26 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
           allLabel="All industries"
           values={picked}
           onChange={setPicked}
-          options={(rows ?? [])
+          options={enriched
             .filter((r) => !r.is_market && r.n >= minN)
             .map((r) => ({ id: r.industry, label: r.industry, count: r.n }))
             .sort((a, b) => a.label.localeCompare(b.label))}
           searchable
         />
         <span className="vx-hint vx-push">
-          Favour / out of favour from breadth vs 50-day average · industries with fewer than 3 stocks are not labelled{asOf ? ` · prices to ${asOf}` : ""}
-          {" · click Full Market to open score history below"}
+          Favor from 3Y/5Y industry cycle · score = breadth vs 50-day average · signal vs Neutral 1.0
+          {asOf ? ` · prices to ${asOf}` : ""}
+          {" · click Full Market for score history"}
         </span>
       </div>
 
       <div className="vx-card vx-winds">
+        <div className="vx-wind vx-wind--head" aria-hidden>
+          <span>Market</span>
+          <span>Favor / out of favor</span>
+          <span>Score</span>
+          <span>Signal</span>
+        </div>
         {err ? (
           <p className="vx-msg vx-msg--err">Could not load: {err}</p>
         ) : !rows ? (
@@ -819,12 +974,20 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
           <p className="vx-empty">No industries match.</p>
         ) : (
           list.map((r) => {
-            const w = Math.min(1, Math.abs(r.score)) * 50;
-            const tone = r.indicator === "FAVOUR" ? "favour" : r.indicator === "OUT" ? "out" : "neutral";
+            const mag = Math.min(1, Math.abs(r.score)) * 100;
+            const favorTone =
+              r.favor === "deep_out" || r.favor === "out" || r.favor === "breadth_out"
+                ? "deep"
+                : r.favor === "hot" || r.favor === "extreme_hot" || r.favor === "breadth_favour"
+                  ? "hot"
+                  : "neu";
+            const signalTone = r.signal === "UPCYCLE" ? "up" : r.signal === "HEADWIND" ? "down" : "neu";
+            const scoreTone = r.signal === "HEADWIND" ? "neg" : r.signal === "UPCYCLE" ? "pos" : r.score >= 0 ? "pos" : "neg";
             return (
               <Fragment key={r.industry}>
                 <div
-                  className={`vx-wind vx-wind--${tone}${r.is_market ? " vx-wind--market" : ""}${r.is_market && marketScoreOpen ? " vx-wind--selected" : ""}`}
+                  className={`vx-wind vx-wind--ind${r.is_market ? " vx-wind--market" : ""}${r.is_market ? " vx-wind--selected" : ""}${r.signal === "HEADWIND" && r.is_market ? " vx-wind--down" : ""}`}
+                  title={r.is_market ? undefined : "Click to view companies in ranking tool"}
                 >
                   {r.is_market ? (
                     <button
@@ -841,30 +1004,32 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
                       type="button"
                       className="vx-wind-name"
                       onClick={() => onOpen(r.industry)}
-                      title="Open in the ranking tool"
+                      title="Click to view companies in ranking tool"
                     >
                       {r.industry}
                       <span aria-hidden>↗</span>
                     </button>
                   )}
-                  <span className="vx-wind-meta">
-                    {r.n.toLocaleString("en-IN")} stocks · {r.above} up / {r.below} down
-                    {r.ret3m != null ? ` · 3M ${r.ret3m >= 0 ? "+" : ""}${r.ret3m.toFixed(1)}%` : ""}
-                  </span>
-                  <span className="vx-meter" aria-hidden>
-                    <span className="vx-meter-mid" />
-                    <span
-                      className="vx-meter-fill"
-                      style={r.score >= 0 ? { left: "50%", width: `${w}%` } : { left: `${50 - w}%`, width: `${w}%` }}
-                    />
-                  </span>
-                  <span className="vx-wind-score">
-                    {r.score > 0 ? "+" : ""}
-                    {Number(r.score.toFixed(4))}
-                  </span>
-                  <span className="vx-badge">
-                    {r.indicator === "FAVOUR" ? "▲ " : r.indicator === "OUT" ? "▼ " : r.indicator === "FEW" ? "" : "• "}
-                    {WIND_LABEL[r.indicator]}
+                  <span className={`vx-pill vx-pill--favor-${favorTone}`}>{FAVOR_LABEL[r.favor].toUpperCase()}</span>
+                  <div className={`vx-wind-scorecol vx-wind-scorecol--${scoreTone}`}>
+                    <span className="vx-meter vx-meter--left" aria-hidden>
+                      <span
+                        className="vx-meter-fill"
+                        style={
+                          r.score >= 0
+                            ? { left: 0, width: `${mag}%` }
+                            : { left: `${100 - mag}%`, width: `${mag}%` }
+                        }
+                      />
+                    </span>
+                    <span className="vx-wind-score">
+                      {r.score > 0 ? "+" : ""}
+                      {Number(r.score.toFixed(4))}
+                    </span>
+                  </div>
+                  <span className={`vx-pill vx-pill--signal-${signalTone}`}>
+                    {r.signal === "UPCYCLE" ? "▲ " : r.signal === "HEADWIND" ? "▼ " : "● "}
+                    {r.signal}
                   </span>
                 </div>
                 {r.is_market && marketScoreOpen ? (
@@ -883,16 +1048,6 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
 
 // ---- Industry cycle -------------------------------------------------------------------
 
-type CycleStatus = "deep_out" | "out" | "extreme_hot" | "hot" | "neutral";
-type CycleRow = {
-  industry: string;
-  status: CycleStatus;
-  ret3y: number | null;
-  ret5y: number | null;
-  n: number;
-  cov3y: number;
-  cov5y: number;
-};
 const CYCLE_LABEL: Record<CycleStatus, string> = {
   deep_out: "Deep out of favour",
   out: "Out of favour",
@@ -1180,24 +1335,11 @@ function CycleView({
   );
 }
 
-// ---- Valuation: top 15 undervalued / overvalued sectors ------------------------------------
+// ---- Sector valuation (distribution + mcap segment graphs) ------------------------------------
 
-type ValStock = { t: string; name: string; pe: number; peMedian: number; ratio: number; verdict: "under" | "fair" | "over" };
-type ValSector = {
-  industry: string;
-  n: number;
-  scored: number;
-  under: number;
-  over: number;
-  under_pct: number;
-  over_pct: number;
-  stocks: ValStock[];
-};
 type ValDistBucket = { key: string; label: string; n: number };
 type ValDistribution = { analyzed: number; buckets: ValDistBucket[] };
 type ValMcapSegment = { key: string; label: string; n: number; under_pct: number; over_pct: number };
-
-type ValOpen = { industry: string; side: "under" | "over" } | null;
 
 function fmtPct1(n: number): string {
   return `${n % 1 ? n.toFixed(1) : n}%`;
@@ -1313,58 +1455,12 @@ function ValuationGraphs({
   );
 }
 
-function Bars({
-  title,
-  rows,
-  side,
-  open,
-  setOpen,
-}: {
-  title: string;
-  rows: ValSector[];
-  side: "under" | "over";
-  open: ValOpen;
-  setOpen: (v: ValOpen) => void;
-}) {
-  return (
-    <div className={`vx-card vx-bars vx-bars--${side}`}>
-      <span className="vx-label vx-label--title">{title}</span>
-      {!rows.length ? <p className="vx-empty">No sectors.</p> : null}
-      {rows.map((r) => {
-        const pctv = side === "under" ? r.under_pct : r.over_pct;
-        const k = side === "under" ? r.under : r.over;
-        const on = open?.industry === r.industry && open.side === side;
-        return (
-          <button
-            key={r.industry}
-            type="button"
-            className={`vx-bar-row${on ? " on" : ""}`}
-            onClick={() => setOpen(on ? null : { industry: r.industry, side })}
-            title={`${k} of ${r.scored} companies ${side === "under" ? "below" : "above"} their own 5-year median P/E — click for the list`}
-          >
-            <span className="vx-bar-name">{r.industry}</span>
-            <span className="vx-bar-track">
-              <span className="vx-bar-fill" style={{ width: `${pctv}%` }} />
-            </span>
-            <span className="vx-bar-pct">{pctv % 1 ? pctv.toFixed(1) : pctv}%</span>
-            <span className="vx-bar-k">
-              {k}/{r.scored}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function ValuationView({ onOpen }: { onOpen: (industry: string) => void }) {
-  const [data, setData] = useState<ValSector[] | null>(null);
+function ValuationView() {
   const [dist, setDist] = useState<ValDistribution | null>(null);
   const [segments, setSegments] = useState<ValMcapSegment[] | null>(null);
   const [asOf, setAsOf] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [minN, setMinN] = useState(1);
-  const [open, setOpen] = useState<ValOpen>(null);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -1374,17 +1470,16 @@ function ValuationView({ onOpen }: { onOpen: (industry: string) => void }) {
         const j = (await res.json()) as {
           ok?: boolean;
           error?: string;
-          rows?: ValSector[];
           as_of?: string | null;
           distribution?: ValDistribution;
           mcap_segments?: ValMcapSegment[];
         };
         if (!live) return;
         if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
-        setData(j.rows ?? []);
         setDist(j.distribution ?? null);
         setSegments(j.mcap_segments ?? null);
         setAsOf(j.as_of ?? null);
+        setReady(true);
       } catch (e) {
         if (live) setErr(e instanceof Error ? e.message : String(e));
       }
@@ -1394,134 +1489,15 @@ function ValuationView({ onOpen }: { onOpen: (industry: string) => void }) {
     };
   }, []);
 
-  const [picked, setPicked] = useState<string[]>([]);
-  const eligible = useMemo(
-    () => (data ?? []).filter((r) => r.scored >= minN && (!picked.length || picked.includes(r.industry))),
-    [data, minN, picked],
-  );
-  const under = useMemo(() => {
-    const rows = [...eligible]
-      .filter((r) => r.under > 0)
-      .sort((a, b) => b.under_pct - a.under_pct || b.scored - a.scored);
-    return picked.length ? rows : rows.slice(0, 15);
-  }, [eligible, picked.length]);
-  const over = useMemo(() => {
-    const rows = [...eligible]
-      .filter((r) => r.over > 0)
-      .sort((a, b) => b.over_pct - a.over_pct || b.scored - a.scored);
-    return picked.length ? rows : rows.slice(0, 15);
-  }, [eligible, picked.length]);
-  const sel = open ? (data ?? []).find((r) => r.industry === open.industry) ?? null : null;
-
   return (
     <>
-      <div className="vx-card vx-wind-bar">
-        <label className="vx-field vx-field--inline">
-          <span className="vx-label">Min companies with data</span>
-          <select value={minN} onChange={(e) => setMinN(Number(e.target.value))}>
-            {[1, 2, 3, 5, 10].map((n) => (
-              <option key={n} value={n}>
-                {n}+
-              </option>
-            ))}
-          </select>
-        </label>
-        <MultiPick
-          label="Industry"
-          allLabel="All industries"
-          values={picked}
-          onChange={setPicked}
-          options={(data ?? []).filter((r) => r.scored >= minN).map((r) => ({ id: r.industry, label: r.industry, count: r.scored })).sort((a, b) => a.label.localeCompare(b.label))}
-          searchable
-        />
-        <span className="vx-hint vx-push">
-          Undervalued = today&apos;s P/E more than 15% below the company&apos;s own 5-year median P/E · overvalued = more than 15% above · extreme = 30%+
-          {asOf ? ` · prices to ${asOf}` : ""}
-        </span>
-      </div>
-
-      <ValuationGraphs dist={data ? dist : null} segments={data ? segments : null} />
-
-      {err ? (
-        <p className="vx-msg vx-msg--err">Could not load: {err}</p>
-      ) : !data ? (
-        <p className="vx-empty">Working out 5 years of P/E for every company…</p>
-      ) : (
-        <>
-          <div className="vx-bars-grid">
-            <Bars
-              title={picked.length ? "Undervalued sectors" : "Top 15 undervalued sectors by %"}
-              rows={under}
-              side="under"
-              open={open}
-              setOpen={setOpen}
-            />
-            <Bars
-              title={picked.length ? "Overvalued sectors" : "Top 15 overvalued sectors by %"}
-              rows={over}
-              side="over"
-              open={open}
-              setOpen={setOpen}
-            />
-          </div>
-          {sel ? (
-            <div className="vx-card vx-table-card">
-              <div className="vx-table-head">
-                <span className="vx-label vx-label--title">
-                  {sel.industry} · {sel.scored} of {sel.n} companies have 5 years of P/E history
-                </span>
-                <button type="button" className="vx-btn" onClick={() => onOpen(sel.industry)}>
-                  Rank this industry →
-                </button>
-              </div>
-              <div className="vx-scroll">
-                <table className="vx-table">
-                  <thead>
-                    <tr>
-                      <th>Company</th>
-                      <th className="num">P/E now</th>
-                      <th className="num">5Y median P/E</th>
-                      <th className="num">Now vs own history</th>
-                      <th>Verdict</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sel.stocks.map((s) => (
-                      <tr key={s.t}>
-                        <td>
-                          <a className="vx-co" href={tradingviewUrl(s.t, "NSE")} target="_blank" rel="noopener noreferrer">
-                            {s.name}
-                          </a>
-                          <span className="vx-sub">
-                            {s.t}
-                            <ReviewPlusButton ticker={s.t} />
-                            <a className="np-chip" href={napkinUrl(s.t)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
-                              NP
-                            </a>
-                          </span>
-                        </td>
-                        <td className="num">{s.pe.toFixed(1)}</td>
-                        <td className="num">{s.peMedian.toFixed(1)}</td>
-                        <td className={`num ${s.ratio < 1 ? "pos-t" : "neg"}`}>
-                          {s.ratio >= 1 ? "+" : ""}
-                          {Math.round((s.ratio - 1) * 100)}%
-                        </td>
-                        <td>
-                          <span className={`vx-val vx-val--${s.verdict}`}>
-                            {s.verdict === "under" ? "Undervalued" : s.verdict === "over" ? "Overvalued" : "Fair"}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ) : (
-            <p className="vx-hint">Click a sector to see its companies.</p>
-          )}
-        </>
-      )}
+      <p className="vx-hint">
+        P/E vs each company&apos;s own 5-year median · under = &gt;15% below · over = &gt;15% above · extreme = 30%+
+        {asOf ? ` · prices to ${asOf}` : ""}
+      </p>
+      {err ? <p className="vx-msg vx-msg--err">Could not load: {err}</p> : null}
+      {!ready && !err ? <p className="vx-empty">Working out 5 years of P/E for every company…</p> : null}
+      {ready ? <ValuationGraphs dist={dist} segments={segments} /> : null}
     </>
   );
 }

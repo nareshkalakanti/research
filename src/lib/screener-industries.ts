@@ -548,6 +548,23 @@ export function loadScreenerIndustryMap(): Map<
   return out;
 }
 
+/**
+ * Screener.in sector › leaf for Value / µMono.
+ * Leaf = `sub_sector`, falling back to the industry crumb. No StockScans labels.
+ */
+export function resolveScreenerSectorIndustry(
+  ticker: string,
+  map?: Map<string, ScreenerIndustryLabels & { market_path?: string }>,
+): { sector: string; industry: string } | null {
+  const row = (map ?? loadScreenerIndustryMap()).get(ticker.toUpperCase());
+  if (!row) return null;
+  const sector = (row.sector || "").trim();
+  if (!sector) return null;
+  const leaf = (row.sub_sector || "").trim() || (row.industry || "").trim();
+  if (!leaf) return null;
+  return { sector, industry: leaf };
+}
+
 export type ScreenerLeafRow = {
   market_path: string;
   title: string;

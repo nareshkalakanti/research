@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { subscribeReviewMembership } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
 import { PORTFOLIO_BAG, type ReviewBag } from "@/lib/portfolio-review-types";
+import { checkBubbleTone, finalRatingTone, tablePillTone } from "@/lib/review-score-tone";
 
 export type ReviewUniverseStock = {
   t: string;
@@ -238,30 +239,35 @@ export function PortfolioReviewPanel({
       setExtra([]);
       return;
     }
-    const ctl = new AbortController();
-    const id = window.setTimeout(async () => {
-      type Api = { hits?: Array<{ ticker: string; name: string; market: string; mcap_cr?: number | null; source?: string }> };
-      const ask = async (remote: 0 | 1) =>
-        ((await (await fetch(`/api/tickers?q=${encodeURIComponent(needle)}&limit=8&remote=${remote}`, { signal: ctl.signal })).json()) as Api).hits ?? [];
-      try {
-        let hits = await ask(0);
-        if (!hits.length) hits = await ask(1);
-        setExtra(
-          hits.map((h) => ({
-            t: h.ticker.toUpperCase(),
-            name: h.name,
-            market: h.market || "NSE",
-            mcap: h.mcap_cr ?? null,
-            remote: h.source === "groww" || h.source === "bse",
-          })),
-        );
-      } catch {
-        /* typing moved on, or search failed — keep the local list */
-      }
+    // No AbortController on cleanup — Next's overlay reports abort as
+    // "signal is aborted without reason" (same as NapkinQualityFlags / PriceAction).
+    let live = true;
+    const id = window.setTimeout(() => {
+      void (async () => {
+        type Api = { hits?: Array<{ ticker: string; name: string; market: string; mcap_cr?: number | null; source?: string }> };
+        const ask = async (remote: 0 | 1) =>
+          ((await (await fetch(`/api/tickers?q=${encodeURIComponent(needle)}&limit=8&remote=${remote}`)).json()) as Api).hits ?? [];
+        try {
+          let hits = await ask(0);
+          if (!hits.length) hits = await ask(1);
+          if (!live) return;
+          setExtra(
+            hits.map((h) => ({
+              t: h.ticker.toUpperCase(),
+              name: h.name,
+              market: h.market || "NSE",
+              mcap: h.mcap_cr ?? null,
+              remote: h.source === "groww" || h.source === "bse",
+            })),
+          );
+        } catch {
+          /* typing moved on, or search failed — keep the local list */
+        }
+      })();
     }, 300);
     return () => {
+      live = false;
       window.clearTimeout(id);
-      ctl.abort();
     };
   }, [q]);
 
@@ -291,11 +297,9 @@ export function PortfolioReviewPanel({
     await add([h.t]);
   };
 
-  /** Colour by share of checks passed: ≥ 65% green · ≥ 40% amber · else red. */
-  const cls = (got: number, of: number) => (!of ? "na" : got / of >= 0.65 ? "good" : got / of >= 0.4 ? "mid" : "bad");
-  const ratingCls = (r: ReviewRow) =>
-    r.rating === "Excellent" ? "top" : r.rating === "Good" ? "good" : r.rating === "Average" ? "mid" : r.rating === "Poor" ? "bad" : "na"; // Incomplete / No data: grey
-  const valCls = (v: number, n: number) => (!n ? "na" : v >= 3 ? "good" : v >= 1 ? "mid" : "bad");
+  const FUND_MAX = 6;
+  const MGMT_MAX = 5;
+  const QUALITY_MAX = 11;
 
   return (
     <>
@@ -464,12 +468,11 @@ export function PortfolioReviewPanel({
                       ) : (
                         <button
                           type="button"
-                          className={`vx-score vx-score--${cls(r.fundamental, r.scored)}`}
+                          className={`vx-score vx-score--${tablePillTone(r.fundamental, r.scored > 0)}`}
                           onClick={() => setDrawer({ row: r, kind: "fundamental" })}
-                          title="Show the fundamental checklist"
+                          title={`Fundamental checklist · / ${FUND_MAX}`}
                         >
                           {r.scored ? r.fundamental : "—"}
-                          <small>/ 6</small>
                         </button>
                       )}
                     </td>
@@ -477,12 +480,11 @@ export function PortfolioReviewPanel({
                       {r.scored < 0 ? null : (
                         <button
                           type="button"
-                          className={`vx-score vx-score--${cls(r.management, r.m_scored)}`}
+                          className={`vx-score vx-score--${tablePillTone(r.management, r.m_scored > 0)}`}
                           onClick={() => setDrawer({ row: r, kind: "management" })}
-                          title="Show the management checklist"
+                          title={`Management checklist · / ${MGMT_MAX}`}
                         >
                           {r.m_scored ? r.management : "—"}
-                          <small>/ 5</small>
                         </button>
                       )}
                     </td>
@@ -490,12 +492,12 @@ export function PortfolioReviewPanel({
                       {r.scored < 0 ? null : (
                         <button
                           type="button"
-                          className={`vx-score vx-score--${cls(r.quality, r.scored + r.m_scored)}`}
+                          className="vx-score vx-score--text"
                           onClick={() => setDrawer({ row: r, kind: "quality" })}
-                          title="Show the fundamental + management checklist"
+                          title="Fundamental + management checklist"
                         >
                           {r.scored + r.m_scored ? r.quality : "—"}
-                          <small>/ 11</small>
+                          <small>/ {QUALITY_MAX}</small>
                         </button>
                       )}
                     </td>
@@ -503,7 +505,7 @@ export function PortfolioReviewPanel({
                       {r.scored < 0 ? null : (
                         <button
                           type="button"
-                          className={`vx-score vx-score--val vx-score--${valCls(r.valuation, r.v_scored)}`}
+                          className={`vx-score vx-score--val vx-score--${tablePillTone(r.valuation, r.v_scored > 0)}`}
                           onClick={() => setDrawer({ row: r, kind: "valuation" })}
                           title="Valuation checklist · −4…+6"
                         >
@@ -519,7 +521,7 @@ export function PortfolioReviewPanel({
                       )}
                     </td>
                     <td>
-                      {r.scored < 0 ? null : <span className={`vx-rating vx-rating--${ratingCls(r)}`}>{r.rating}</span>}
+                      {r.scored < 0 ? null : <span className={`vx-rating vx-rating--${finalRatingTone(r.rating)}`}>{r.rating}</span>}
                     </td>
                     <td className="num">
                       <button
@@ -576,7 +578,7 @@ export function PortfolioReviewPanel({
                     </span>
                     {c.note ? <span className="vx-hint">{c.note}</span> : null}
                   </div>
-                  <span className={`vx-pt vx-pt--${c.points == null ? "na" : c.points > 0 ? "yes" : c.points < 0 ? "neg" : "no"}`}>
+                  <span className={`vx-pt vx-pt--${checkBubbleTone(c.points)}`}>
                     {c.points == null ? "n/a" : c.points > 0 ? `+${c.points}` : String(c.points)}
                   </span>
                 </li>

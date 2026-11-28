@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
+import { checkBubbleTone, finalRatingTone, tablePillTone } from "@/lib/review-score-tone";
 
 /**
  * Portfolio-review score cells (Fundamental · Management · Quality · Valuation ·
  * Total · Final rating) and the checklist drawer, as on the Portfolio page.
  * Wrap in `.napkin-vx` (theme-aware vx colours) outside the Portfolio page.
+ * Pill colours: screenshot gold (`review-score-tone` / eval-table.gold.json).
  */
 
 export type ReviewCheck = { id: string; label: string; rule: string; value: string; points: number | null; note?: string };
@@ -38,11 +40,9 @@ const DRAWER: Record<ReviewDrawerKind, { title: string; label: string; max: numb
   valuation: { title: "Valuation parameters", label: "Valuation score", max: 6, src: "Peers = same industry (3+ with data) · cash: Yahoo" },
 };
 
-/** Colour by share of checks passed: ≥ 65% green · ≥ 40% amber · else red. */
-const cls = (got: number, of: number) => (!of ? "na" : got / of >= 0.65 ? "good" : got / of >= 0.4 ? "mid" : "bad");
-const ratingCls = (r: ReviewScoreRow) =>
-  r.rating === "Excellent" ? "top" : r.rating === "Good" ? "good" : r.rating === "Average" ? "mid" : r.rating === "Poor" ? "bad" : "na";
-const valCls = (v: number, n: number) => (!n ? "na" : v >= 3 ? "good" : v >= 1 ? "mid" : "bad");
+const FUND_MAX = 6;
+const MGMT_MAX = 5;
+const QUALITY_MAX = 11;
 
 export const REVIEW_SCORE_HEADERS: Array<{ label: string; title: string; num: boolean }> = [
   { label: "Fundamental score", title: "Out of 6: book value, sales, ROCE, interest cover, capex, other income", num: true },
@@ -82,40 +82,38 @@ export function ReviewScoreCells({
       <td className="num">
         <button
           type="button"
-          className={`vx-score vx-score--${cls(r.fundamental, r.scored)}`}
+          className={`vx-score vx-score--${tablePillTone(r.fundamental, r.scored > 0)}`}
           onClick={() => onOpen(r, "fundamental")}
-          title="Show the fundamental checklist"
+          title={`Fundamental checklist · / ${FUND_MAX}`}
         >
           {r.scored ? r.fundamental : "—"}
-          <small>/ 6</small>
         </button>
       </td>
       <td className="num">
         <button
           type="button"
-          className={`vx-score vx-score--${cls(r.management, r.m_scored)}`}
+          className={`vx-score vx-score--${tablePillTone(r.management, r.m_scored > 0)}`}
           onClick={() => onOpen(r, "management")}
-          title="Show the management checklist"
+          title={`Management checklist · / ${MGMT_MAX}`}
         >
           {r.m_scored ? r.management : "—"}
-          <small>/ 5</small>
         </button>
       </td>
       <td className="num">
         <button
           type="button"
-          className={`vx-score vx-score--${cls(r.quality, r.scored + r.m_scored)}`}
+          className="vx-score vx-score--text"
           onClick={() => onOpen(r, "quality")}
-          title="Show the fundamental + management checklist"
+          title="Fundamental + management checklist"
         >
           {r.scored + r.m_scored ? r.quality : "—"}
-          <small>/ 11</small>
+          <small>/ {QUALITY_MAX}</small>
         </button>
       </td>
       <td className="num">
         <button
           type="button"
-          className={`vx-score vx-score--val vx-score--${valCls(r.valuation, r.v_scored)}`}
+          className={`vx-score vx-score--val vx-score--${tablePillTone(r.valuation, r.v_scored > 0)}`}
           onClick={() => onOpen(r, "valuation")}
           title="Valuation checklist · −4…+6"
         >
@@ -126,7 +124,7 @@ export function ReviewScoreCells({
         {r.total} <small>/ 17</small>
       </td>
       <td>
-        <span className={`vx-rating vx-rating--${ratingCls(r)}`}>{r.rating}</span>
+        <span className={`vx-rating vx-rating--${finalRatingTone(r.rating)}`}>{r.rating}</span>
       </td>
     </>
   );
@@ -182,7 +180,7 @@ export function ReviewScoreDrawer({
                 </span>
                 {c.note ? <span className="vx-hint">{c.note}</span> : null}
               </div>
-              <span className={`vx-pt vx-pt--${c.points == null ? "na" : c.points > 0 ? "yes" : c.points < 0 ? "neg" : "no"}`}>
+              <span className={`vx-pt vx-pt--${checkBubbleTone(c.points)}`}>
                 {c.points == null ? "n/a" : c.points > 0 ? `+${c.points}` : String(c.points)}
               </span>
             </li>

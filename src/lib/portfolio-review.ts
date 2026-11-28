@@ -1,6 +1,7 @@
 import { adjustedShareCount, annualPoints, bookValuePerShare, businessBreak, cagrCheck, ROCE_MIN, roceAverage } from "./napkin/quality-flags";
 import { runConcurrent } from "./scrape-pool";
 import { buildScannerData } from "./scanner";
+import { loadScreenerIndustryMap, resolveScreenerSectorIndustry } from "./screener-industries";
 import {
   annualCachesFresh,
   cachedAnnualPlBs,
@@ -191,19 +192,23 @@ function loadPeers(): {
   const industryOf = new Map<string, string | null>();
   const price = new Map<string, number | null>();
   const mcap = new Map<string, number | null>();
+  // Peer buckets = Screener leaf (e.g. Packaged Foods), not StockScans labels.
+  const screenerLeaf = loadScreenerIndustryMap();
   for (const r of scan) {
-    industryOf.set(r.t, r.industry);
+    const leaf = resolveScreenerSectorIndustry(r.t, screenerLeaf)?.industry ?? null;
+    const industry = leaf ?? r.industry;
+    industryOf.set(r.t, industry);
     price.set(r.t, r.price);
     mcap.set(r.t, r.mcap);
-    if (!r.industry || !r.mcap) continue;
+    if (!industry || !r.mcap) continue;
     const l = legs.get(r.t);
-    const e = by.get(r.industry) ?? { pb: [], ps: [] };
+    const e = by.get(industry) ?? { pb: [], ps: [] };
     const pb = l?.bv ? r.mcap / l.bv : htPb.get(r.t) ?? null;
     const key = r.t.toUpperCase();
     if (pb != null && pb > 0) e.pb.push({ t: key, v: pb });
     const sales = l?.sales ?? ttmSales(r.t);
     if (sales && sales > 0) e.ps.push({ t: key, v: r.mcap / sales });
-    by.set(r.industry, e);
+    by.set(industry, e);
   }
   const peers: Peers = { pb: new Map(), ps: new Map() };
   for (const [ind, e] of by) {
@@ -1046,7 +1051,8 @@ type ScanRow = {
 
 type ValueLegs = { sales3y: number | null; roce3y: number | null; pb: number | null };
 
-function rowFromScores(
+/** Aggregate F / M / V checklists into section scores, total / 17, and final rating. */
+export function rowFromScores(
   ticker: string,
   added_at: string,
   s: ScanRow | undefined,
@@ -1360,7 +1366,7 @@ export async function buildReview(opts?: {
     };
   }
 
-  // Unscored / stale names are filled by startReviewScoring (Portfolio auto-starts on open).
+  // Opening the page never fetches: scoring starts only from "Score now" (startReviewScoring).
   return {
     rows,
     pending: need.length,

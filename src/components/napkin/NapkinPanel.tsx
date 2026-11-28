@@ -19,6 +19,7 @@ import type { NapkinResearch } from "@/lib/napkin/types";
 import { NapkinCompanyContext } from "@/components/napkin/NapkinCompanyContext";
 import { NapkinPeStrip } from "@/components/napkin/NapkinPeStrip";
 import { RevenueEarningsChart } from "@/components/RevenueEarningsChart";
+import { SalesGrowthMarginChart } from "@/components/SalesGrowthMarginChart";
 import { useExpandQuarters } from "@/lib/use-expand-quarters";
 import { NapkinValuation } from "@/components/napkin/NapkinValuation";
 import { parseDisplayedMoney } from "@/lib/napkin/format";
@@ -305,6 +306,23 @@ export function NapkinPanel() {
             <div className="napkin-sheet-section napkin-earn-block">
               <div className="napkin-earn-card">
                 <RevenueEarningsChart
+                  panel={qtr.panel}
+                  yoy={qtr.yoy}
+                  name={data.name}
+                  ticker={data.ticker}
+                  market={data.exchange}
+                  loading={qtr.loading && !qtr.panel}
+                  error={qtr.error}
+                  warning={qtr.warning}
+                />
+              </div>
+            </div>
+            </NapkinFold>
+
+            <NapkinFold id="operating" title="Sales Growth vs. Margin Consistency">
+            <div className="napkin-sheet-section napkin-earn-block">
+              <div className="napkin-earn-card">
+                <SalesGrowthMarginChart
                   panel={qtr.panel}
                   yoy={qtr.yoy}
                   name={data.name}

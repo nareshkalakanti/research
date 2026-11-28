@@ -1,0 +1,92 @@
+{
+  "note": "Intrinsic Value ranking tool — Apply Ranking inside one Screener leaf. Total = sales rank + ROCE rank + P/B rank (lower better). Ranks in parentheses on the reference UI.",
+  "as_of": "2026-11-28",
+  "snapshots": [
+    {
+      "id": "2026-11-28-private-sector-bank",
+      "source": "intrinsic-value-private-sector-bank-2026-11-28.jpg",
+      "filter": {
+        "industry": "Private Sector Bank",
+        "extra": "No Filter",
+        "unit": "₹ Cr"
+      },
+      "summary": {
+        "companies_shown": 20,
+        "industries": 1,
+        "best_ranked": "DCB Bank"
+      },
+      "top": [
+        {
+          "rank": 1,
+          "t": "DCBBANK",
+          "name": "DCB Bank",
+          "industry": "Private Sector Bank",
+          "mcap_cr": 6038.66,
+          "sales3y": 20.8,
+          "gR": 4,
+          "roce3y": 7.53,
+          "rR": 3,
+          "pb": 0.92,
+          "pR": 3,
+          "total": 10
+        },
+        {
+          "rank": 2,
+          "t": "CSBBANK",
+          "name": "CSB Bank",
+          "industry": "Private Sector Bank",
+          "mcap_cr": 5639.13,
+          "sales3y": 24.77,
+          "gR": 2,
+          "roce3y": 7.03,
+          "rR": 8,
+          "pb": 1.15,
+          "pR": 7,
+          "total": 17
+        },
+        {
+          "rank": 3,
+          "t": "HDFCBANK",
+          "name": "HDFC Bank",
+          "industry": "Private Sector Bank",
+          "mcap_cr": 1124887.7,
+          "sales3y": 26.86,
+          "gR": 1,
+          "roce3y": 7.4,
+          "rR": 4,
+          "pb": 1.87,
+          "pR": 15,
+          "total": 20
+        },
+        {
+          "rank": 4,
+          "t": "KOTAKBANK",
+          "name": "Kotak Mah. Bank",
+          "industry": "Private Sector Bank",
+          "mcap_cr": 390180.86,
+          "sales3y": 18.3,
+          "gR": 7,
+          "roce3y": 7.67,
+          "rR": 1,
+          "pb": 2.16,
+          "pR": 17,
+          "total": 25
+        },
+        {
+          "rank": 5,
+          "t": "TMB",
+          "name": "TN Merc. Bank",
+          "industry": "Private Sector Bank",
+          "mcap_cr": 14102.09,
+          "sales3y": 12.56,
+          "gR": 13,
+          "roce3y": 7.39,
+          "rR": 5,
+          "pb": 1.33,
+          "pR": 10,
+          "total": 28
+        }
+      ]
+    }
+  ]
+}

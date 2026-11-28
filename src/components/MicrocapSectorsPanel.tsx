@@ -204,7 +204,6 @@ function StocksBelow({
     paused: string | null;
   } | null>(null);
   const [scorePoll, setScorePoll] = useState(0);
-  const [scoreStarting, setScoreStarting] = useState(false);
   const [scoreDrawer, setScoreDrawer] = useState<{ row: ReviewScoreRow; kind: ReviewDrawerKind } | null>(null);
   const closeScoreDrawer = useCallback(() => setScoreDrawer(null), []);
 
@@ -253,11 +252,12 @@ function StocksBelow({
     if (!tickerKey) return;
     let live = true;
     const list = tickerKey.split(",");
+    // Auto-queue missing scores (idempotent if a slow job is already running).
     void fetch("/api/watchlist/scores", {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tickers: list, all: list }),
+      body: JSON.stringify({ tickers: list, all: list, score: true }),
     })
       .then((r) => r.json())
       .then(
@@ -288,28 +288,11 @@ function StocksBelow({
   }, [tickerKey, scorePoll]);
 
   const scoreJobRunning = !!scoreMeta?.job?.running;
-  const scoreNow = useCallback(async () => {
-    if (!tickerKey) return;
-    setScoreStarting(true);
-    try {
-      const list = tickerKey.split(",");
-      await fetch("/api/watchlist/scores", {
-        method: "POST",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tickers: list, all: list, score: true }),
-      });
-    } finally {
-      setScoreStarting(false);
-      setScorePoll((n) => n + 1);
-    }
-  }, [tickerKey]);
-
   useEffect(() => {
-    if (!scoreJobRunning) return;
-    const t = window.setTimeout(() => setScorePoll((n) => n + 1), 60_000);
+    if (!scoreJobRunning && !(scoreMeta && scoreMeta.missing > 0 && scoreMeta.paused)) return;
+    const t = window.setTimeout(() => setScorePoll((n) => n + 1), scoreJobRunning ? 8_000 : 30_000);
     return () => window.clearTimeout(t);
-  }, [scoreJobRunning, scorePoll]);
+  }, [scoreJobRunning, scoreMeta, scorePoll]);
 
   useEffect(() => {
     const onFilled = () => setReloadToken((n) => n + 1);
@@ -349,24 +332,20 @@ function StocksBelow({
       </div>
       {data?.ok && data.stocks.length ? (
         <div className="mcs-score-top" aria-label="Portfolio metrics">
-          <div className="mcs-score-now">
-            <span className="vx-hint">
-              {scoreMeta
-                ? scoreMeta.missing
-                  ? `${scoreMeta.missing.toLocaleString("en-IN")} of ${scoreMeta.total.toLocaleString("en-IN")} not scored`
-                  : "Portfolio scores saved"
-                : "Loading portfolio scores…"}
-              {" · "}Fundamental · Management · Quality · Valuation · Total · Final rating
-            </span>
-            <button
-              type="button"
-              className="btn-ghost"
-              disabled={scoreStarting || !scoreMeta?.missing}
-              onClick={() => void scoreNow()}
-            >
-              {scoreStarting ? "Starting…" : scoreJobRunning ? "Scoring…" : "Score now"}
-            </button>
-          </div>
+          <p className="vx-hint mcs-score-status">
+            {scoreMeta
+              ? scoreMeta.missing
+                ? scoreJobRunning || scoreMeta.paused
+                  ? scoreMeta.paused
+                    ? `Scoring paused until ${new Date(scoreMeta.paused).toLocaleTimeString("en-IN", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })} · ${scoreMeta.scored.toLocaleString("en-IN")} of ${scoreMeta.total.toLocaleString("en-IN")} done`
+                    : `Auto-scoring ${scoreMeta.scored.toLocaleString("en-IN")} of ${scoreMeta.total.toLocaleString("en-IN")} · ~2/min`
+                  : `Auto-scoring ${scoreMeta.missing.toLocaleString("en-IN")} of ${scoreMeta.total.toLocaleString("en-IN")}…`
+                : "Portfolio scores saved"
+              : "Loading portfolio scores…"}
+          </p>
           {scoreMeta && tickers.length ? (
             <div className="mcs-rating-boxes" role="group" aria-label="Final rating counts">
               <span className="mcs-rating-boxes-label">Final rating</span>
@@ -378,16 +357,6 @@ function StocksBelow({
                   </span>
                 ))}
             </div>
-          ) : null}
-          {scoreMeta && scoreMeta.missing > 0 && (scoreJobRunning || scoreMeta.paused) ? (
-            <p className="vx-hint mcs-score-progress">
-              {scoreMeta.paused
-                ? `Screener paused until ${new Date(scoreMeta.paused).toLocaleTimeString("en-IN", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}`
-                : `Scoring ${scoreMeta.scored} of ${scoreMeta.total} · ~2/min`}
-            </p>
           ) : null}
         </div>
       ) : null}
@@ -673,7 +642,7 @@ export function MicrocapSectorsPanel() {
   useEffect(() => {
     if (!sel) return;
     const t = window.setTimeout(() => {
-      document.getElementById("mcs-stocks")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      document.getElementById("mcs-stocks")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 50);
     return () => window.clearTimeout(t);
   }, [sel]);
@@ -899,21 +868,21 @@ export function MicrocapSectorsPanel() {
                         <span className="mcs-top-pct">{pct(r.avg_ret_1y)}</span>
                         <span className="mcs-top-n">{r.n}</span>
                       </button>
+                      {on ? (
+                        <StocksBelow
+                          sel={sel!}
+                          board={board}
+                          minN={minN}
+                          minMcap={minMcapClamped}
+                          maxMcap={maxMcap}
+                          onClose={() => setSel(null)}
+                        />
+                      ) : null}
                     </li>
                   );
                 })}
               </ol>
             </div>
-            {sel ? (
-              <StocksBelow
-                sel={sel}
-                board={board}
-                minN={minN}
-                minMcap={minMcapClamped}
-                maxMcap={maxMcap}
-                onClose={() => setSel(null)}
-              />
-            ) : null}
           </>
         )
       ) : !boardSectors.length ? (
@@ -922,8 +891,18 @@ export function MicrocapSectorsPanel() {
         <>
           <div className={`mcs-rails${boardLoading ? " is-updating" : ""}`} role="list" aria-label="Sector rails">
             {shownBoard.map((s) => (
-              <div key={s.sector} role="listitem">
+              <div key={s.sector} role="listitem" className="mcs-rail-block">
                 <SectorRail s={s} sel={sel} onPick={pick} boardMax={boardMax} />
+                {sel && sel.sector === s.sector ? (
+                  <StocksBelow
+                    sel={sel}
+                    board={board}
+                    minN={minN}
+                    minMcap={minMcapClamped}
+                    maxMcap={maxMcap}
+                    onClose={() => setSel(null)}
+                  />
+                ) : null}
               </div>
             ))}
           </div>
@@ -935,16 +914,6 @@ export function MicrocapSectorsPanel() {
             <button type="button" className="link-btn mcs-more" onClick={() => setLimit(7)}>
               Show top 7
             </button>
-          ) : null}
-          {sel ? (
-            <StocksBelow
-              sel={sel}
-              board={board}
-              minN={minN}
-              minMcap={minMcapClamped}
-              maxMcap={maxMcap}
-              onClose={() => setSel(null)}
-            />
           ) : null}
         </>
       )}
