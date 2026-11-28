@@ -322,6 +322,24 @@ function StocksBelow({
         ? `${sel.sector} · Other`
         : `${sel.industry} · ${sel.sector}`;
 
+  const fillTotal = scoreMeta?.total ?? tickers.length;
+  const fillScored = scoreMeta?.scored ?? 0;
+  const fillLeft = scoreMeta?.missing ?? Math.max(0, fillTotal - fillScored);
+  const fillPct = fillTotal > 0 ? Math.round((fillScored / fillTotal) * 100) : 0;
+  const fillEtaMin = Math.max(1, Math.round(fillLeft / 2));
+  const fillNote = !scoreMeta
+    ? "Loading portfolio scores…"
+    : fillLeft === 0
+      ? "All metrics filled"
+      : scoreMeta.paused
+        ? `Screener paused until ${new Date(scoreMeta.paused).toLocaleTimeString("en-IN", {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}`
+        : scoreJobRunning
+          ? `${fillLeft.toLocaleString("en-IN")} left · ~2/min (~${fillLeft >= 120 ? `${Math.round(fillLeft / 120)} h` : `${fillEtaMin} min`})`
+          : `${fillLeft.toLocaleString("en-IN")} not scored yet`;
+
   return (
     <div className="vx-card vx-table-card mcs-stocks napkin-vx" id="mcs-stocks">
       <div className="vx-table-head">
@@ -337,20 +355,26 @@ function StocksBelow({
       </div>
       {data?.ok && data.stocks.length && autoScore ? (
         <div className="mcs-score-top" aria-label="Portfolio metrics">
-          <p className="vx-hint mcs-score-status">
-            {scoreMeta
-              ? scoreMeta.missing
-                ? scoreJobRunning || scoreMeta.paused
-                  ? scoreMeta.paused
-                    ? `Scoring paused until ${new Date(scoreMeta.paused).toLocaleTimeString("en-IN", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })} · ${scoreMeta.scored.toLocaleString("en-IN")} of ${scoreMeta.total.toLocaleString("en-IN")} done`
-                    : `Auto-scoring ${scoreMeta.scored.toLocaleString("en-IN")} of ${scoreMeta.total.toLocaleString("en-IN")} · ~2/min`
-                  : `Auto-scoring ${scoreMeta.missing.toLocaleString("en-IN")} of ${scoreMeta.total.toLocaleString("en-IN")}…`
-                : "Portfolio scores saved"
-              : "Loading portfolio scores…"}
-          </p>
+          <div className="mcs-score-progress" role="status">
+            <div className="mcs-score-progress-head">
+              <span>
+                <b>Metrics fill</b> {fillScored.toLocaleString("en-IN")} of{" "}
+                {fillTotal.toLocaleString("en-IN")}
+                <em className="mcs-score-progress-pct"> · {fillPct}%</em>
+              </span>
+              <span className="mcs-score-progress-note">{fillNote}</span>
+            </div>
+            <div
+              className={`mcs-score-bar${scoreJobRunning ? " mcs-score-bar--run" : ""}${fillLeft === 0 ? " mcs-score-bar--done" : ""}`}
+              aria-valuenow={fillPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              role="progressbar"
+              aria-label={`Metrics filled ${fillPct}%`}
+            >
+              <span style={{ width: `${fillPct}%` }} />
+            </div>
+          </div>
           {scoreMeta && tickers.length ? (
             <div className="mcs-rating-boxes" role="group" aria-label="Final rating counts">
               <span className="mcs-rating-boxes-label">Final rating</span>

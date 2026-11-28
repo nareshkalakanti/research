@@ -75,8 +75,20 @@ type Filters = {
   maxCap: string;
   exch: string;
 };
-/** Default: ₹200 Cr+ (tiny SME names otherwise crowd the top). */
-const EMPTY: Filters = { q: "", sectors: [], industries: [], minCount: 0, minCap: "200", maxCap: "", exch: "all" };
+/** Board filter: all · main (NSE/BSE) · sme (NSE SME / BSE SME / Emerge). */
+type BoardExch = "all" | "main" | "sme";
+
+/** Default: full Screener universe (~5K). Min market cap is opt-in via the filter. */
+const EMPTY: Filters = { q: "", sectors: [], industries: [], minCount: 0, minCap: "", maxCap: "", exch: "all" };
+
+function isSmeListing(market: string | null | undefined): boolean {
+  const m = (market || "").toUpperCase();
+  return m.includes("SME") || m.includes("EMERGE");
+}
+
+function boardOf(exch: string): BoardExch {
+  return exch === "main" || exch === "sme" ? exch : "all";
+}
 
 /** One industry opened from a link (all sizes, so the companies seen elsewhere are here). */
 const industryFilters = (name: string): Filters => ({ ...EMPTY, industries: [name], minCap: "" });
@@ -388,7 +400,9 @@ export function ValuePanel() {
       if (applied.minCount && (counts.get(r.industry ?? "") ?? 0) < applied.minCount) return false;
       if (min && (r.mcap ?? 0) < min) return false;
       if (max && (r.mcap ?? Infinity) > max) return false;
-      if (applied.exch !== "all" && (r.market || "NSE").toUpperCase() !== applied.exch) return false;
+      const board = boardOf(applied.exch);
+      if (board === "main" && isSmeListing(r.market)) return false;
+      if (board === "sme" && !isSmeListing(r.market)) return false;
       return true;
     });
     // Rank the whole filtered set, then search only narrows what is shown.
@@ -412,6 +426,27 @@ export function ValuePanel() {
   const pages = Math.max(1, Math.ceil(ranked.length / PAGE));
   const shown = ranked.slice(page * PAGE, page * PAGE + PAGE);
   const nInd = new Set(ranked.map((r) => r.industry)).size;
+
+  /** Typeahead: companies + industries from the loaded universe (respects Board). */
+  const searchSuggest = useMemo(() => {
+    const needle = draft.q.trim().toLowerCase();
+    if (needle.length < 2 || !rows) return { cos: [] as Stock[], inds: [] as Industry[] };
+    const board = boardOf(draft.exch);
+    const inBoard = (r: Stock) => {
+      if (board === "main" && isSmeListing(r.market)) return false;
+      if (board === "sme" && !isSmeListing(r.market)) return false;
+      return true;
+    };
+    const cos = rows
+      .filter(inBoard)
+      .filter((r) => r.t.toLowerCase().startsWith(needle) || r.name.toLowerCase().includes(needle))
+      .sort((a, b) => (b.mcap ?? 0) - (a.mcap ?? 0))
+      .slice(0, 6);
+    const inds = industries
+      .filter((i) => i.name.toLowerCase().includes(needle))
+      .slice(0, 4);
+    return { cos, inds };
+  }, [draft.q, draft.exch, rows, industries]);
 
   return (
     <section className="vx">
@@ -491,13 +526,95 @@ export function ValuePanel() {
           >
             <span className="vx-label vx-label--title">Filters</span>
             <div className="vx-grid vx-filters-grid vx-filters-grid--tool">
+              <div className="vx-field vx-filters-compact">
+                <span className="vx-label">Board</span>
+                <div className="vx-seg" role="group" aria-label="Main board or SME">
+                  {(
+                    [
+                      ["all", "All"],
+                      ["main", "Main board"],
+                      ["sme", "SME"],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={boardOf(draft.exch) === id ? "on" : ""}
+                      aria-pressed={boardOf(draft.exch) === id}
+                      onClick={() => {
+                        const next = { ...draft, exch: id };
+                        setDraft(next);
+                        apply(next);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <label className="vx-field vx-filters-search">
-                <span className="vx-label">Search company</span>
+                <span className="vx-label">Search company or industry</span>
                 <input
                   value={draft.q}
                   onChange={(e) => setDraft({ ...draft, q: e.target.value })}
-                  placeholder="Search by company, NSE or BSE code"
+                  placeholder="Type a company, NSE/BSE code, or industry"
+                  autoComplete="off"
+                  aria-autocomplete="list"
                 />
+                {searchSuggest.cos.length || searchSuggest.inds.length ? (
+                  <ul className="vx-suggest" role="listbox">
+                    {searchSuggest.inds.map((i) => (
+                      <li key={`ind-${i.name}`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = {
+                              ...draft,
+                              q: "",
+                              industries: [i.name],
+                              sectors: [] as string[],
+                            };
+                            setDraft(next);
+                            apply(next);
+                            setOpenedInd(i.name);
+                            setIndParam(i.name, "replace");
+                          }}
+                        >
+                          <strong>{i.name}</strong>
+                          <span>
+                            Industry · {i.n.toLocaleString("en-IN")} cos · {i.ranked} ranked
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                    {searchSuggest.cos.map((r) => (
+                      <li key={r.t}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = {
+                              ...draft,
+                              q: r.t,
+                              industries: [] as string[],
+                              sectors: [] as string[],
+                            };
+                            setDraft(next);
+                            apply(next);
+                            setOpenedInd("");
+                            setIndParam("", "replace");
+                          }}
+                        >
+                          <strong>{r.name}</strong>
+                          <span>
+                            {r.t} · {r.market}
+                            {r.industry ? ` · ${r.industry}` : ""}
+                            {r.mcap != null ? ` · ₹${Math.round(r.mcap).toLocaleString("en-IN")} Cr` : ""}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </label>
               <div className="vx-field vx-filters-pick">
                 <span className="vx-label">Industry</span>
