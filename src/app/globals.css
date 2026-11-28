@@ -26351,22 +26351,6 @@ button.tab { font-family: inherit; }
 .mcs-score-table td {
   border-bottom: 1px solid color-mix(in srgb, var(--vx-line, var(--line)) 35%, transparent);
 }
-/* Top tab: one row fill (not per-cell — that drew vertical seams). */
-.mcs-score-table tbody tr.mcs-stock-row--top {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--mcs-up, #0f766e) 16%, transparent) 0%,
-    color-mix(in srgb, var(--mcs-up, #0f766e) 16%, transparent) var(--mcs-fill, 0%),
-    transparent var(--mcs-fill, 0%)
-  );
-  background-repeat: no-repeat;
-}
-.mcs-score-table tbody tr.mcs-stock-row--top td {
-  background: transparent;
-}
-.mcs-score-table tbody tr.mcs-stock-row--top:hover td {
-  background: transparent;
-}
 .mcs-div-cell { vertical-align: middle; }
 /* Same capsule chrome as Value → Portfolio review (vx-score). */
 .mcs-score {

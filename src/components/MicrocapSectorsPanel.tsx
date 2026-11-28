@@ -315,14 +315,6 @@ function StocksBelow({
     return m;
   }, [tickers, scores]);
 
-  /** Top only: scale row fill to the strongest 12M in this leaf list. */
-  const topFillMax = useMemo(() => {
-    if (from !== "top" || !data?.ok) return 0;
-    let m = 0;
-    for (const s of data.stocks) if (s.ret_1y > m) m = s.ret_1y;
-    return m > 0 ? m : 0;
-  }, [from, data]);
-
   const title =
     sel.industry == null
       ? sel.sector
@@ -399,20 +391,8 @@ function StocksBelow({
             <tbody>
               {data.stocks.map((s: MicrocapStockRow) => {
                 const sc = scores[s.ticker.toUpperCase()];
-                const fillPct =
-                  from === "top" && topFillMax > 0
-                    ? Math.max(6, Math.min(100, (Math.max(0, s.ret_1y) / topFillMax) * 100))
-                    : 0;
                 return (
-                  <tr
-                    key={s.ticker}
-                    className={from === "top" ? "mcs-stock-row mcs-stock-row--top" : undefined}
-                    style={
-                      from === "top"
-                        ? ({ ["--mcs-fill" as string]: `${fillPct}%` } as CSSProperties)
-                        : undefined
-                    }
-                  >
+                  <tr key={s.ticker}>
                     <td>
                       <a className="vx-co" href={tradingviewUrl(s.ticker, s.market)} target="_blank" rel="noopener noreferrer">
                         {s.name}
