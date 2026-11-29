@@ -17404,12 +17404,21 @@ button.otrd-co-link {
 }
 
 .napkin-dash {
+  /* Stock-page body type (Wright-style): Manrope 15px / 1.5. */
+  --napkin-font: var(--font-manrope), Manrope, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --napkin-text-body: 15px;
+  --napkin-lh-normal: 1.5;
   max-width: 1450px;
   margin: 0 auto;
   padding: 0 0 48px;
   display: flex;
   flex-direction: column;
   gap: 18px;
+  font-family: var(--napkin-font);
+  font-size: var(--napkin-text-body);
+  font-weight: 400;
+  line-height: var(--napkin-lh-normal);
 }
 
 .napkin-logo {
@@ -17480,6 +17489,324 @@ button.otrd-co-link {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+/* Napkin stock hero — Manrope body stack (same as stock-page body). */
+.napkin-hero {
+  --napkin-display: var(--napkin-font);
+  --napkin-ui: var(--napkin-font);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px 18px 16px;
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface, #fff) 92%, transparent);
+  font-family: var(--napkin-font);
+  font-size: var(--napkin-text-body, 15px);
+  line-height: var(--napkin-lh-normal, 1.5);
+}
+.napkin-hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px 28px;
+  flex-wrap: wrap;
+}
+.napkin-hero-id {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+.napkin-hero-mark {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-family: var(--napkin-display);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent, #0f766e) 16%, var(--surface, #fff));
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.napkin-hero-id-main {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.napkin-hero-exch {
+  font-family: var(--napkin-ui);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.napkin-hero-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px 16px;
+  min-width: 0;
+}
+.napkin-hero-name {
+  margin: 0;
+  font-family: var(--napkin-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+}
+.napkin-hero-name-row .napkin-pe-strip {
+  margin-top: 0;
+}
+.napkin-hero-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.napkin-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  font-family: var(--napkin-ui);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.napkin-hero-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-family: var(--napkin-ui);
+}
+.napkin-hero-price {
+  text-align: right;
+  flex: 0 0 auto;
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+}
+.napkin-hero-px {
+  font-family: var(--napkin-display);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.napkin-hero-chg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-family: var(--napkin-ui);
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  background: color-mix(in srgb, var(--surface, #fff) 88%, var(--ink));
+  color: var(--ink);
+}
+.napkin-hero-chg--up {
+  color: var(--mcs-up, #0f766e);
+  border-color: color-mix(in srgb, var(--mcs-up, #0f766e) 35%, transparent);
+  background: color-mix(in srgb, var(--mcs-up, #0f766e) 12%, transparent);
+}
+.napkin-hero-chg--down {
+  color: var(--mcs-down, #b91c1c);
+  border-color: color-mix(in srgb, var(--mcs-down, #b91c1c) 35%, transparent);
+  background: color-mix(in srgb, var(--mcs-down, #b91c1c) 10%, transparent);
+}
+.napkin-hero-asof {
+  font-family: var(--napkin-ui);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.napkin-hero-range {
+  display: grid;
+  gap: 6px;
+}
+.napkin-hero-range-labs {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--napkin-ui);
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.napkin-hero-range-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 18%, transparent);
+  overflow: visible;
+}
+.napkin-hero-range-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, #c2410c 85%, var(--surface)),
+    color-mix(in srgb, #ca8a04 80%, var(--surface)),
+    color-mix(in srgb, var(--mcs-up, #0f766e) 90%, var(--surface))
+  );
+}
+.napkin-hero-range-thumb {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: var(--surface, #fff);
+  border: 2px solid var(--ink);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--ink) 25%, transparent);
+  pointer-events: none;
+}
+.napkin-hero-range-note {
+  font-family: var(--napkin-ui);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.napkin-hero-about {
+  border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  padding-top: 12px;
+}
+.napkin-about-rich {
+  display: grid;
+  gap: 0;
+}
+.napkin-about-headline {
+  margin: 0;
+  font-family: var(--napkin-display);
+  font-size: 1.02rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.napkin-about-meta {
+  margin: 6px 0 0;
+  font-family: var(--napkin-font);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.napkin-about-body {
+  margin: 10px 0 0;
+  font-family: var(--napkin-font);
+  font-size: 0.88rem;
+  font-weight: 400;
+  line-height: 1.55;
+  color: color-mix(in srgb, var(--ink) 82%, var(--muted));
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+/* Preview: two lines; more reveals full body + chain + products. */
+.napkin-about-body.napkin-hero-about-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.napkin-about-chain {
+  margin: 14px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-family: var(--napkin-font);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+.napkin-about-chain-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.napkin-about-chain-label {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.02rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.35;
+}
+.napkin-about-chain-text {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--ink) 90%, var(--muted));
+  overflow-wrap: anywhere;
+}
+.napkin-hero-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: max-content;
+  justify-self: start;
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 10px 0 0;
+  color: var(--accent, #0f766e);
+  font-family: var(--napkin-ui, var(--napkin-font));
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+}
+.napkin-hero-more-chev {
+  font-size: 0.7rem;
+  opacity: 0.85;
+  line-height: 1;
+}
+.napkin-hero-more:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.napkin-header-block {
+  display: grid;
+  gap: 14px;
+}
+html[data-theme="dark"] .napkin-hero {
+  background: color-mix(in srgb, var(--surface, #12141a) 88%, transparent);
+}
+html[data-theme="dark"] .napkin-hero-mark {
+  background: color-mix(in srgb, var(--accent, #2dd4bf) 18%, #1a1d24);
+}
+html[data-theme="dark"] .napkin-hero-range-thumb {
+  background: #1a1d24;
+  border-color: #e8eaef;
 }
 
 /* Light-theme readable bands (match 7-rule rating chips). */
@@ -17903,6 +18230,62 @@ html[data-theme="dark"] .napkin-earn-card .vx-earn-period {
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+.napkin-eval-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 12px;
+}
+.napkin-eval-head--split {
+  justify-content: space-between;
+  padding-right: 0.25rem;
+}
+.napkin-eval-head .napkin-block-title {
+  margin-bottom: 8px;
+}
+.napkin-eval-head-cx {
+  margin-left: auto;
+  padding-right: 0.15rem;
+  text-align: right;
+}
+.napkin-vx-table--eval9 {
+  width: 100%;
+  table-layout: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.napkin-vx-table--eval9 th,
+.napkin-vx-table--eval9 td {
+  width: auto;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.napkin-vx-table--eval9 th:nth-child(7),
+.napkin-vx-table--eval9 td:nth-child(7) {
+  padding-left: 1.5rem;
+}
+.napkin-eval-metric-cell {
+  font-variant-numeric: tabular-nums;
+}
+.napkin-eval-metric-cell b {
+  font-size: 0.88rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.napkin-eval-metric-cell--high {
+  background: color-mix(in srgb, var(--mcs-up, #0f766e) 10%, transparent);
+  border-radius: 8px;
+}
+.napkin-eval-metric-cell--high b {
+  color: var(--mcs-up, #0f766e);
+}
+html[data-theme="dark"] .napkin-eval-metric-cell--high {
+  background: color-mix(in srgb, #2dd4bf 16%, transparent);
+}
+html[data-theme="dark"] .napkin-eval-metric-cell--high b {
+  color: #5eead4;
+}
 
 .napkin-data-src {
   margin: 14px 0 0;
@@ -18016,6 +18399,206 @@ html[data-theme="dark"] .napkin-earn-card .vx-earn-period {
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+/* Period price chart under Napkin hero — same Manrope body stack. */
+.napkin-px-chart {
+  --napkin-display: var(--napkin-font);
+  --napkin-ui: var(--napkin-font);
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px 14px;
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface, #fff) 92%, transparent);
+  font-family: var(--napkin-font);
+  font-size: var(--napkin-text-body, 15px);
+  line-height: var(--napkin-lh-normal, 1.5);
+  width: 100%;
+  max-width: none;
+}
+.napkin-px-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+.napkin-px-chart-change {
+  font-family: var(--napkin-display);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.napkin-px-chart-change strong {
+  font-weight: 700;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.napkin-px-chg--up {
+  color: var(--mcs-up, #0f766e);
+}
+.napkin-px-chg--down {
+  color: var(--mcs-down, #b91c1c);
+}
+.napkin-px-chart-ranges {
+  display: inline-flex;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+.napkin-px-chart-ranges button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--napkin-ui);
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1;
+  padding: 4px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.napkin-px-chart-ranges button:hover {
+  color: var(--ink);
+}
+.napkin-px-chart-ranges button.on {
+  background: color-mix(in srgb, var(--accent, #0f766e) 18%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #0f766e) 35%, transparent);
+}
+.napkin-px-chart-plot {
+  min-height: 0;
+  overflow: visible;
+}
+.napkin-px-chart-plot svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.napkin-px-chart-plot svg.napkin-px-svg--up {
+  color: var(--mcs-up, #0f766e);
+}
+.napkin-px-chart-plot svg.napkin-px-svg--down {
+  color: var(--mcs-down, #b91c1c);
+}
+.napkin-px-guide {
+  stroke: color-mix(in srgb, var(--muted) 28%, transparent);
+  stroke-width: 1;
+}
+.napkin-px-axis {
+  fill: var(--muted);
+  font-family: var(--napkin-ui);
+  font-size: 0.58rem;
+  font-weight: 500;
+}
+.napkin-px-axis--x {
+  font-size: 0.52rem;
+}
+.napkin-px-fill {
+  stroke: none;
+  pointer-events: none;
+}
+.napkin-px-line {
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.napkin-px-ma {
+  fill: none;
+  stroke-width: 1.1;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: 0.9;
+}
+.napkin-px-ma--50 {
+  stroke: #c4a35a;
+}
+.napkin-px-ma--200 {
+  stroke: #6b8cae;
+}
+.napkin-px-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-top: 4px;
+  font-family: var(--napkin-ui);
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+.napkin-px-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.napkin-px-legend-item::before {
+  content: "";
+  width: 12px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+.napkin-px-legend-item--50 {
+  color: #c4a35a;
+}
+.napkin-px-legend-item--200 {
+  color: #6b8cae;
+}
+.napkin-px-empty {
+  margin: 0;
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--muted);
+  font-family: var(--napkin-display);
+  font-size: 0.8rem;
+}
+.napkin-px-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.napkin-px-card {
+  display: grid;
+  gap: 2px;
+  padding: 7px 8px 6px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+}
+.napkin-px-card-lab {
+  font-family: var(--napkin-ui);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.napkin-px-card strong {
+  font-family: var(--napkin-display);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.napkin-px-card--up strong {
+  color: var(--mcs-up, #0f766e);
+}
+.napkin-px-card--down strong {
+  color: var(--mcs-down, #b91c1c);
+}
+@media (max-width: 640px) {
+  .napkin-px-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+html[data-theme="dark"] .napkin-px-chart {
+  background: color-mix(in srgb, var(--surface, #12141a) 88%, transparent);
+}
+
 /* About left · price chart pinned to the right extreme. */
 .napkin-about-row {
   display: flex;
@@ -26346,6 +26929,26 @@ button.tab { font-family: inherit; }
   border-radius: 10px;
   background: color-mix(in srgb, var(--ink) 2.5%, transparent);
 }
+.mcs-score-progress--toolbar {
+  margin: -6px 0 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.mcs-portfolio .vx-table-head {
+  gap: 12px 16px;
+}
+.mcs-portfolio-filter {
+  margin-left: auto;
+}
+.mcs-portfolio-filter button em {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  margin-left: 6px;
+  opacity: 0.75;
+  font-weight: 700;
+}
 .mcs-score-progress-head {
   display: flex;
   justify-content: space-between;
@@ -26802,3 +27405,187 @@ html[data-theme="dark"] .rot-bar {
     width: min(100vw, 540px);
   }
 }
+
+/* Complexity rank (Value-adjacent) */
+.cx-page {
+  padding: 12px 16px 40px;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+.cx-head { margin-bottom: 18px; }
+.cx-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 14px;
+  margin-bottom: 14px;
+  align-items: end;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--vx-line, var(--line));
+  background: color-mix(in srgb, var(--vx-card, var(--card)) 88%, transparent);
+}
+.cx-filters > .vx-field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cx-filters > .vx-field > .vx-label {
+  margin-bottom: 0;
+  line-height: 1.2;
+}
+.cx-filters .vx-field input:not([type="checkbox"]):not([type="radio"]),
+.cx-filters .vx-field select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.cx-filters .vx-seg {
+  width: max-content;
+  max-width: 100%;
+  height: 40px;
+  box-sizing: border-box;
+  align-items: stretch;
+}
+.cx-filters .vx-seg button {
+  height: 100%;
+  padding: 0 12px;
+}
+.cx-field--wide {
+  grid-column: span 1;
+}
+.cx-field--wide select {
+  padding-right: 28px;
+}
+@media (min-width: 960px) {
+  .cx-filters {
+    grid-template-columns:
+      minmax(150px, 0.85fr)
+      minmax(0, 1.35fr)
+      minmax(0, 1.45fr)
+      minmax(0, 1fr)
+      minmax(100px, 0.7fr)
+      minmax(100px, 0.7fr)
+      minmax(120px, 0.8fr);
+  }
+}
+@media (max-width: 959px) {
+  .cx-field--board,
+  .cx-field--wide {
+    grid-column: span 2;
+  }
+}
+@media (max-width: 560px) {
+  .cx-filters {
+    grid-template-columns: 1fr;
+  }
+  .cx-field--board,
+  .cx-field--wide {
+    grid-column: auto;
+  }
+}
+.cx-page .vx-subhead {
+  margin: 6px 0 0;
+  color: var(--vx-muted, var(--muted));
+  font-size: 0.88rem;
+  line-height: 1.45;
+  max-width: 40rem;
+}
+.cx-page .vx-err {
+  color: #ff6b7d;
+  margin: 0 0 10px;
+}
+.cx-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0 0 12px;
+  align-items: baseline;
+}
+.cx-stat {
+  font-size: 0.8rem;
+  color: var(--vx-muted, var(--muted));
+  letter-spacing: 0.01em;
+}
+.cx-stat em {
+  font-style: normal;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--vx-ink, var(--ink));
+  margin-right: 4px;
+}
+.cx-stat--muted { opacity: 0.75; }
+.cx-fill { margin-bottom: 12px; }
+.cx-scroll {
+  border-radius: 14px;
+  border: 1px solid var(--vx-line, var(--line));
+  overflow: auto;
+  background: color-mix(in srgb, var(--vx-card, var(--card)) 70%, transparent);
+}
+.cx-table { margin: 0; }
+.cx-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--vx-bg2, var(--bg)) 92%, transparent);
+  backdrop-filter: blur(6px);
+}
+.cx-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+.cx-tk {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.cx-sme {
+  margin-left: 6px;
+  font-style: normal;
+  font-size: 0.68rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--vx-gold, #e2c27a) 45%, transparent);
+  color: var(--vx-gold, #e2c27a);
+}
+.cx-tv-chip {
+  border-color: color-mix(in srgb, var(--vx-teal, #2fe0b8) 40%, transparent);
+  color: var(--vx-teal, #2fe0b8);
+}
+.cx-tv-chip:hover {
+  color: var(--vx-ink, var(--ink));
+  border-color: var(--vx-teal, #2fe0b8);
+  background: var(--vx-teal-soft, rgba(47, 224, 184, 0.12));
+}
+.cx-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.6rem;
+  height: 1.45rem;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--vx-muted, var(--muted));
+  background: rgba(120, 150, 210, 0.1);
+  border: 1px solid var(--vx-line, var(--line));
+}
+.cx-rank-pill--top {
+  color: var(--vx-ink, var(--ink));
+  background: rgba(240, 170, 80, 0.16);
+  border-color: rgba(240, 170, 80, 0.35);
+}
+.cx-row--miss { opacity: 0.72; }
+.cx-row--miss .vx-co { font-weight: 550; }

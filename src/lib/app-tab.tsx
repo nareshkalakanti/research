@@ -31,6 +31,7 @@ export type AppTab =
   | "scanner"
   | "screener-in"
   | "value"
+  | "complexity"
   | "portfolio";
 
 /** Top nav tabs only — other panels stay wired but are not listed here. */
@@ -38,6 +39,7 @@ export const APP_TABS: { id: AppTab; label: string; short: string }[] = [
   { id: "napkin", label: "Napkin", short: "Napkin" },
   { id: "dashboard", label: "Governance", short: "Gov" },
   { id: "value", label: "Intrinsic Value Tool", short: "Value" },
+  { id: "complexity", label: "Complexity rank", short: "Complex" },
   { id: "rotation", label: "Trend", short: "Trend" },
   { id: "price-action", label: "Price Action", short: "PA" },
   { id: "breakouts", label: "Breakouts", short: "BO" },
@@ -101,6 +103,7 @@ export const APP_GROUPS: AppGroup[] = [
     tabs: [
       { id: "value", label: "Market & Sector Upcycle & Downcycle", view: { param: "v", value: "winds" } },
       { id: "value", label: "Intrinsic Value Ranking", view: { param: "v", value: null } },
+      { id: "complexity", label: "Complexity rank" },
       { id: "portfolio", label: "Portfolio" },
       { id: "value", label: "Industry cycle", view: { param: "v", value: "cycle" } },
       { id: "value", label: "Valuation", view: { param: "v", value: "valuation" } },

@@ -20,7 +20,7 @@ import { fetchScreenerQuarterlyFundamentals } from "@/lib/screener-quarters";
 import { masterLabels } from "@/lib/stock-master";
 import { EPS_PICK_LABEL, latestAnnualEpsPat, pickCurrentEps } from "./current-eps";
 import { isLender } from "./performance";
-import { growwAnnualPairs, screenerPlPairs } from "./cagr-history";
+import { fiscalYearLabel, growwAnnualPairs, screenerPlPairs } from "./cagr-history";
 import type { NapkinCagr, NapkinStockJson } from "./types";
 
 /** Screener P&L amounts are ₹ Cr; Yahoo current levels are absolute ₹. */
@@ -639,6 +639,9 @@ export async function getStockData(ticker: string): Promise<NapkinStockJson> {
 
   let latestNi = niS.at(-1)?.[1] ?? toInr(fin.netIncomeToCommon);
   let latestRev = revenueS.at(-1)?.[1] ?? toInr(fin.totalRevenue);
+  let latestRevYear: string | null = revenueS.at(-1)?.[0]
+    ? fiscalYearLabel(revenueS.at(-1)![0])
+    : null;
   const latestEbit = ebitS.at(-1)?.[1] ?? null;
   const latestEq = equityS.at(-1)?.[1] ?? null;
   const latestAssets = assetsS.at(-1)?.[1] ?? null;
@@ -657,13 +660,27 @@ export async function getStockData(ticker: string): Promise<NapkinStockJson> {
     );
   }
   // Yahoo often blanks current levels on NSE SME — fill from Screener annual + ratios.
+  // Latest revenue for Evaluation: prefer Screener annual sales (same as Screener
+  // company card). Yahoo fundamentalsTimeSeries can lag a year or disagree slightly.
   if (screenerPl) {
     if (trailingEpsFill == null) {
       trailingEpsFill = lastFinite(screenerPl.eps);
     }
-    if (latestRev == null) {
-      const cr = lastFinite(screenerPl.revenue);
-      if (cr != null) latestRev = cr * INR_PER_CR;
+    for (let i = screenerPl.revenue.length - 1; i >= 0; i--) {
+      const cr = screenerPl.revenue[i];
+      if (cr == null || !Number.isFinite(cr)) continue;
+      const y = fiscalYearLabel(screenerPl.dates[i] || "");
+      const yahooY = latestRevYear ? Number(latestRevYear) : null;
+      const scrY = y ? Number(y) : null;
+      const screenerNewer =
+        scrY != null && (yahooY == null || !Number.isFinite(yahooY) || scrY >= yahooY);
+      if (latestRev == null || screenerNewer) {
+        latestRev = cr * INR_PER_CR;
+        if (y) latestRevYear = y;
+      } else if (!latestRevYear && y) {
+        latestRevYear = y;
+      }
+      break;
     }
     if (latestNi == null) {
       const cr = lastFinite(screenerPl.pat);
@@ -816,20 +833,24 @@ export async function getStockData(ticker: string): Promise<NapkinStockJson> {
   const fcfM = Object.fromEntries(fcfS);
 
   // Yahoo annuals often empty under rate limits — Screener P&L still has YoY legs.
+  // Also overlay Screener revenue years so latest sales match the Screener card.
   const needAnnualYoY =
     Object.keys(revM).length < 2 ||
     Object.keys(epsM).length < 2 ||
     Object.keys(niM).length < 2;
-  if (needAnnualYoY && screenerPl) {
+  if (screenerPl) {
     const pairs = screenerPlPairs(screenerPl);
-    if (Object.keys(revM).length < 2 && pairs.revenue.length >= 2) {
-      revM = Object.fromEntries(pairs.revenue);
+    if (pairs.revenue.length) {
+      // Prefer Screener sales for every year it has (keeps FY label + ₹ aligned).
+      revM = { ...revM, ...Object.fromEntries(pairs.revenue.map(([y, v]) => [y, v * INR_PER_CR])) };
     }
-    if (Object.keys(niM).length < 2 && pairs.profit.length >= 2) {
-      niM = Object.fromEntries(pairs.profit);
-    }
-    if (Object.keys(epsM).length < 2 && pairs.eps.length >= 2) {
-      epsM = Object.fromEntries(pairs.eps);
+    if (needAnnualYoY) {
+      if (Object.keys(niM).length < 2 && pairs.profit.length >= 2) {
+        niM = Object.fromEntries(pairs.profit.map(([y, v]) => [y, v * INR_PER_CR]));
+      }
+      if (Object.keys(epsM).length < 2 && pairs.eps.length >= 2) {
+        epsM = Object.fromEntries(pairs.eps);
+      }
     }
     years = [
       ...new Set([
@@ -849,6 +870,14 @@ export async function getStockData(ticker: string): Promise<NapkinStockJson> {
     ebitda: ebitdaM[y] ?? null,
     free_cash_flow: fcfM[y] ?? null,
   }));
+
+  if (!latestRevYear) {
+    for (let i = annuals.length - 1; i >= 0; i--) {
+      if (annuals[i]!.revenue == null) continue;
+      latestRevYear = fiscalYearLabel(annuals[i]!.year);
+      break;
+    }
+  }
 
   if (
     price == null &&
@@ -916,6 +945,7 @@ export async function getStockData(ticker: string): Promise<NapkinStockJson> {
     pe,
     eps: trailingEpsFill,
     revenue: latestRev,
+    revenue_year: latestRevYear,
     net_income: latestNi ?? null,
     ebitda: latestEbitda,
     ebitda_margin,

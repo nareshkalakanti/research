@@ -10,8 +10,68 @@ import { ensureLlmAboutSchema } from "./llm-about-schema";
 import { loadPrompt } from "./prompts";
 import { runConcurrent } from "./scrape-pool";
 import { openSqliteNamed } from "./sqlite-utils";
+import { validateLlmAboutFields } from "./llm-about-validate";
 
-const ABOUT_FALLBACK = `Return ONLY JSON: {"about":"","confidence":"reject"}`;
+const ABOUT_FALLBACK = `Return ONLY JSON: {"who_buys":"Not specified","who_uses":"Not specified","where_used":"Not specified","problem_solved":"Not specified","about":"","confidence":"reject"}`;
+
+/** Empty / "Not specified" → "" for stitching; keep label for callers that want the flag. */
+function cleanField(raw: unknown, max = 280): string {
+  const t = String(raw ?? "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .slice(0, max);
+  if (!t || /^not specified\.?$/i.test(t)) return "";
+  return t;
+}
+
+function fieldOrNotSpecified(raw: unknown, max = 280): string {
+  const t = cleanField(raw, max);
+  return t || "Not specified";
+}
+
+/** Prefer model "about"; else stitch the buy→use→where→problem chain. */
+function composeAbout(parsed: Record<string, unknown>): string {
+  const about = cleanField(parsed.about, 1200);
+  if (about.length >= 40) return about;
+  const chain = [
+    cleanField(parsed.who_buys),
+    cleanField(parsed.who_uses),
+    cleanField(parsed.where_used),
+    cleanField(parsed.problem_solved),
+  ].filter(Boolean);
+  return chain.join(" → ").slice(0, 1200);
+}
+
+/** Keep source About text intact for extraction (no aggressive pre-trim). */
+function sourceBlock(label: string, text: string | null | undefined, max = 6000): string {
+  const t = (text || "").trim();
+  if (!t) return "";
+  return `${label}:\n${t.length > max ? `${t.slice(0, max)}\n…` : t}`;
+}
+
+/**
+ * LLM source corpus: website scrape + business model + curated/Screener about.
+ * Prefer scrape so end-market verticals survive into where_used.
+ */
+export function llmAboutSourceCorpus(c: {
+  scraped_about_clean?: string | null;
+  scraped_about?: string | null;
+  business_model?: string | null;
+  about?: string | null;
+}): string {
+  const parts = [
+    (c.scraped_about_clean || "").trim(),
+    (c.business_model || "").trim(),
+    (c.about || "").trim() || (c.scraped_about || "").trim(),
+  ].filter(Boolean);
+  // Drop duplicate consecutive blocks (BM often already inside scrape).
+  const out: string[] = [];
+  for (const p of parts) {
+    if (out.some((x) => x === p || x.includes(p) || p.includes(x))) continue;
+    out.push(p);
+  }
+  return out.join("\n\n");
+}
 
 function normalizeConfidence(raw: unknown): "high" | "low" | "reject" {
   const v = String(raw ?? "")
@@ -32,11 +92,23 @@ export function companyNeedsLlmAbout(c: {
 export function saveLlmAbout(
   ticker: string,
   about: string | null,
+  chain?: {
+    who_buys?: string;
+    who_uses?: string;
+    where_used?: string;
+    problem_solved?: string;
+    confidence?: string;
+  },
 ): void {
   ensureLlmAboutSchema();
   const key = ticker.toUpperCase();
   const text = about?.trim() || null;
   const now = new Date().toISOString();
+  const blank = (s: string | undefined) => {
+    const t = (s || "").trim();
+    if (!t || /^not specified\.?$/i.test(t)) return null;
+    return t;
+  };
   const db = openSqliteNamed("company_about.db", { readonly: false, wal: true });
   try {
     db.pragma("busy_timeout = 5000");
@@ -44,13 +116,23 @@ export function saveLlmAbout(
       `UPDATE company_about SET
          llm_about = @text,
          has_llm_about = @has,
-         llm_about_at = @at
+         llm_about_at = @at,
+         llm_who_buys = @who_buys,
+         llm_who_uses = @who_uses,
+         llm_where_used = @where_used,
+         llm_problem_solved = @problem_solved,
+         llm_confidence = @confidence
        WHERE ticker = @ticker`,
     ).run({
       ticker: key,
       text,
       has: text && text.length >= 40 ? 1 : 0,
       at: text ? now : null,
+      who_buys: blank(chain?.who_buys),
+      who_uses: blank(chain?.who_uses),
+      where_used: blank(chain?.where_used),
+      problem_solved: blank(chain?.problem_solved),
+      confidence: blank(chain?.confidence),
     });
   } finally {
     db.close();
@@ -69,46 +151,87 @@ export async function generateLlmAbout(input: {
   products?: string | null;
   end_markets?: string | null;
   llmPreChecked?: boolean;
-}): Promise<{ about: string | null; confidence: "high" | "low" | "reject" }> {
+}): Promise<{
+  about: string | null;
+  confidence: "high" | "low" | "reject";
+  who_buys: string;
+  who_uses: string;
+  where_used: string;
+  problem_solved: string;
+  validation_status: "valid" | "ambiguous";
+  validation_issues: Array<{ field: string; code: string; detail: string }>;
+}> {
   const cfg = loadLlmConfig();
-  const user = [
+  // Keep source About text unchanged for extraction (generous cap only).
+  const aboutUsText = [
     `Ticker: ${input.ticker}`,
     `Name: ${input.name}`,
     `Market: ${input.market}`,
     input.sector ? `Listed sector: ${input.sector}` : "",
     input.sub_sector ? `Sub-sector: ${input.sub_sector}` : "",
-    input.products?.trim() ? `Products: ${input.products.trim().slice(0, 400)}` : "",
-    input.end_markets?.trim()
-      ? `End markets: ${input.end_markets.trim().slice(0, 400)}`
-      : "",
-    input.about?.trim()
-      ? `Screener/Yahoo about:\n${input.about.trim().slice(0, 900)}`
-      : "",
+    input.products?.trim() ? `Products:\n${input.products.trim()}` : "",
+    sourceBlock("End markets", input.end_markets),
+    sourceBlock("Company about (scrape / curated)", input.about),
     input.yf_about?.trim() &&
     input.yf_about.trim() !== (input.about ?? "").trim()
-      ? `Yahoo about:\n${input.yf_about.trim().slice(0, 900)}`
+      ? sourceBlock("Yahoo about", input.yf_about)
       : "",
   ]
     .filter(Boolean)
-    .join("\n");
+    .join("\n\n");
 
-  const parsed = await completeJson(
-    cfg,
-    loadPrompt("llm-about", ABOUT_FALLBACK),
-    user,
-    {
-      numPredict: 420,
-      maxTokens: 420,
-      temperature: 0.1,
-      skipStatusCheck: input.llmPreChecked === true,
-    },
+  const systemRaw = loadPrompt("llm-about", ABOUT_FALLBACK);
+  const system = systemRaw.includes("{{ABOUT_US_TEXT}}")
+    ? systemRaw.replaceAll("{{ABOUT_US_TEXT}}", aboutUsText)
+    : systemRaw;
+  const user = systemRaw.includes("{{ABOUT_US_TEXT}}")
+    ? "Return the JSON object now."
+    : aboutUsText;
+
+  const parsed = await completeJson(cfg, system, user, {
+    numPredict: 640,
+    maxTokens: 640,
+    temperature: 0.1,
+    skipStatusCheck: input.llmPreChecked === true,
+  });
+  let confidence = normalizeConfidence(parsed.confidence);
+  const who_buys = fieldOrNotSpecified(parsed.who_buys);
+  let who_uses = fieldOrNotSpecified(parsed.who_uses);
+  const where_used = fieldOrNotSpecified(parsed.where_used);
+  const problem_solved = fieldOrNotSpecified(parsed.problem_solved);
+  const about = composeAbout(parsed);
+
+  // Missing buyers/users ≠ reject when the business description is clear.
+  if (confidence === "reject" && about.length >= 40) confidence = "low";
+
+  const validated = validateLlmAboutFields(
+    { about, confidence, who_buys, who_uses, where_used, problem_solved },
+    aboutUsText,
   );
-  const confidence = normalizeConfidence(parsed.confidence);
-  const about = String(parsed.about ?? "").trim().replace(/\s+/g, " ");
-  if (confidence === "reject" || about.length < 40) {
-    return { about: null, confidence };
+  const v = validated.fields;
+
+  if (!v.about || v.about.length < 40) {
+    return {
+      about: null,
+      confidence: "reject",
+      who_buys: v.who_buys,
+      who_uses: v.who_uses,
+      where_used: v.where_used,
+      problem_solved: v.problem_solved,
+      validation_status: validated.status,
+      validation_issues: validated.issues,
+    };
   }
-  return { about: about.slice(0, 1200), confidence };
+  return {
+    about: v.about,
+    confidence: v.confidence,
+    who_buys: v.who_buys,
+    who_uses: v.who_uses,
+    where_used: v.where_used,
+    problem_solved: v.problem_solved,
+    validation_status: validated.status,
+    validation_issues: validated.issues,
+  };
 }
 
 export type LlmAboutFillResult = {
@@ -180,11 +303,20 @@ export async function fillLlmAboutBatch(opts?: {
         market: c.market,
         sector: c.sector,
         sub_sector: c.sub_sector,
-        about: c.about,
+        about: llmAboutSourceCorpus(c),
+        yf_about: c.yf_about,
+        products: c.products,
+        end_markets: c.end_markets,
         llmPreChecked: true,
       });
       if (result.about) {
-        saveLlmAbout(c.ticker, result.about);
+        saveLlmAbout(c.ticker, result.about, {
+          who_buys: result.who_buys,
+          who_uses: result.who_uses,
+          where_used: result.where_used,
+          problem_solved: result.problem_solved,
+          confidence: result.confidence,
+        });
         saved_tickers.push(c.ticker);
       } else {
         failed += 1;

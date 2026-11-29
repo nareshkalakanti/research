@@ -1068,7 +1068,12 @@ function withSell(v: Verdict, sell: Ipo2Sell | null, stage: Ipo2Stage): Verdict 
   const holders = `Holders: ${sell.action.toLowerCase()} (${sell.label.toLowerCase()})`;
   return {
     ...v,
-    action: stage === "buy_zone" ? v.action : `${holders}. ${v.action}`,
+    action:
+      stage === "buy_zone"
+        ? v.action
+        : v.action
+          ? `${holders}. ${v.action}`
+          : holders,
     reasons: [{ good: false, text: why }, ...v.reasons],
   };
 }
@@ -1199,11 +1204,11 @@ function makeVerdict(x: {
       volReason();
       ipoReason();
       const stop = x.pivot! * (1 - R.maxStopPct / 100);
-      return {
-        call: "watch",
-        action: `Watch: buy on a close above the pivot ${inr(x.pivot!)} (${x.toPivot}% away) on strong volume, stop about ${inr(stop)}`,
-        reasons,
-      };
+      reasons.push({
+        good: true,
+        text: `Buy on a close above the pivot ${inr(x.pivot!)} (${x.toPivot}% away) on strong volume, stop about ${inr(stop)}`,
+      });
+      return { call: "watch", action: "", reasons };
     }
     case "in_base": {
       baseOf(x.openBase);

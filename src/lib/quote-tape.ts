@@ -50,6 +50,11 @@ export type QuoteTape = {
     ma50: Array<number | null>;
     ma200: Array<number | null>;
   };
+  /**
+   * Dated daily closes (up to ~5Y+) for Napkin period chart.
+   * Only when loadQuoteTape(..., { series: true }).
+   */
+  series?: Array<{ date: string; close: number }>;
 };
 
 function lastMean(closes: number[], period: number): number | null {
@@ -113,7 +118,7 @@ async function quoteLiveBits(
 export async function loadQuoteTape(
   ticker: string,
   market?: string | null,
-  opts?: { weekly?: boolean; chart?: boolean },
+  opts?: { weekly?: boolean; chart?: boolean; series?: boolean },
 ): Promise<QuoteTape> {
   const empty: QuoteTape = {
     price: null,
@@ -139,8 +144,10 @@ export async function loadQuoteTape(
   const t = ticker.trim().toUpperCase();
   if (!t) return empty;
 
+  // Period / 5Y chart needs a longer daily window than the SMA strip.
+  const yearsBack = opts?.series ? 6 : opts?.chart ? 4 : 4;
   const [bars, quote, weeklyBars] = await Promise.all([
-    fetchDailyBars(t, market, 4),
+    fetchDailyBars(t, market, yearsBack),
     quoteLiveBits(t, market),
     // 200 weeks ≈ 3.9 years — fetch 5 for the prior-week checks.
     opts?.weekly
@@ -248,6 +255,18 @@ export async function loadQuoteTape(
     chart = { close, ma50, ma200 };
   }
 
+  let series: QuoteTape["series"];
+  if (opts?.series && bars.length >= 2) {
+    series = bars
+      .map((b) => {
+        const close = round2(b.close);
+        const date = (b.date || "").slice(0, 10);
+        if (close == null || !date) return null;
+        return { date, close };
+      })
+      .filter((p): p is { date: string; close: number } => !!p);
+  }
+
   return {
     price,
     prev_close,
@@ -270,5 +289,6 @@ export async function loadQuoteTape(
     returns_pct,
     result_date,
     ...(chart ? { chart } : {}),
+    ...(series ? { series } : {}),
   };
 }

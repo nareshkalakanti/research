@@ -6,6 +6,12 @@ export function fiscalYearLabel(raw: string): string | null {
   return m ? m[0] : null;
 }
 
+/** Indian FY short label from a year string ("2026" / "Mar 2026" → "FY26"). */
+export function indianFyLabel(raw: string | null | undefined): string | null {
+  const y = fiscalYearLabel(raw || "");
+  return y ? `FY${y.slice(2)}` : null;
+}
+
 export function alignedYearPairs(
   dates: string[],
   values: Array<number | null | undefined>,

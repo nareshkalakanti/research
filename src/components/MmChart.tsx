@@ -215,7 +215,7 @@ export function MmChart({
           {data.verdict ? (
             <div className="mmc-verdict-head">
               <span className="mmc-call">{data.verdict.call.toUpperCase()}</span>
-              <b>{data.verdict.action}</b>
+              {data.verdict.action ? <b>{data.verdict.action}</b> : null}
             </div>
           ) : null}
           {data.stage_note ? <p className="mmc-stage">{data.stage_note}</p> : null}
@@ -356,7 +356,7 @@ export function MmChart({
           const showLab = !near(prev, 44) && !near(next, 30);
           return (
             <g key={`${e.date}-${e.kind}`} className={`mmc-entry mmc-entry--${e.kind}`}>
-              <line className="mmc-stop" x1={x(k) - 14} x2={x(k) + 14} y1={y(e.stop)} y2={y(e.stop)} />
+              <line className="mmc-stop" x1={x(k) - 9} x2={x(k) + 9} y1={y(e.stop)} y2={y(e.stop)} />
               <circle cx={x(k)} cy={mark} r={8}>
                 <title>{`${e.label} ${day(e.date)}: buy above ${inr(e.level)}, stop ${inr(e.stop)} (${e.risk_pct}%)`}</title>
               </circle>

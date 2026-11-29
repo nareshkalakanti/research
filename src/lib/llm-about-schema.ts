@@ -27,6 +27,18 @@ export function ensureLlmAboutSchema(): boolean {
       db.exec(`ALTER TABLE company_about ADD COLUMN llm_about_at TEXT`);
       migrated = true;
     }
+    for (const col of [
+      "llm_who_buys",
+      "llm_who_uses",
+      "llm_where_used",
+      "llm_problem_solved",
+      "llm_confidence",
+    ] as const) {
+      if (!names.has(col)) {
+        db.exec(`ALTER TABLE company_about ADD COLUMN ${col} TEXT`);
+        migrated = true;
+      }
+    }
   } finally {
     db.close();
   }

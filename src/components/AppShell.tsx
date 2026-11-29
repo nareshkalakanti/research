@@ -43,6 +43,11 @@ const ValuePanel = dynamic(
   { loading: PanelFallback, ssr: false },
 );
 
+const ComplexityPanel = dynamic(
+  () => import("@/components/ComplexityPanel").then((m) => m.ComplexityPanel),
+  { loading: PanelFallback, ssr: false },
+);
+
 const PortfolioPanel = dynamic(
   () => import("@/components/PortfolioPanel").then((m) => m.PortfolioPanel),
   { loading: PanelFallback, ssr: false },
@@ -142,6 +147,7 @@ const PANELS: Record<AppTab, ComponentType> = {
   scanner: ScannerPanel,
   "screener-in": ScreenerInPanel,
   value: ValuePanel,
+  complexity: ComplexityPanel,
   portfolio: PortfolioPanel,
 };
 

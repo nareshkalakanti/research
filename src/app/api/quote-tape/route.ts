@@ -21,7 +21,8 @@ export async function GET(req: NextRequest) {
   try {
     const weekly = req.nextUrl.searchParams.get("weekly") === "1";
     const chart = req.nextUrl.searchParams.get("chart") === "1";
-    const tape = await loadQuoteTape(ticker, market, { weekly, chart });
+    const series = req.nextUrl.searchParams.get("series") === "1";
+    const tape = await loadQuoteTape(ticker, market, { weekly, chart, series });
     return NextResponse.json({ ok: true, ticker, tape });
   } catch (e) {
     return NextResponse.json(

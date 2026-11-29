@@ -600,6 +600,12 @@ export function hasUsableYfAbout(row: {
 /**
  * Display About only (Screener manual + Yahoo). Website scrape stays on the Website tab;
  * general search uses {@link mergeAboutSourcesForSearch}; Theme Scanner uses {@link mergeAboutSourcesForThemeSearch}.
+ * Prefer the longest clean prose — short Screener blurbs must not hide Yahoo's full summary.
+ */
+/**
+ * Display about: prefer a short curated blurb over a long Yahoo/scrape dump.
+ * Order: llm_about → about → yf_about (first usable, non-nav text).
+ * Theme/search still merge sources via {@link mergeAboutSourcesForThemeSearch}.
  */
 export function pickAboutText(row: {
   about: string | null;
@@ -611,12 +617,10 @@ export function pickAboutText(row: {
   const yf = nonempty(row.yf_about);
   const llm = nonempty(row.llm_about);
 
-  if (yf && !looksLikeNavJunk(yf) && about && looksLikeNavJunk(about)) {
-    return yf;
-  }
-  const candidates = [about, yf, llm].filter(Boolean) as string[];
-  const clean = candidates.find((c) => !looksLikeNavJunk(c));
-  return clean || yf || about || llm || null;
+  const usable = (t: string | null | undefined) =>
+    t && !looksLikeNavJunk(t) ? t : null;
+
+  return usable(llm) || usable(about) || usable(yf) || llm || about || yf || null;
 }
 
 /** Drop in-memory company cache (call after Yahoo fill / website scrape). */

@@ -1,3 +1,4 @@
+import { indianFyLabel } from "./cagr-history";
 import { napkinAnalysis } from "./engine";
 import type { NapkinFilingRow } from "./filings";
 import { annualYoyGrowth, napkinGrowth } from "./growth";
@@ -114,6 +115,9 @@ export function researchFromYahoo(
       metric("pe", "P/E", pe(row.pe)),
       metric("eps", "EPS", inr(row.eps)),
       metric("revenue", "Revenue", inr(row.revenue)),
+      ...((fy) => (fy ? [metric("rev_fy", "Revenue FY", fy)] : []))(
+        indianFyLabel(row.revenue_year),
+      ),
       metric("roce", "ROCE", pct(row.roce)),
       metric("roe", "ROE", pct(row.roe)),
       metric("debt", "Debt", inr(row.total_debt)),

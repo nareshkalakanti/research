@@ -14,17 +14,13 @@ import {
   napkinPeDisplay,
   parseDisplayedPct,
 } from "@/lib/napkin/format";
-import { listingDisplaySymbol, tradingviewUrl, websiteUrl } from "@/lib/links";
 import type { NapkinResearch } from "@/lib/napkin/types";
 import { NapkinCompanyContext } from "@/components/napkin/NapkinCompanyContext";
-import { NapkinPeStrip } from "@/components/napkin/NapkinPeStrip";
+import { NapkinStockHero } from "@/components/napkin/NapkinStockHero";
 import { RevenueEarningsChart } from "@/components/RevenueEarningsChart";
-import { SalesGrowthMarginChart } from "@/components/SalesGrowthMarginChart";
 import { useExpandQuarters } from "@/lib/use-expand-quarters";
 import { NapkinValuation } from "@/components/napkin/NapkinValuation";
 import { parseDisplayedMoney } from "@/lib/napkin/format";
-import { WatchButton } from "@/components/WatchButton";
-import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { StockNetworkSearch } from "@/components/StockNetworkSearch";
 import { governancePersonUrl } from "@/lib/links";
 
@@ -143,8 +139,13 @@ export function NapkinPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // App's own sector › sub-sector (same label as Scan / Rotation), not Yahoo's broad bucket.
-  const [appSector, setAppSector] = useState<{ ticker: string; label: string | null; website: string | null } | null>(null);
+  // App sector + industry (Scan / Rotation labels); website for the hero Web chip.
+  const [appSector, setAppSector] = useState<{
+    ticker: string;
+    sector: string | null;
+    industry: string | null;
+    website: string | null;
+  } | null>(null);
   const sectorTicker = data?.ticker ?? "";
   useEffect(() => {
     if (!sectorTicker) return;
@@ -153,8 +154,12 @@ export function NapkinPanel() {
       .then((r) => r.json())
       .then((j: { ok?: boolean; sector?: string | null; sub_sector?: string | null; website?: string | null }) => {
         if (!alive || !j.ok) return;
-        const label = j.sub_sector || j.sector || null;
-        setAppSector({ ticker: sectorTicker, label, website: j.website ?? null });
+        setAppSector({
+          ticker: sectorTicker,
+          sector: j.sector ?? null,
+          industry: j.sub_sector ?? null,
+          website: j.website ?? null,
+        });
       })
       .catch(() => {
         /* keep Yahoo sector */
@@ -163,9 +168,11 @@ export function NapkinPanel() {
       alive = false;
     };
   }, [sectorTicker]);
-  const sectorLabel =
-    (appSector && appSector.ticker === sectorTicker ? appSector.label : null) ?? data?.sector ?? null;
-  const siteUrl = websiteUrl(appSector && appSector.ticker === sectorTicker ? appSector.website : null);
+  const heroSector =
+    (appSector && appSector.ticker === sectorTicker ? appSector.sector : null) ?? data?.sector ?? null;
+  const heroIndustry =
+    appSector && appSector.ticker === sectorTicker ? appSector.industry : null;
+  const siteUrl = appSector && appSector.ticker === sectorTicker ? appSector.website : null;
 
   const napkinPrice = data
     ? parseDisplayedMoney(napkinMetric(data.overview, "price"))
@@ -227,70 +234,34 @@ export function NapkinPanel() {
         {data ? (
           <>
             <div className="napkin-sheet-section napkin-header-block">
-              <div className="napkin-stock-header">
-                <div>
-                  <div className="napkin-company">{data.name}</div>
-                  <div className="napkin-ticker-lg">
-                    <ReviewPlusButton ticker={data.ticker} />
-                    <WatchButton ticker={data.ticker} />
-                    {(() => {
-                      const yf = (data.yf_symbol || "").toUpperCase();
-                      // Prefer listing market (NSE SME / BSE SME). `.BO` only
-                      // upgrades a stale plain NSE tag to BSE — never wipe SME.
-                      const listing = (data.exchange || "").trim();
-                      const tvMarket = yf.endsWith(".BO")
-                        ? /^BSE\b/i.test(listing)
-                          ? listing
-                          : listing && /SME|EMERGE/i.test(listing)
-                            ? listing
-                            : "BSE"
-                        : listing || "NSE";
-                      const label =
-                        listingDisplaySymbol(data.ticker, tvMarket) ||
-                        data.ticker;
-                      return (
-                        <a
-                          className="napkin-tv-link"
-                          href={tradingviewUrl(data.ticker, tvMarket)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title={`TradingView ${label}`}
-                        >
-                          {label}
-                          <span className="napkin-tv-chip">TV</span>
-                        </a>
-                      );
-                    })()}
-                    {siteUrl ? (
-                      <a className="napkin-tv-link" href={siteUrl} target="_blank" rel="noopener noreferrer" title={siteUrl}>
-                        <span className="napkin-tv-chip">Web</span>
-                      </a>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="napkin-card-value">
-                  {napkinMetric(data.overview, "price")}
-                </div>
-              </div>
-              <div className="napkin-meta-row">
-                Market Cap {napkinMetric(data.overview, "mcap")}
-                {sectorLabel ? ` · ${sectorLabel}` : ""}
-              </div>
-              <NapkinPeStrip
-                data={qtr}
+              <NapkinStockHero
+                ticker={data.ticker}
+                name={data.name}
+                exchange={data.exchange}
+                yfSymbol={data.yf_symbol}
+                sector={heroSector}
+                industry={heroIndustry}
+                mcapLabel={napkinMetric(data.overview, "mcap")}
+                priceFallback={napkinPrice}
+                fetchedAt={data.fetched_at}
+                website={siteUrl}
                 pe={napkinPeDisplay(napkinMetric(data.overview, "pe"))}
                 ttmEps={parseDisplayedMoney(napkinMetric(data.overview, "eps"))}
+                qtr={qtr}
               />
             </div>
 
             <NapkinCompanyContext
               ticker={data.ticker}
               exchange={data.exchange}
-              companyName={data.name}
               price={napkinPrice}
               qtr={qtr}
               roe={parseDisplayedPct(napkinMetric(data.overview, "roe"))}
               roce={parseDisplayedPct(napkinMetric(data.overview, "roce"))}
+              revenueLabel={napkinMetric(data.overview, "revenue")}
+              revenueFyLabel={napkinMetric(data.overview, "rev_fy")}
+              mcapLabel={napkinMetric(data.overview, "mcap")}
+              ebitdaMarginLabel={napkinMetric(data.financials, "ebitda_m")}
             />
 
             <NapkinFold id="bases" title="Bases & entries">
@@ -306,23 +277,6 @@ export function NapkinPanel() {
             <div className="napkin-sheet-section napkin-earn-block">
               <div className="napkin-earn-card">
                 <RevenueEarningsChart
-                  panel={qtr.panel}
-                  yoy={qtr.yoy}
-                  name={data.name}
-                  ticker={data.ticker}
-                  market={data.exchange}
-                  loading={qtr.loading && !qtr.panel}
-                  error={qtr.error}
-                  warning={qtr.warning}
-                />
-              </div>
-            </div>
-            </NapkinFold>
-
-            <NapkinFold id="operating" title="Sales Growth vs. Margin Consistency">
-            <div className="napkin-sheet-section napkin-earn-block">
-              <div className="napkin-earn-card">
-                <SalesGrowthMarginChart
                   panel={qtr.panel}
                   yoy={qtr.yoy}
                   name={data.name}

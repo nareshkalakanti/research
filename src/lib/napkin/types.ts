@@ -70,6 +70,8 @@ export type NapkinStockJson = {
   pe: number | null;
   eps: number | null;
   revenue: number | null;
+  /** Calendar year of the latest revenue period (e.g. "2026" for Mar 2026 / FY26). */
+  revenue_year?: string | null;
   net_income: number | null;
   ebitda: number | null;
   /** Latest EBITDA (or Screener OP) ÷ revenue — ratio. */

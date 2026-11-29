@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { parseDisplayedPct } from "@/lib/napkin/format";
+import { NAPKIN_PERF } from "@/lib/napkin/performance";
 import { checkBubbleTone, finalRatingTone, tablePillTone } from "@/lib/review-score-tone";
 
 /**
@@ -73,12 +75,43 @@ const FUND_MAX = 6;
 const MGMT_MAX = 5;
 const QUALITY_MAX = 11;
 
-export function NapkinPortfolioEval({ ticker }: { ticker: string }) {
+function metricOk(v: string | null | undefined): string | null {
+  const t = (v || "").trim();
+  if (!t || t === "N/A") return null;
+  return t;
+}
+
+export function NapkinPortfolioEval({
+  ticker,
+  revenueLabel,
+  revenueFyLabel,
+  mcapLabel,
+  ebitdaMarginLabel,
+}: {
+  ticker: string;
+  /** Latest revenue (Napkin overview), e.g. ₹603 Cr. */
+  revenueLabel?: string | null;
+  /** Indian FY of that revenue, e.g. FY26. */
+  revenueFyLabel?: string | null;
+  /** Market cap (Napkin overview). */
+  mcapLabel?: string | null;
+  /** EBITDA / OPM margin (Napkin financials). */
+  ebitdaMarginLabel?: string | null;
+}) {
   const t = ticker.trim().toUpperCase();
   const [row, setRow] = useState<EvalRow | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [drawer, setDrawer] = useState<DrawerKind | null>(null);
+  const rev = metricOk(revenueLabel);
+  const revFy = metricOk(revenueFyLabel);
+  const mcap = metricOk(mcapLabel);
+  const ebitda = metricOk(ebitdaMarginLabel);
+  const revenueHead = revFy ? `Revenue (${revFy})` : "Revenue";
+  const showMetrics = !!(rev || mcap || ebitda);
+  /** High margin → complexity signal (same bar as Napkin performance screen). */
+  const ebitdaPct = parseDisplayedPct(ebitda ?? undefined);
+  const ebitdaHigh = ebitdaPct != null && ebitdaPct >= NAPKIN_PERF.ebitdaMarginMin;
 
   useEffect(() => {
     if (!t) return;
@@ -144,86 +177,124 @@ export function NapkinPortfolioEval({ ticker }: { ticker: string }) {
       : null;
 
   return (
-    <div className="napkin-sheet-section">
-      <h2 className="napkin-block-title">Evaluation</h2>
+    <div className="napkin-sheet-section napkin-eval-section">
       {err ? (
         <p className="qf-msg qf-msg--err">Could not score: {err}</p>
       ) : (
-        <div className="napkin-vx vx-scroll">
-          <table className="vx-table napkin-vx-table napkin-vx-table--6">
-            <thead>
-              <tr>
-                <th className="num" title="Click a score for the checklist">Fundamental score</th>
-                <th className="num" title="Click a score for the checklist">Management score</th>
-                <th className="num" title="Fundamental + management">Quality score</th>
-                <th className="num" title="Valuation checklist · range −4…+6">Valuation score</th>
-                <th className="num" title="Quality + valuation">Total score</th>
-                <th>Final rating</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                {pending || !row ? (
-                  <td colSpan={6} className="vx-empty">
-                    Scoring…
-                  </td>
-                ) : (
-                  <>
-                    <td className="num">
-                      <button
-                        type="button"
-                        className={`vx-score vx-score--${tablePillTone(row.fundamental, row.scored > 0)}`}
-                        onClick={() => row.scored > 0 && setDrawer("fundamental")}
-                        title={`Fundamental checklist · / ${FUND_MAX}`}
-                      >
-                        {row.scored ? row.fundamental : "—"}
-                      </button>
+        <>
+          <div className={`napkin-eval-head${showMetrics ? " napkin-eval-head--split" : ""}`}>
+            <h2 className="napkin-block-title">Evaluation</h2>
+            {showMetrics ? <h2 className="napkin-block-title napkin-eval-head-cx">Complexity</h2> : null}
+          </div>
+          <div className="napkin-vx vx-scroll">
+            <table
+              className={`vx-table napkin-vx-table ${showMetrics ? "napkin-vx-table--eval9" : "napkin-vx-table--6"}`}
+            >
+              <thead>
+                <tr>
+                  <th className="num" title="Click a score for the checklist">Fundamental score</th>
+                  <th className="num" title="Click a score for the checklist">Management score</th>
+                  <th className="num" title="Fundamental + management">Quality score</th>
+                  <th className="num" title="Valuation checklist · range −4…+6">Valuation score</th>
+                  <th className="num" title="Quality + valuation">Total score</th>
+                  <th>Final rating</th>
+                  {showMetrics ? (
+                    <>
+                      <th className="num" title={revFy ? `Latest revenue · ${revFy}` : "Latest revenue"}>
+                        {revenueHead}
+                      </th>
+                      <th className="num" title="Market capitalization">Market Cap</th>
+                      <th className="num" title="EBITDA / operating margin">EBITDA Margin</th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  {pending || !row ? (
+                    <td colSpan={showMetrics ? 9 : 6} className="vx-empty">
+                      Scoring…
                     </td>
-                    <td className="num">
-                      <button
-                        type="button"
-                        className={`vx-score vx-score--${tablePillTone(row.management, row.m_scored > 0)}`}
-                        onClick={() => row.m_scored > 0 && setDrawer("management")}
-                        title={`Management checklist · / ${MGMT_MAX}`}
-                      >
-                        {row.m_scored ? row.management : "—"}
-                      </button>
-                    </td>
-                    <td className="num">
-                      <button
-                        type="button"
-                        className="vx-score vx-score--text"
-                        onClick={() => row.scored + row.m_scored > 0 && setDrawer("quality")}
-                        title="Fundamental + management checklist"
-                      >
-                        {row.scored + row.m_scored ? row.quality : "—"}
-                        <small>/ {QUALITY_MAX}</small>
-                      </button>
-                    </td>
-                    <td className="num">
-                      <button
-                        type="button"
-                        className={`vx-score vx-score--val vx-score--${tablePillTone(row.valuation, row.v_scored > 0)}`}
-                        onClick={() => row.v_scored > 0 && setDrawer("valuation")}
-                        title="Valuation checklist · −4…+6"
-                      >
-                        {row.v_scored ? row.valuation : "—"}
-                      </button>
-                    </td>
-                    <td className="num vx-total-cell">
-                      {row.total} <small>/ 17</small>
-                    </td>
-                    <td>
-                      <span className={`vx-rating vx-rating--${finalRatingTone(row.rating)}`} title={row.rating === "Incomplete" ? "A section has no data yet (Fundamental, Management or Valuation): not rated" : "Excellent 13+ · Good 9+ · Average 5+"}>
-                        {row.rating}
-                      </span>
-                    </td>
-                  </>
-                )}
-              </tr>
-            </tbody>
-          </table>
-        </div>
+                  ) : (
+                    <>
+                      <td className="num">
+                        <button
+                          type="button"
+                          className={`vx-score vx-score--${tablePillTone(row.fundamental, row.scored > 0)}`}
+                          onClick={() => row.scored > 0 && setDrawer("fundamental")}
+                          title={`Fundamental checklist · / ${FUND_MAX}`}
+                        >
+                          {row.scored ? row.fundamental : "—"}
+                        </button>
+                      </td>
+                      <td className="num">
+                        <button
+                          type="button"
+                          className={`vx-score vx-score--${tablePillTone(row.management, row.m_scored > 0)}`}
+                          onClick={() => row.m_scored > 0 && setDrawer("management")}
+                          title={`Management checklist · / ${MGMT_MAX}`}
+                        >
+                          {row.m_scored ? row.management : "—"}
+                        </button>
+                      </td>
+                      <td className="num">
+                        <button
+                          type="button"
+                          className="vx-score vx-score--text"
+                          onClick={() => row.scored + row.m_scored > 0 && setDrawer("quality")}
+                          title="Fundamental + management checklist"
+                        >
+                          {row.scored + row.m_scored ? row.quality : "—"}
+                          <small>/ {QUALITY_MAX}</small>
+                        </button>
+                      </td>
+                      <td className="num">
+                        <button
+                          type="button"
+                          className={`vx-score vx-score--val vx-score--${tablePillTone(row.valuation, row.v_scored > 0)}`}
+                          onClick={() => row.v_scored > 0 && setDrawer("valuation")}
+                          title="Valuation checklist · −4…+6"
+                        >
+                          {row.v_scored ? row.valuation : "—"}
+                        </button>
+                      </td>
+                      <td className="num vx-total-cell">
+                        {row.total} <small>/ 17</small>
+                      </td>
+                      <td>
+                        <span className={`vx-rating vx-rating--${finalRatingTone(row.rating)}`} title={row.rating === "Incomplete" ? "A section has no data yet (Fundamental, Management or Valuation): not rated" : "Excellent 13+ · Good 9+ · Average 5+"}>
+                          {row.rating}
+                        </span>
+                      </td>
+                      {showMetrics ? (
+                        <>
+                          <td className="num napkin-eval-metric-cell">
+                            <b>{rev ?? "—"}</b>
+                          </td>
+                          <td className="num napkin-eval-metric-cell">
+                            <b>{mcap ?? "—"}</b>
+                          </td>
+                          <td
+                            className={`num napkin-eval-metric-cell${ebitdaHigh ? " napkin-eval-metric-cell--high" : ""}`}
+                            title={
+                              ebitdaHigh
+                                ? `EBITDA margin ≥ ${(NAPKIN_PERF.ebitdaMarginMin * 100).toFixed(0)}% — elevated vs typical engineering`
+                                : ebitda
+                                  ? `EBITDA margin below ${(NAPKIN_PERF.ebitdaMarginMin * 100).toFixed(0)}%`
+                                  : undefined
+                            }
+                          >
+                            <b>{ebitda ?? "—"}</b>
+                          </td>
+                        </>
+                      ) : null}
+                    </>
+                  )}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       {drawer && row ? (

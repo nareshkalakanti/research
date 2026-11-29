@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { AuthProvider } from "@/lib/auth";
-import { Outfit, Source_Serif_4 } from "next/font/google";
+import { Inter, Manrope, Outfit, Source_Serif_4 } from "next/font/google";
 import { THEME_BOOT } from "@/components/ThemeToggle";
 import "./globals.css";
 
@@ -23,11 +23,24 @@ const sourceSerif = Source_Serif_4({
   display: "swap",
 });
 
+/** Napkin stock hero / period chart — Manrope display + Inter UI (stock-page type). */
+const manrope = Manrope({
+  subsets: ["latin"],
+  variable: "--font-manrope",
+  display: "swap",
+});
+
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`h-full ${outfit.variable} ${sourceSerif.variable}`}
+      className={`h-full ${outfit.variable} ${sourceSerif.variable} ${manrope.variable} ${inter.variable}`}
       data-theme="dark"
       suppressHydrationWarning
     >

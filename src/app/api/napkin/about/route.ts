@@ -9,12 +9,22 @@ import {
 } from "@/lib/db";
 import { cleanAboutText, cleanHeadline, isPlaceholderText } from "@/lib/about-clean";
 import { saveYfAboutProfile } from "@/lib/company-about-write";
+import { generateLlmAbout, llmAboutSourceCorpus, saveLlmAbout } from "@/lib/llm-about";
+import { ensureLlmAboutSchema } from "@/lib/llm-about-schema";
 import { resolveListingMarket } from "@/lib/listing-market";
 import { isSqliteCorrupt, openSqliteNamed } from "@/lib/sqlite-utils";
+import { masterLabel } from "@/lib/stock-master";
 import { fetchYfAboutProfile } from "@/lib/yfinance";
 
 export const runtime = "nodejs";
-export const maxDuration = 45;
+export const maxDuration = 90;
+
+/** Napkin sector meta = StockScans only (same as hero / Scan / Rotation). */
+function stockscansSector(ticker: string): { sector: string | null; sub_sector: string | null } {
+  const ml = masterLabel(ticker);
+  if (!ml) return { sector: null, sub_sector: null };
+  return { sector: ml.sector ?? ml.industry, sub_sector: ml.industry };
+}
 
 export type NapkinAboutPayload = {
   ok: boolean;
@@ -27,9 +37,19 @@ export type NapkinAboutPayload = {
   products: string[];
   headquarters: string | null;
   market: string | null;
+  who_buys: string | null;
+  who_uses: string | null;
+  where_used: string | null;
+  problem_solved: string | null;
   source: "company_about" | "yahoo" | "none";
   error?: string;
 };
+
+function blankChain(s: string | null | undefined): string | null {
+  const t = (s || "").trim();
+  if (!t || /^not specified\.?$/i.test(t)) return null;
+  return t;
+}
 
 function splitProducts(raw: string | null | undefined): string[] {
   const t = (raw || "").trim();
@@ -141,6 +161,10 @@ function payloadFromRow(
     scraped_about?: string | null;
     scraped_about_clean?: string | null;
     llm_about?: string | null;
+    llm_who_buys?: string | null;
+    llm_who_uses?: string | null;
+    llm_where_used?: string | null;
+    llm_problem_solved?: string | null;
   },
 ): NapkinAboutPayload | null {
   const about = pickAboutText({
@@ -167,63 +191,126 @@ function payloadFromRow(
   const headline = cleanHeadline(row.business_model);
   const hasBody = !!(about && about.replace(/\s/g, "").length >= 40);
   if (!headline && !hasBody && !merged.length) return null;
+  const ss = stockscansSector(key);
   return {
     ok: true,
     ticker: key,
     name: row.name ?? null,
     headline,
-    sector: row.sector ?? null,
-    sub_sector: row.sub_sector ?? null,
+    sector: ss.sector,
+    sub_sector: ss.sub_sector,
     about: hasBody ? about : null,
     products: merged.slice(0, 8),
     headquarters: cleanAboutText(row.headquarters),
     market: row.market ?? null,
+    who_buys: blankChain(row.llm_who_buys),
+    who_uses: blankChain(row.llm_who_uses),
+    where_used: blankChain(row.llm_where_used),
+    problem_solved: blankChain(row.llm_problem_solved),
     source: "company_about",
   };
 }
 
 /** Direct ticker read — avoids full-universe load when About cache hits disk I/O. */
-function payloadFromDirectSql(ticker: string): NapkinAboutPayload | null {
+type AboutSqlRow = {
+  name: string | null;
+  market: string | null;
+  about: string | null;
+  yf_about: string | null;
+  scraped_about: string | null;
+  scraped_about_clean: string | null;
+  llm_about: string | null;
+  llm_who_buys: string | null;
+  llm_who_uses: string | null;
+  llm_where_used: string | null;
+  llm_problem_solved: string | null;
+  sector: string | null;
+  sub_sector: string | null;
+  headquarters: string | null;
+  products: string | null;
+  business_model: string | null;
+  end_markets: string | null;
+};
+
+function readAboutSqlRow(ticker: string): AboutSqlRow | null {
   const key = ticker.toUpperCase();
   try {
+    ensureLlmAboutSchema();
     const db = openSqliteNamed("company_about.db", {
       readonly: true,
       wal: true,
       quickCheck: false,
     });
     try {
-      const row = db
-        .prepare(
-          `SELECT ticker, name, market, about, yf_about, scraped_about,
-                  scraped_about_clean, llm_about,
-                  company_sector AS sector, company_industry AS sub_sector,
-                  headquarters, products, business_model
-           FROM company_about WHERE UPPER(ticker) = ? LIMIT 1`,
-        )
-        .get(key) as
-        | {
-            name: string | null;
-            market: string | null;
-            about: string | null;
-            yf_about: string | null;
-            scraped_about: string | null;
-            scraped_about_clean: string | null;
-            llm_about: string | null;
-            sector: string | null;
-            sub_sector: string | null;
-            headquarters: string | null;
-            products: string | null;
-            business_model: string | null;
-          }
-        | undefined;
-      if (!row) return null;
-      return payloadFromRow(key, row);
+      return (
+        (db
+          .prepare(
+            `SELECT ticker, name, market, about, yf_about, scraped_about,
+                    scraped_about_clean, llm_about,
+                    llm_who_buys, llm_who_uses, llm_where_used, llm_problem_solved,
+                    company_sector AS sector, company_industry AS sub_sector,
+                    headquarters, products, business_model, end_markets
+             FROM company_about WHERE UPPER(ticker) = ? LIMIT 1`,
+          )
+          .get(key) as AboutSqlRow | undefined) ?? null
+      );
     } finally {
       db.close();
     }
   } catch {
     return null;
   }
+}
+
+function payloadFromDirectSql(ticker: string): NapkinAboutPayload | null {
+  const key = ticker.toUpperCase();
+  const row = readAboutSqlRow(key);
+  if (!row) return null;
+  return payloadFromRow(key, row);
+}
+
+/** Fill llm_about + chain when missing (even if screener about already exists). */
+async function ensureLlmAboutForNapkin(
+  ticker: string,
+  force = false,
+): Promise<NapkinAboutPayload | null> {
+  const key = ticker.toUpperCase();
+  const row = readAboutSqlRow(key);
+  if (!row) return null;
+  // where_used is the Napkin end-markets row — regenerate when missing.
+  if (!force && hasUsableLlm(row.llm_about) && blankChain(row.llm_where_used)) {
+    return payloadFromRow(key, row);
+  }
+  try {
+    const ss = stockscansSector(key);
+    const result = await generateLlmAbout({
+      ticker: key,
+      name: row.name || key,
+      market: row.market || "NSE",
+      sector: ss.sector,
+      sub_sector: ss.sub_sector,
+      about: llmAboutSourceCorpus(row),
+      yf_about: row.yf_about,
+      products: row.products,
+      end_markets: row.end_markets,
+    });
+    if (result.about) {
+      saveLlmAbout(key, result.about, {
+        who_buys: result.who_buys,
+        who_uses: result.who_uses,
+        where_used: result.where_used,
+        problem_solved: result.problem_solved,
+        confidence: result.confidence,
+      });
+    }
+  } catch {
+    /* keep existing payload if LLM unavailable */
+  }
+  return payloadFromDirectSql(key);
+}
+
+function hasUsableLlm(text: string | null | undefined): boolean {
+  return !!(text && text.replace(/\s/g, "").length >= 40);
 }
 
 function payloadFromCompany(ticker: string): NapkinAboutPayload | null {
@@ -255,8 +342,8 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    if (!refresh) {
-      const existing = payloadFromCompany(ticker);
+    {
+      const existing = await ensureLlmAboutForNapkin(ticker, refresh);
       if (existing) return NextResponse.json(existing);
     }
 
@@ -281,15 +368,16 @@ export async function GET(req: NextRequest) {
       if (after) {
         return NextResponse.json({ ...after, source: "yahoo" });
       }
-      // Row may still fail length checks — return Yahoo live.
+      // Row may still fail length checks — return Yahoo live body, StockScans sector.
       const about = yf.about?.trim() || null;
+      const ss = stockscansSector(ticker);
       return NextResponse.json({
         ok: true,
         ticker,
         name: nameHint,
         headline: null,
-        sector: yf.sector,
-        sub_sector: yf.industry,
+        sector: ss.sector,
+        sub_sector: ss.sub_sector,
         about,
         products: mergeProductLists(
           brandsFromAbout(about),
@@ -297,23 +385,34 @@ export async function GET(req: NextRequest) {
         ),
         headquarters: yf.headquarters,
         market: listing,
+        who_buys: null,
+        who_uses: null,
+        where_used: null,
+        problem_solved: null,
         source: "yahoo",
       } satisfies NapkinAboutPayload);
     }
 
-    return NextResponse.json({
-      ok: true,
-      ticker,
-      name: nameHint,
-      headline: null,
-      sector: null,
-      sub_sector: null,
-      about: null,
-      products: [],
-      headquarters: null,
-      market: listing,
-      source: "none",
-    } satisfies NapkinAboutPayload);
+    {
+      const ss = stockscansSector(ticker);
+      return NextResponse.json({
+        ok: true,
+        ticker,
+        name: nameHint,
+        headline: null,
+        sector: ss.sector,
+        sub_sector: ss.sub_sector,
+        about: null,
+        products: [],
+        headquarters: null,
+        market: listing,
+        who_buys: null,
+        who_uses: null,
+        where_used: null,
+        problem_solved: null,
+        source: "none",
+      } satisfies NapkinAboutPayload);
+    }
   } catch (e) {
     invalidateCompanyCache();
     const recovered = payloadFromDirectSql(ticker);
@@ -330,6 +429,10 @@ export async function GET(req: NextRequest) {
         products: [],
         headquarters: null,
         market: market || resolveListingMarket(ticker),
+        who_buys: null,
+        who_uses: null,
+        where_used: null,
+        problem_solved: null,
         source: "none",
         error: e instanceof Error ? e.message : String(e),
       } satisfies NapkinAboutPayload,

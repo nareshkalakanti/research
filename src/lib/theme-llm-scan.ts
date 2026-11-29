@@ -4,7 +4,7 @@
  */
 import { loadLlmConfig } from "./llm-config";
 import { hasUsableAboutText, type CompanyRow } from "./db";
-import { generateLlmAbout, saveLlmAbout } from "./llm-about";
+import { generateLlmAbout, llmAboutSourceCorpus, saveLlmAbout } from "./llm-about";
 import { checkLlmStatus, completeJson } from "./llm-client";
 import { textHasTerm } from "./pattern";
 import { loadPrompt } from "./prompts";
@@ -445,11 +445,20 @@ async function fillThinCandidateAbouts(cands: Scored[]): Promise<void> {
         market: s.company.market,
         sector: s.company.sector,
         sub_sector: s.company.sub_sector,
-        about: s.company.about,
+        about: llmAboutSourceCorpus(s.company),
+        yf_about: s.company.yf_about,
+        products: s.company.products,
+        end_markets: s.company.end_markets,
         llmPreChecked: true,
       });
       if (!result.about) return;
-      saveLlmAbout(s.company.ticker, result.about);
+      saveLlmAbout(s.company.ticker, result.about, {
+        who_buys: result.who_buys,
+        who_uses: result.who_uses,
+        where_used: result.where_used,
+        problem_solved: result.problem_solved,
+        confidence: result.confidence,
+      });
       s.company.llm_about = result.about;
       if (!s.company.about) s.company.about = result.about;
     } catch (err) {

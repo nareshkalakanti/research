@@ -46,12 +46,12 @@ export function loadLlmConfig(): LlmConfig {
 
   const runtime = readLlmRuntime();
 
-  // Prefer smallest local models by default (cost = $0). Override via env / UI.
+  // Prefer 7B for extraction quality; set LLM_MODEL=qwen2.5:3b-instruct for cost.
   const cheapText =
     runtime.llmModel ||
     envStr("QWEN_MODEL") ||
     envStr("LLM_MODEL") ||
-    "qwen2.5:3b-instruct";
+    "qwen2.5:7b-instruct";
   const cheapVision =
     runtime.ocrModel ||
     envStr("LLM_MODEL_OCR") ||
