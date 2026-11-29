@@ -182,15 +182,27 @@ export function NapkinPortfolioEval({
         <p className="qf-msg qf-msg--err">Could not score: {err}</p>
       ) : (
         <>
-          <div className={`napkin-eval-head${showMetrics ? " napkin-eval-head--split" : ""}`}>
-            <h2 className="napkin-block-title">Evaluation</h2>
-            {showMetrics ? <h2 className="napkin-block-title napkin-eval-head-cx">Complexity</h2> : null}
-          </div>
           <div className="napkin-vx vx-scroll">
             <table
               className={`vx-table napkin-vx-table ${showMetrics ? "napkin-vx-table--eval9" : "napkin-vx-table--6"}`}
             >
               <thead>
+                {showMetrics ? (
+                  <tr className="napkin-eval-group-row">
+                    <th colSpan={6} scope="colgroup" className="napkin-eval-group napkin-eval-group--eval">
+                      Evaluation
+                    </th>
+                    <th colSpan={3} scope="colgroup" className="napkin-eval-group napkin-eval-group--cx">
+                      Complexity
+                    </th>
+                  </tr>
+                ) : (
+                  <tr className="napkin-eval-group-row">
+                    <th colSpan={6} scope="colgroup" className="napkin-eval-group napkin-eval-group--eval">
+                      Evaluation
+                    </th>
+                  </tr>
+                )}
                 <tr>
                   <th className="num" title="Click a score for the checklist">Fundamental score</th>
                   <th className="num" title="Click a score for the checklist">Management score</th>
@@ -200,11 +212,18 @@ export function NapkinPortfolioEval({
                   <th>Final rating</th>
                   {showMetrics ? (
                     <>
-                      <th className="num" title={revFy ? `Latest revenue · ${revFy}` : "Latest revenue"}>
+                      <th
+                        className="num napkin-eval-cx"
+                        title={revFy ? `Latest revenue · ${revFy}` : "Latest revenue"}
+                      >
                         {revenueHead}
                       </th>
-                      <th className="num" title="Market capitalization">Market Cap</th>
-                      <th className="num" title="EBITDA / operating margin">EBITDA Margin</th>
+                      <th className="num napkin-eval-cx" title="Market capitalization">
+                        Market Cap
+                      </th>
+                      <th className="num napkin-eval-cx" title="EBITDA / operating margin">
+                        EBITDA Margin
+                      </th>
                     </>
                   ) : null}
                 </tr>
@@ -262,20 +281,27 @@ export function NapkinPortfolioEval({
                         {row.total} <small>/ 17</small>
                       </td>
                       <td>
-                        <span className={`vx-rating vx-rating--${finalRatingTone(row.rating)}`} title={row.rating === "Incomplete" ? "A section has no data yet (Fundamental, Management or Valuation): not rated" : "Excellent 13+ · Good 9+ · Average 5+"}>
+                        <span
+                          className={`vx-rating vx-rating--${finalRatingTone(row.rating)}`}
+                          title={
+                            row.rating === "Incomplete"
+                              ? "A section has no data yet (Fundamental, Management or Valuation): not rated"
+                              : "Excellent 13+ · Good 9+ · Average 5+"
+                          }
+                        >
                           {row.rating}
                         </span>
                       </td>
                       {showMetrics ? (
                         <>
-                          <td className="num napkin-eval-metric-cell">
+                          <td className="num napkin-eval-metric-cell napkin-eval-cx">
                             <b>{rev ?? "—"}</b>
                           </td>
-                          <td className="num napkin-eval-metric-cell">
+                          <td className="num napkin-eval-metric-cell napkin-eval-cx">
                             <b>{mcap ?? "—"}</b>
                           </td>
                           <td
-                            className={`num napkin-eval-metric-cell${ebitdaHigh ? " napkin-eval-metric-cell--high" : ""}`}
+                            className={`num napkin-eval-metric-cell napkin-eval-cx${ebitdaHigh ? " napkin-eval-metric-cell--high" : ""}`}
                             title={
                               ebitdaHigh
                                 ? `EBITDA margin ≥ ${(NAPKIN_PERF.ebitdaMarginMin * 100).toFixed(0)}% — elevated vs typical engineering`

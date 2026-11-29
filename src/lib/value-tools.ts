@@ -7,6 +7,7 @@ import { fillHtIvFromYahoo } from "./sector-rotation-board";
 import { buildScannerData } from "./scanner";
 import { loadCachedQuartersSeries } from "./screener-quarters";
 import { rotationFetchYears } from "./sector-rotation-series";
+import { govGroupForTicker, govGroupsForUniverse } from "./gov-company-groups";
 import { loadScreenerIndustryMap } from "./screener-industries";
 import { loadStockMaster } from "./stock-master";
 import { loadHtIvMap } from "./strategy/ht-store";
@@ -171,6 +172,9 @@ export type ValueStock = {
   market: string;
   sector: string | null;
   industry: string | null;
+  /** Governance business group (`company_groups`). */
+  group_key: string | null;
+  group_name: string | null;
   mcap: number | null;
   web: string | null;
   /** Quality legs (null = not fetched yet). */
@@ -194,6 +198,8 @@ export type ValueUniverse = {
   unranked_fetchable: number;
   industries: Array<{ name: string; n: number; ranked: number }>;
   sectors: Array<{ name: string; n: number; ranked: number }>;
+  /** Governance business groups intersecting this universe. */
+  groups: Array<{ key: string; name: string; n: number; ranked: number }>;
   as_of: string | null;
 };
 
@@ -242,12 +248,15 @@ export function buildValueUniverse(_opts?: {
       !fromUpstox &&
       !fromIndian &&
       (ok(h?.sales_growth_3y) || ok(h?.roce_3y) || yahooPb != null);
+    const g = govGroupForTicker(r.t);
     rows.push({
       t: r.t,
       name: r.name,
       market: r.market || "NSE",
       sector: tax.sector,
       industry: tax.industry,
+      group_key: g?.key ?? null,
+      group_name: g?.name ?? null,
       mcap: r.mcap ?? (h?.market_cap_cr ?? null),
       web: r.web,
       sales3y,
@@ -285,10 +294,15 @@ export function buildValueUniverse(_opts?: {
       sec.set(r.sector, e);
     }
   }
+  const rankedTickers = new Set(rows.filter((r) => r.sales3y != null).map((r) => r.t));
   return {
     rows,
     industries: [...ind.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => a.name.localeCompare(b.name)),
     sectors: [...sec.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => a.name.localeCompare(b.name)),
+    groups: govGroupsForUniverse(
+      rows.map((r) => r.t),
+      (t) => rankedTickers.has(t),
+    ),
     as_of: asOf,
     unranked_fetchable: (() => {
       const tried = screenerPagesTriedSince(SCREENER_RETRY_MS);

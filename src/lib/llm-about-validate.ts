@@ -19,7 +19,9 @@ export type LlmAboutValidationIssue = {
     | "buyer_application_collision"
     | "user_application_collision"
     | "unsupported_by_source"
-    | "geography_as_application";
+    | "geography_as_application"
+    | "brands_as_buyers"
+    | "activity_as_problem";
   detail: string;
 };
 
@@ -103,6 +105,34 @@ function overlapsApplicationClause(whoBuys: string, sourceText: string): boolean
   return jaccard(tokenSet(whoBuys), app) >= 0.35;
 }
 
+/** "under Sleepwell, X brand names" — own brands, not purchasing parties. */
+function brandNameClauseTokens(sourceText: string): Set<string> {
+  const out = new Set<string>();
+  const patterns = [
+    /under\s+(?:the\s+)?(.+?)\s+brand\s+names?\b/gi,
+    /under\s+(?:its|their|our)\s+(?:brand\s+names?|brands)\s+(.+?)(?:\.|;|$)/gi,
+    /distributes?\s+its\s+products\s+through\s+[^.]+?\s+under\s+(.+?)\s+brand\s+names?\b/gi,
+  ];
+  for (const re of patterns) {
+    for (const m of sourceText.matchAll(re)) {
+      for (const t of tokens(m[1] || "")) out.add(t);
+    }
+  }
+  return out;
+}
+
+function overlapsOwnBrandNames(whoBuys: string, sourceText: string): boolean {
+  const brands = brandNameClauseTokens(sourceText);
+  if (brands.size < 2) return false;
+  return jaccard(tokenSet(whoBuys), brands) >= 0.45;
+}
+
+function looksLikeManufacturingActivity(problem: string): boolean {
+  return /^(manufactures?|manufacturing|sells?|selling|produces?|producing|trades?|trading)\b/i.test(
+    problem.trim(),
+  );
+}
+
 /**
  * Apply buyer ≠ user ≠ application ≠ geography checks against source text.
  * Clears colliding / unsupported role fields to "Not specified"; never rewrites about.
@@ -115,7 +145,7 @@ export function validateLlmAboutFields(
   let who_buys = fields.who_buys;
   let who_uses = fields.who_uses;
   let where_used = fields.where_used;
-  const problem_solved = fields.problem_solved;
+  let problem_solved = fields.problem_solved;
   const sourceNorm = norm(sourceText);
 
   const nb = norm(who_buys);
@@ -152,6 +182,19 @@ export function validateLlmAboutFields(
       field: "who_buys",
       code: "buyer_application_collision",
       detail: "who_buys matched serves/industries application clause in source",
+    });
+    who_buys = NOT_SPECIFIED;
+  }
+
+  if (
+    !isBlank(who_buys) &&
+    who_buys !== NOT_SPECIFIED &&
+    overlapsOwnBrandNames(who_buys, sourceText)
+  ) {
+    issues.push({
+      field: "who_buys",
+      code: "brands_as_buyers",
+      detail: "who_buys matched own brand-names clause in source",
     });
     who_buys = NOT_SPECIFIED;
   }
@@ -193,6 +236,16 @@ export function validateLlmAboutFields(
       detail: "where_used looks like geography, not applications",
     });
     // Flag only — do not clear; where_used quality is a separate evaluation track.
+  }
+
+
+  if (!isBlank(problem_solved) && looksLikeManufacturingActivity(problem_solved)) {
+    issues.push({
+      field: "problem_solved",
+      code: "activity_as_problem",
+      detail: "problem_solved describes manufacturing/sales activity, not function",
+    });
+    problem_solved = NOT_SPECIFIED;
   }
 
   return {

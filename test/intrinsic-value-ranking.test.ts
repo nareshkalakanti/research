@@ -43,6 +43,8 @@ function base(partial: Partial<ValueStock> & Pick<ValueStock, "t" | "sales3y" | 
     market: "NSE",
     sector: "Financial Services",
     industry: "Private Sector Bank",
+    group_key: null,
+    group_name: null,
     mcap: 1000,
     web: null,
     src: "screener",

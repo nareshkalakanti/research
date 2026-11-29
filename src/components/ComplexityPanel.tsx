@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { NapkinLink } from "@/components/NapkinLink";
+import { MultiPick } from "@/components/FilterBar";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
 import { NAPKIN_PERF } from "@/lib/napkin/performance";
 
-type Board = "all" | "main" | "sme";
+type Board = "all" | "main" | "sme" | "group";
 
 type Row = {
   t: string;
@@ -15,6 +15,8 @@ type Row = {
   board?: "main" | "sme";
   sector: string | null;
   industry: string | null;
+  group_key?: string | null;
+  group_name?: string | null;
   revenue_cr: number | null;
   revenue_fy: string | null;
   mcap_cr: number | null;
@@ -27,6 +29,7 @@ type Row = {
 
 type Sector = { name: string; n: number; ranked: number };
 type Industry = { name: string; sector: string | null; n: number; ranked: number };
+type GovGroup = { key: string; name: string; n: number; ranked: number };
 type Coverage = { total: number; filled: number; missing: number; fetchable: number };
 type Job = {
   kind: string;
@@ -57,8 +60,10 @@ export function ComplexityPanel() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [sectors, setSectors] = useState<Sector[]>([]);
   const [industries, setIndustries] = useState<Industry[]>([]);
+  const [groups, setGroups] = useState<GovGroup[]>([]);
   const [sector, setSector] = useState("");
-  const [industry, setIndustry] = useState("");
+  const [pickedIndustries, setPickedIndustries] = useState<string[]>([]);
+  const [pickedGroups, setPickedGroups] = useState<string[]>([]);
   const [board, setBoard] = useState<Board>("all");
   const [q, setQ] = useState("");
   const [qApplied, setQApplied] = useState("");
@@ -70,6 +75,7 @@ export function ComplexityPanel() {
   const [opmMin, setOpmMin] = useState<number>(NAPKIN_PERF.ebitdaMarginMin);
   const [coverage, setCoverage] = useState<Coverage | null>(null);
   const [job, setJob] = useState<Job>(null);
+  const [bgPaused, setBgPaused] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
@@ -91,7 +97,8 @@ export function ComplexityPanel() {
     setLoading(true);
     const params = new URLSearchParams();
     if (sector) params.set("sector", sector);
-    if (industry) params.set("industry", industry);
+    for (const ind of pickedIndustries) params.append("industry", ind);
+    for (const g of pickedGroups) params.append("group", g);
     if (board !== "all") params.set("board", board);
     if (qApplied) params.set("q", qApplied);
     if (highOnly) params.set("high", "1");
@@ -105,6 +112,7 @@ export function ComplexityPanel() {
         rows?: Row[];
         sectors?: Sector[];
         industries?: Industry[];
+        groups?: GovGroup[];
         opm_min?: number;
         coverage?: Coverage;
         job?: Job;
@@ -113,6 +121,7 @@ export function ComplexityPanel() {
       setRows(j.rows ?? []);
       setSectors(j.sectors ?? []);
       setIndustries(j.industries ?? []);
+      setGroups(j.groups ?? []);
       if (j.opm_min != null) setOpmMin(j.opm_min);
       setCoverage(j.coverage ?? null);
       setJob(j.job ?? null);
@@ -122,13 +131,68 @@ export function ComplexityPanel() {
     } finally {
       setLoading(false);
     }
-  }, [sector, industry, board, qApplied, highOnly, minCapApplied, maxCapApplied]);
+  }, [sector, pickedIndustries, pickedGroups, board, qApplied, highOnly, minCapApplied, maxCapApplied]);
 
   useEffect(() => {
     void load();
   }, [load, tick]);
 
   const mine = !!job?.running && job.kind === "cx";
+  const fetchable = coverage?.fetchable ?? 0;
+  const missing = coverage?.missing ?? 0;
+  const rankedN = rows?.filter((r) => r.rank != null).length ?? 0;
+
+  const postScan = useCallback(async (body: object) => {
+    const j = (await (
+      await fetch("/api/complexity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      })
+    ).json()) as { job?: Job; error?: string };
+    if (j.job) setJob(j.job);
+    return j.job ?? null;
+  }, []);
+
+  const startBgFill = useCallback(() => {
+    return postScan({
+      scan: true,
+      sector: sector || null,
+      industries: pickedIndustries,
+      groups: pickedGroups,
+      board,
+      high: highOnly,
+      q: qApplied || null,
+      minCap: Number(minCapApplied) || null,
+      maxCap: Number(maxCapApplied) || null,
+      limit: 40,
+    });
+  }, [
+    postScan,
+    sector,
+    pickedIndustries,
+    pickedGroups,
+    board,
+    highOnly,
+    qApplied,
+    minCapApplied,
+    maxCapApplied,
+  ]);
+
+  // Resume auto-fill when filters change.
+  useEffect(() => {
+    setBgPaused(false);
+  }, [sector, pickedIndustries, pickedGroups, board, qApplied, highOnly, minCapApplied, maxCapApplied]);
+
+  /** Quiet background fill while the panel is open — no manual Fetch bar. */
+  useEffect(() => {
+    if (bgPaused || mine || loading || fetchable <= 0) return;
+    const id = window.setTimeout(() => {
+      void startBgFill();
+    }, 800);
+    return () => window.clearTimeout(id);
+  }, [bgPaused, mine, loading, fetchable, startBgFill]);
+
   useEffect(() => {
     if (!mine) return;
     const id = window.setInterval(async () => {
@@ -150,38 +214,40 @@ export function ComplexityPanel() {
     return list;
   }, [industries, sector]);
 
-  const rankedN = rows?.filter((r) => r.rank != null).length ?? 0;
-  const fetchable = coverage?.fetchable ?? 0;
-  const missing = coverage?.missing ?? 0;
-
-  const postScan = async (body: object) => {
-    const j = (await (
-      await fetch("/api/complexity", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      })
-    ).json()) as { job?: Job; error?: string };
-    if (j.job) setJob(j.job);
-  };
+  /** Most common latest-sales FY among ranked rows — drives Revenue (FYxx) header. */
+  const revenueFyLabel = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of rows ?? []) {
+      const fy = (r.revenue_fy || "").trim();
+      if (!fy) continue;
+      counts.set(fy, (counts.get(fy) ?? 0) + 1);
+    }
+    let best: string | null = null;
+    let n = 0;
+    for (const [fy, c] of counts) {
+      if (c > n) {
+        best = fy;
+        n = c;
+      }
+    }
+    return best;
+  }, [rows]);
 
   return (
-    <div className="vx-page cx-page">
-      <header className="vx-head cx-head">
-        <div>
-          <span className="vx-eyebrow">StockScans · Screener</span>
-          <h1 className="vx-title">
-            Complexity <span>rank</span>
+    <div className="pcd panel strategy-panel cx-page vx">
+      <header className="pcd-hero">
+        <div className="pcd-hero-copy">
+          <h1 className="pcd-title">
+            Complexity <em>rank</em>
           </h1>
-          <p className="vx-subhead">
-            Within a sector or industry — higher OPM, then higher Mcap/Sales. High bar ≥{" "}
-            {(opmMin * 100).toFixed(0)}% OPM.
+          <p className="pcd-sub">
+            StockScans · OPM then Mcap/Sales · high bar ≥ {(opmMin * 100).toFixed(0)}% · incomplete not scored
           </p>
         </div>
-        <div className="vx-actions">
+        <div className="pcd-hero-actions">
           <button
             type="button"
-            className="vx-btn vx-btn--scan"
+            className="pcd-ghost-btn"
             disabled={loading || mine}
             title="Reload ranks from Screener caches"
             onClick={() => setTick((n) => n + 1)}
@@ -191,194 +257,217 @@ export function ComplexityPanel() {
         </div>
       </header>
 
-      <div className="cx-filters vx-card">
-        <div className="vx-field cx-field--board">
-          <span className="vx-label">Board</span>
-          <div className="vx-seg" role="group" aria-label="Main board or SME">
-            {(
-              [
-                ["all", "All"],
-                ["main", "Main"],
-                ["sme", "SME"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={board === id ? "on" : ""}
-                aria-pressed={board === id}
-                onClick={() => setBoard(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <label className="vx-field cx-field--wide">
-          <span className="vx-label">Sector</span>
-          <select
-            value={sector}
-            onChange={(e) => {
-              setSector(e.target.value);
-              setIndustry("");
-            }}
-            title={sector || "All sectors"}
-          >
-            <option value="">All sectors</option>
-            {sectors.map((s) => (
-              <option key={s.name} value={s.name}>
-                {s.name} ({s.ranked}/{s.n})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="vx-field cx-field--wide">
-          <span className="vx-label">Industry</span>
-          <select
-            value={industry}
-            onChange={(e) => setIndustry(e.target.value)}
-            title={industry || "All industries"}
-          >
-            <option value="">All industries</option>
-            {industryOpts.map((i) => (
-              <option key={i.name} value={i.name}>
-                {i.name} ({i.ranked}/{i.n})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="vx-field cx-field--search">
-          <span className="vx-label">Search</span>
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Ticker or name"
-            autoComplete="off"
-          />
-        </label>
-        <label className="vx-field cx-field--cap">
-          <span className="vx-label">Min market cap</span>
-          <input
-            type="number"
-            min={0}
-            step={1}
-            inputMode="numeric"
-            value={minCap}
-            onChange={(e) => setMinCap(e.target.value.replace(/[^\d.]/g, ""))}
-            placeholder="₹ Cr"
-          />
-        </label>
-        <label className="vx-field cx-field--cap">
-          <span className="vx-label">Max market cap</span>
-          <input
-            type="number"
-            min={0}
-            step={1}
-            inputMode="numeric"
-            value={maxCap}
-            onChange={(e) => setMaxCap(e.target.value.replace(/[^\d.]/g, ""))}
-            placeholder="₹ Cr"
-          />
-        </label>
-        <div className="vx-field cx-field--opm">
-          <span className="vx-label">High OPM</span>
-          <div className="vx-seg" role="group" aria-label={`OPM at least ${(opmMin * 100).toFixed(0)} percent`}>
-            <button
-              type="button"
-              className={!highOnly ? "on" : ""}
-              aria-pressed={!highOnly}
-              onClick={() => setHighOnly(false)}
-            >
-              All
-            </button>
-            <button
-              type="button"
-              className={highOnly ? "on" : ""}
-              aria-pressed={highOnly}
-              onClick={() => setHighOnly(true)}
-              title={`Only OPM ≥ ${(opmMin * 100).toFixed(0)}%`}
-            >
-              ≥{(opmMin * 100).toFixed(0)}%
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {err ? <p className="vx-err">{err}</p> : null}
-
-      <div className="cx-stats">
-        <span className="cx-stat">
-          <em>{loading ? "…" : rankedN.toLocaleString("en-IN")}</em> ranked
-        </span>
-        <span className="cx-stat">
-          <em>{(coverage?.filled ?? 0).toLocaleString("en-IN")}</em> filled
-        </span>
-        <span className="cx-stat">
-          <em>{missing.toLocaleString("en-IN")}</em> missing
-        </span>
-        <span className="cx-stat cx-stat--muted">
-          {(rows?.length ?? 0).toLocaleString("en-IN")} in view
-        </span>
-      </div>
-
-      {mine || missing > 0 ? (
-        <div className="vx-fill cx-fill">
-          {mine ? (
-            <>
-              <span className="vx-fill-dot" aria-hidden />
-              <span>
-                Fetching Screener P&amp;L · {job!.done.toLocaleString("en-IN")} of{" "}
-                {job!.total.toLocaleString("en-IN")} · {job!.filled.toLocaleString("en-IN")} filled
-              </span>
-              <button type="button" className="vx-btn" onClick={() => void postScan({ stop: true })}>
-                Stop
-              </button>
-            </>
-          ) : (
-            <>
-              <span>
-                {missing.toLocaleString("en-IN")} can&apos;t be ranked yet
-                {fetchable > 0
-                  ? ` · ${fetchable.toLocaleString("en-IN")} still fetchable`
-                  : " · all checked recently"}
-                .
-              </span>
-              {fetchable > 0 ? (
+      <div className="vx-card vx-filters cx-filters">
+        <div className="vx-filters-one cx-filters-one">
+          <div className="vx-field cx-field--board">
+            <span className="vx-label">Board</span>
+            <div className="pcd-sort" role="group" aria-label="Main board, SME, or governance groups">
+              {(
+                [
+                  ["all", "All"],
+                  ["main", "Main"],
+                  ["sme", "SME"],
+                  ["group", "Group"],
+                ] as const
+              ).map(([id, label]) => (
                 <button
+                  key={id}
                   type="button"
-                  className="vx-btn"
-                  disabled={!!job?.running}
-                  title="Fetch Screener annual P&L + market cap for the next batch"
-                  onClick={() =>
-                    void postScan({
-                      scan: true,
-                      sector: sector || null,
-                      industry: industry || null,
-                      board,
-                      high: highOnly,
-                      q: qApplied || null,
-                      minCap: Number(minCapApplied) || null,
-                      maxCap: Number(maxCapApplied) || null,
-                      limit: 25,
-                    })
+                  className={board === id ? "on" : ""}
+                  aria-pressed={board === id}
+                  title={
+                    id === "group"
+                      ? "Only stocks in a governance business group, ranked"
+                      : undefined
                   }
+                  onClick={() => setBoard(id)}
                 >
-                  Fetch next {Math.min(25, fetchable)}
+                  {label}
                 </button>
-              ) : null}
-            </>
-          )}
+              ))}
+            </div>
+          </div>
+          <label className="vx-field cx-field--wide">
+            <span className="vx-label">Sector</span>
+            <select
+              value={sector}
+              onChange={(e) => {
+                setSector(e.target.value);
+                setPickedIndustries([]);
+              }}
+              title={sector || "All sectors"}
+            >
+              <option value="">All sectors</option>
+              {sectors.map((s) => (
+                <option key={s.name} value={s.name}>
+                  {s.name} ({s.ranked}/{s.n})
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="vx-field cx-field--pick">
+            <span className="vx-label">Industry</span>
+            <MultiPick
+              label="Industry"
+              allLabel="All industries"
+              values={pickedIndustries}
+              onChange={setPickedIndustries}
+              options={industryOpts.map((i) => ({
+                id: i.name,
+                label: i.name,
+                count: i.n,
+                title: `${i.ranked} of ${i.n} ranked`,
+              }))}
+              searchable
+            />
+          </div>
+          <div className="vx-field cx-field--pick">
+            <span className="vx-label">Group</span>
+            <MultiPick
+              label="Group"
+              allLabel="All groups"
+              values={pickedGroups}
+              onChange={setPickedGroups}
+              options={groups.map((g) => ({
+                id: g.key,
+                label: g.name,
+                count: g.n,
+                title: `${g.ranked} of ${g.n} ranked · ${g.name}`,
+              }))}
+              searchable
+            />
+          </div>
+          <label className="vx-field cx-field--search">
+            <span className="vx-label">Search</span>
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Ticker or name"
+              autoComplete="off"
+            />
+          </label>
+          <label className="vx-field cx-field--cap">
+            <span className="vx-label">Min cap</span>
+            <input
+              type="number"
+              min={0}
+              step={1}
+              inputMode="numeric"
+              value={minCap}
+              onChange={(e) => setMinCap(e.target.value.replace(/[^\d.]/g, ""))}
+              placeholder="₹ Cr"
+            />
+          </label>
+          <label className="vx-field cx-field--cap">
+            <span className="vx-label">Max cap</span>
+            <input
+              type="number"
+              min={0}
+              step={1}
+              inputMode="numeric"
+              value={maxCap}
+              onChange={(e) => setMaxCap(e.target.value.replace(/[^\d.]/g, ""))}
+              placeholder="₹ Cr"
+            />
+          </label>
+          <div className="vx-field cx-field--opm">
+            <span className="vx-label">High OPM</span>
+            <div className="pcd-sort" role="group" aria-label={`OPM at least ${(opmMin * 100).toFixed(0)} percent`}>
+              <button
+                type="button"
+                className={!highOnly ? "on" : ""}
+                aria-pressed={!highOnly}
+                onClick={() => setHighOnly(false)}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                className={highOnly ? "on" : ""}
+                aria-pressed={highOnly}
+                onClick={() => setHighOnly(true)}
+                title={`Only OPM ≥ ${(opmMin * 100).toFixed(0)}%`}
+              >
+                ≥{(opmMin * 100).toFixed(0)}%
+              </button>
+            </div>
+          </div>
         </div>
-      ) : null}
+      </div>
 
-      <div className="vx-scroll cx-scroll">
-        <table className="vx-table cx-table">
+      {err ? <div className="pcd-empty is-error">{err}</div> : null}
+
+      <p className="vx-hint vx-auto cx-auto">
+        <span className={`vx-auto-dot${mine ? " on" : bgPaused ? " paused" : ""}`} aria-hidden />
+        {loading ? "Loading…" : `${rankedN.toLocaleString("en-IN")} ranked`}
+        {missing > 0
+          ? ` · ${missing.toLocaleString("en-IN")} incomplete (not scored)`
+          : null}
+        {mine ? (
+          <>
+            {" "}
+            · filling in background · {job!.done.toLocaleString("en-IN")} of{" "}
+            {job!.total.toLocaleString("en-IN")}
+            {job!.filled ? ` · ${job!.filled.toLocaleString("en-IN")} found` : ""}
+            <button
+              type="button"
+              className="cx-auto-stop"
+              onClick={() => {
+                setBgPaused(true);
+                void postScan({ stop: true });
+              }}
+            >
+              Stop
+            </button>
+          </>
+        ) : bgPaused && fetchable > 0 ? (
+          <>
+            {" "}
+            · fill paused
+            <button
+              type="button"
+              className="cx-auto-stop"
+              onClick={() => {
+                setBgPaused(false);
+                void startBgFill();
+              }}
+            >
+              Resume
+            </button>
+          </>
+        ) : fetchable > 0 ? (
+          <> · gaps fill automatically while this tab is open</>
+        ) : missing > 0 ? (
+          <> · remaining have no usable data</>
+        ) : null}
+      </p>
+
+      <div className="pcd-table-wrap">
+        <table className="pcd-table cx-pcd-table">
+          <colgroup>
+            <col className="cx-col-rank" />
+            <col className="cx-col-co" />
+            <col className="cx-col-ind" />
+            <col className="cx-col-rev" />
+            <col className="cx-col-mcap" />
+            <col className="cx-col-opm" />
+            <col className="cx-col-ms" />
+          </colgroup>
           <thead>
             <tr>
               <th className="num">#</th>
               <th>Company</th>
               <th>Industry</th>
-              <th className="num">Revenue</th>
+              <th
+                className="num"
+                title={
+                  revenueFyLabel
+                    ? `Latest annual sales (${revenueFyLabel})`
+                    : "Latest annual sales"
+                }
+              >
+                {revenueFyLabel ? `Revenue (${revenueFyLabel})` : "Revenue"}
+              </th>
               <th className="num">Market Cap</th>
               <th className="num" title="Screener operating profit ÷ sales">
                 OPM
@@ -391,65 +480,47 @@ export function ComplexityPanel() {
           <tbody>
             {loading && !rows ? (
               <tr>
-                <td colSpan={7} className="vx-empty">
+                <td colSpan={7} className="pcd-empty">
                   Loading…
                 </td>
               </tr>
             ) : !rows?.length ? (
               <tr>
-                <td colSpan={7} className="vx-empty">
-                  No companies match.
+                <td colSpan={7} className="pcd-empty">
+                  No ranked companies match.
                 </td>
               </tr>
             ) : (
               rows.map((r) => (
-                <tr
-                  key={r.t}
-                  className={[
-                    r.rank === 1 ? "is-best" : "",
-                    r.filled === false ? "cx-row--miss" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ") || undefined}
-                >
-                  <td className="num vx-rank">
-                    {r.rank != null ? (
-                      <span className={`cx-rank-pill${r.rank <= 3 ? " cx-rank-pill--top" : ""}`}>
-                        {r.rank}
-                      </span>
-                    ) : (
-                      "—"
-                    )}
+                <tr key={r.t} className={r.rank === 1 ? "is-best" : undefined}>
+                  <td className="num vx-rank cx-td-rank">
+                    <span
+                      className={`cx-rank-pill${r.rank != null && r.rank <= 3 ? " cx-rank-pill--top" : ""}`}
+                    >
+                      {r.rank ?? "—"}
+                    </span>
                   </td>
                   <td>
                     <a
                       className="vx-co"
-                      href={napkinUrl(r.t)}
+                      href={tradingviewUrl(r.t, r.market)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      title={`Open ${r.t} in Napkin`}
                     >
                       {r.name}
                     </a>
-                    <span className="vx-sub cx-links">
-                      <span className="cx-tk">
-                        {r.t}
-                        {r.board === "sme" || /SME|EMERGE/i.test(r.market) ? (
-                          <em className="cx-sme">SME</em>
-                        ) : r.market !== "NSE" ? (
-                          <em>{r.market}</em>
-                        ) : null}
-                      </span>
+                    <span className="vx-sub">
+                      {r.t}
+                      {r.market !== "NSE" ? <em>{r.market}</em> : null}
                       <ReviewPlusButton ticker={r.t} />
-                      <NapkinLink ticker={r.t} />
                       <a
-                        className="np-chip cx-tv-chip"
-                        href={tradingviewUrl(r.t, r.market)}
+                        className="np-chip"
+                        href={napkinUrl(r.t)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        title={`${r.t} — TradingView`}
+                        title="Open in Napkin"
                       >
-                        TV
+                        NP
                       </a>
                     </span>
                   </td>
@@ -458,23 +529,29 @@ export function ComplexityPanel() {
                       type="button"
                       className="vx-link"
                       onClick={() => {
-                        if (r.industry) setIndustry(r.industry);
+                        if (r.industry) setPickedIndustries([r.industry]);
                         if (r.sector) setSector(r.sector);
                       }}
-                      title="Rank this industry"
+                      title="Rank this industry only"
                     >
                       {r.industry ?? "—"}
                     </button>
                   </td>
-                  <td className="num">
+                  <td
+                    className="num cx-td-num"
+                    title={
+                      r.revenue_fy && r.revenue_fy !== revenueFyLabel
+                        ? r.revenue_fy
+                        : undefined
+                    }
+                  >
                     {cr(r.revenue_cr)}
-                    {r.revenue_fy ? <span className="vx-sub"> {r.revenue_fy}</span> : null}
                   </td>
-                  <td className="num">{cr(r.mcap_cr)}</td>
-                  <td className={`num${r.opm_high ? " napkin-eval-metric-cell--high" : ""}`}>
+                  <td className="num cx-td-num">{cr(r.mcap_cr)}</td>
+                  <td className={`num cx-td-num${r.opm_high ? " cx-opm-high" : ""}`}>
                     <b>{pct(r.opm)}</b>
                   </td>
-                  <td className="num">{multiple(r.mcap_sales)}</td>
+                  <td className="num cx-td-num">{multiple(r.mcap_sales)}</td>
                 </tr>
               ))
             )}

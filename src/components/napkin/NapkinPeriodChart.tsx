@@ -308,10 +308,11 @@ export function NapkinPeriodChart({
     const lo = lo0 - pad;
     const hi = hi0 + pad;
     const span = hi - lo || 1;
+    // Fixed canvas for every range — width must not jump when toggling Daily/Weekly/…
     const w = 720;
-    const h = 168;
-    const padL = 52;
-    const padR = 36;
+    const h = 188;
+    const padL = 32;
+    const padR = 16;
     const padT = 10;
     const padB = 26;
     const innerH = h - padT - padB;
@@ -391,6 +392,7 @@ export function NapkinPeriodChart({
           <svg
             viewBox={`0 0 ${chart.w} ${chart.h}`}
             width="100%"
+            preserveAspectRatio="xMidYMid meet"
             role="img"
             aria-label={`Price chart ${range}`}
             className={lineUp ? "napkin-px-svg--up" : "napkin-px-svg--down"}
@@ -450,26 +452,33 @@ export function NapkinPeriodChart({
         ) : (
           <p className="napkin-px-empty">{loading ? "Loading chart…" : "No price history yet."}</p>
         )}
-        {chart && (chart.hasMa50 || chart.hasMa200) ? (
-          <div className="napkin-px-legend" aria-hidden>
-            {chart.hasMa50 ? (
-              <span className="napkin-px-legend-item napkin-px-legend-item--50">MA 50</span>
-            ) : null}
-            {chart.hasMa200 ? (
-              <span className="napkin-px-legend-item napkin-px-legend-item--200">MA 200</span>
-            ) : null}
-          </div>
-        ) : null}
+        {/* Fixed legend slot so Daily (with MAs) does not change plot box height vs other ranges. */}
+        <div className="napkin-px-legend" aria-hidden={!chart?.hasMa50 && !chart?.hasMa200}>
+          {chart?.hasMa50 ? (
+            <span className="napkin-px-legend-item napkin-px-legend-item--50">MA 50</span>
+          ) : (
+            <span className="napkin-px-legend-item napkin-px-legend-item--ghost">MA 50</span>
+          )}
+          {chart?.hasMa200 ? (
+            <span className="napkin-px-legend-item napkin-px-legend-item--200">MA 200</span>
+          ) : (
+            <span className="napkin-px-legend-item napkin-px-legend-item--ghost">MA 200</span>
+          )}
+        </div>
       </div>
 
-      <div className="napkin-px-cards" role="list">
+      <div className="napkin-px-entries" role="list" aria-label="Returns over period">
         {cards.map((c) => {
           const tone =
-            c.pct == null ? "" : c.pct >= 0 ? " napkin-px-card--up" : " napkin-px-card--down";
+            c.pct == null
+              ? ""
+              : c.pct >= 0
+                ? " napkin-px-entry--up"
+                : " napkin-px-entry--down";
           return (
-            <div key={c.key} className={`napkin-px-card${tone}`} role="listitem">
-              <span className="napkin-px-card-lab">{c.key}</span>
-              <strong>{loading ? "…" : fmtPct(c.pct)}</strong>
+            <div key={c.key} className={`napkin-px-entry${tone}`} role="listitem">
+              <span className="napkin-px-entry-lab">{c.key}</span>
+              <strong className="napkin-px-entry-num">{loading ? "…" : fmtPct(c.pct)}</strong>
             </div>
           );
         })}

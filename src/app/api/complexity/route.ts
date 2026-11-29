@@ -21,13 +21,29 @@ function numParam(sp: URLSearchParams, key: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** Comma-separated and/or repeated query keys → unique non-empty strings. */
+function listParam(sp: URLSearchParams, key: string): string[] {
+  const out: string[] = [];
+  for (const raw of sp.getAll(key)) {
+    for (const part of String(raw || "").split(",")) {
+      const v = part.trim();
+      if (v) out.push(v);
+    }
+  }
+  return [...new Set(out)];
+}
+
 function filtersFrom(sp: URLSearchParams): ComplexityFilterOpts {
   const boardRaw = (sp.get("board") || "all").trim().toLowerCase();
   const board: ComplexityBoard =
-    boardRaw === "main" || boardRaw === "sme" ? boardRaw : "all";
+    boardRaw === "main" || boardRaw === "sme" || boardRaw === "group" ? boardRaw : "all";
+  const industries = listParam(sp, "industry");
+  const groups = listParam(sp, "group");
   return {
     sector: sp.get("sector"),
-    industry: sp.get("industry"),
+    industry: industries[0] ?? null,
+    industries,
+    groups,
     board,
     q: sp.get("q"),
     highOnly: sp.get("high") === "1" || sp.get("high") === "true",
@@ -56,6 +72,7 @@ export async function GET(req: NextRequest) {
       rows,
       sectors: uni.sectors,
       industries: uni.industries,
+      groups: uni.groups,
       as_of: uni.as_of,
       opm_min: complexityOpmMin(),
       coverage,
@@ -81,6 +98,8 @@ export async function POST(req: NextRequest) {
     stop?: boolean;
     sector?: string | null;
     industry?: string | null;
+    industries?: string[] | null;
+    groups?: string[] | null;
     board?: ComplexityBoard | null;
     high?: boolean;
     q?: string | null;
@@ -108,9 +127,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "scan required" }, { status: 400 });
   }
 
+  const industries =
+    body.industries?.filter(Boolean) ??
+    (body.industry ? [body.industry] : []);
+
   const filters: ComplexityFilterOpts = {
     sector: body.sector,
-    industry: body.industry,
+    industry: industries[0] ?? null,
+    industries,
+    groups: body.groups ?? [],
     board: body.board ?? "all",
     highOnly: !!body.high,
     q: body.q,

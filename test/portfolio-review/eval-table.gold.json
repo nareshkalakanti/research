@@ -988,6 +988,208 @@
       ]
     },
     {
+      "id": "2026-11-29-sheela",
+      "source": "eval-table-2026-11-29-sheela.png",
+      "detail_sources": {
+        "fundamental": "eval-fundamental-2026-11-29-sheela.png",
+        "management": "eval-management-2026-11-29-sheela.png",
+        "valuation": "eval-valuation-2026-11-29-sheela.png"
+      },
+      "note": "Reference Stock Evaluation capture for Sheela Foam from the provided screenshots. Quality / Total are plain fractions; F/M/V use colored number pills.",
+      "ui": {
+        "drawer_bubble": {
+          "positive": "green",
+          "zero": "plain",
+          "negative": "red"
+        },
+        "table_pill": {
+          "negative": "red",
+          "zero_or_low": "gold",
+          "high_positive": "green",
+          "high_at_least": 3,
+          "columns": [
+            "fundamental",
+            "management",
+            "valuation"
+          ],
+          "plain_fraction_columns": [
+            "quality",
+            "total"
+          ],
+          "note": "F/M/V number pills only. Quality n/11 and Total n/17 are plain text. Final rating is coloured text, not a pill."
+        },
+        "quality": {
+          "format": "n / 11",
+          "pill": false
+        },
+        "total": {
+          "format": "n / 17",
+          "pill": false
+        },
+        "rating": {
+          "Average": "gold",
+          "Poor": "red",
+          "Good": "green",
+          "Excellent": "green"
+        }
+      },
+      "rows": [
+        {
+          "t": "SFL",
+          "name": "Sheela Foam",
+          "fundamental": 3,
+          "management": 3,
+          "quality": 6,
+          "quality_max": 11,
+          "valuation": -1,
+          "total": 5,
+          "total_max": 17,
+          "rating": "Average",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "red"
+          },
+          "fundamental_checks": [
+            {
+              "id": "bv",
+              "label": "Book Value Growth",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "sales",
+              "label": "Sales Growth",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "roce",
+              "label": "ROCE",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "icr",
+              "label": "Interest Coverage Ratio",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "capex",
+              "label": "Capex (Net Block)",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "turnover",
+              "label": "Quality Turnover",
+              "points": 1,
+              "bubble": "green"
+            }
+          ],
+          "management_checks": [
+            {
+              "id": "holders",
+              "label": "Shareholder Variation",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "pledge",
+              "label": "Pledged Percentage",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "investor",
+              "label": "Holding Investor",
+              "points": 1,
+              "bubble": "green"
+            },
+            {
+              "id": "prom3y",
+              "label": "Change in Promoter Holding (3 Years)",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "promq",
+              "label": "Change in Promoter Holding (Quarterly)",
+              "points": 0,
+              "bubble": "plain"
+            }
+          ],
+          "valuation_checks": [
+            {
+              "id": "pb",
+              "label": "P/B peer valuation",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "ps",
+              "label": "P/S peer valuation",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "graham",
+              "label": "Graham analysis",
+              "points": 0,
+              "bubble": "plain"
+            },
+            {
+              "id": "iv",
+              "label": "Intrinsic value analysis",
+              "points": -1,
+              "bubble": "red"
+            },
+            {
+              "id": "cash",
+              "label": "Cash Rich Rating",
+              "points": 0,
+              "bubble": "plain"
+            }
+          ]
+        },
+        {
+          "t": "ZYDUSWELL",
+          "name": "Zydus Wellness",
+          "fundamental": 3,
+          "management": 4,
+          "quality": 7,
+          "quality_max": 11,
+          "valuation": -2,
+          "total": 5,
+          "total_max": 17,
+          "rating": "Average",
+          "table_pills": {
+            "fundamental": "green",
+            "management": "green",
+            "valuation": "red"
+          }
+        },
+        {
+          "t": "VEDL",
+          "name": "Vedanta",
+          "fundamental": 0,
+          "management": 0,
+          "quality": 0,
+          "quality_max": 11,
+          "valuation": 1,
+          "total": 1,
+          "total_max": 17,
+          "rating": "Poor",
+          "table_pills": {
+            "fundamental": "gold",
+            "management": "gold",
+            "valuation": "gold"
+          }
+        }
+      ]
+    },
+    {
       "id": "max-score-17",
       "source": "synthetic",
       "note": "Ceiling case: every fundamental + management check passes; valuation max (+1×4 peer/graham/iv + cash rich +2).",

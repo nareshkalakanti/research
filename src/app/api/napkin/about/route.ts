@@ -60,18 +60,38 @@ function splitProducts(raw: string | null | undefined): string[] {
     .filter((p) => p.length >= 2 && !isPlaceholderText(p));
 }
 
-/** Pull "products include A, B and C" style lists from about text. */
+/** Pull "products include / consisting A, B and C" style lists from about text. */
 function productsFromAbout(about: string | null | undefined): string[] {
   const t = (about || "").trim();
   if (!t) return [];
-  const m = t.match(
-    /products?\s+include\s+(.+?)(?:\.|$)/i,
-  );
-  if (!m?.[1]) return [];
-  return m[1]
-    .split(/\s*,\s*|\s+and\s+/i)
-    .map((p) => p.trim().replace(/\.+$/, ""))
-    .filter((p) => p.length >= 3);
+  const patterns = [
+    /products?\s+include\s+(.+?)(?:\.|$)/gi,
+    /(?:products?|range)\s*,?\s*consisting(?:\s+of)?\s+(.+?)(?:\.|$)/gi,
+    /offers?\s+(?:comfort\s+)?(?:foam\s+and\s+)?(?:home\s+care\s+)?products?\s*,?\s*consisting(?:\s+of)?\s+(.+?)(?:\.|$)/gi,
+  ];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const re of patterns) {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(t)) != null) {
+      for (const raw of (m[1] || "").split(/\s*,\s*|\s+and\s+/i)) {
+        const p = raw
+          .trim()
+          .replace(/[.;,]+$/g, "")
+          .replace(/^and\s+/i, "")
+          .trim();
+        if (p.length < 3 || p.length > 64) continue;
+        if (/^(products?|services?|etc)$/i.test(p)) continue;
+        if (/\b(we|our|they|design|make|retail|share|focus)\b/i.test(p)) continue;
+        const key = p.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(p);
+      }
+    }
+  }
+  return out;
 }
 
 const BRAND_STOP = new Set([
@@ -91,15 +111,28 @@ const BRAND_STOP = new Set([
   "products",
 ]);
 
+/** True when a candidate looks like marketing prose, not a brand/product name. */
+function looksLikeProseFragment(p: string): boolean {
+  const t = p.trim();
+  if (!t) return true;
+  if (/\b(we|our|they|them|this|these|that|those)\b/i.test(t)) return true;
+  if (/\b(share|design|make|move|retail|focus|deliver|orchestrate|care|perform|support)\b/i.test(t)) return true;
+  if (/[;:]/.test(t)) return true;
+  // Brand names are short title-ish phrases, not clauses.
+  if (t.split(/\s+/).length > 5) return true;
+  return false;
+}
+
 /** Pull brand lists from Yahoo/about prose ("under the X, Y, and Z brand names"). */
 function brandsFromAbout(text: string | null | undefined): string[] {
   const t = (text || "").trim();
   if (!t) return [];
   const patterns = [
     /under\s+the\s+(.+?)\s+brand\s+names?\b/gi,
+    /under\s+(.+?)\s+brand\s+names?\b/gi,
     /under\s+(?:its|their|our)\s+(?:brand\s+names?|brands)\s+(.+?)(?:\.|;|$)/gi,
-    /(?:each\s+of\s+)?(?:our|its|their)\s+brands?\s+(.+?)(?:,\s+play|\.|$)/gi,
     /products?\s+(?:are\s+)?(?:sold|marketed|offered)\s+under\s+(?:the\s+)?(.+?)(?:\s+brand\s+names?)?(?:\.|;|$)/gi,
+    /distributes?\s+its\s+products\s+through\s+[^.]+?\s+under\s+(.+?)\s+brand\s+names?\b/gi,
     // Singular: "under Pigeon brand" / "under Gilma brand" / "under Black+Decker brand"
     /under\s+([A-Z][\w+&.]*(?:\s+[A-Z][\w+&.,]*){0,3})\s+brands?\b/g,
     // Dual: "under Pigeon and Gilma brands"
@@ -112,7 +145,9 @@ function brandsFromAbout(text: string | null | undefined): string[] {
     let m: RegExpExecArray | null;
     while ((m = re.exec(t)) != null) {
       const chunk = (m[1] || "").trim();
+      // Do not prose-filter the whole list chunk — only each split name.
       if (!chunk) continue;
+      if (!/,|\band\b/i.test(chunk) && looksLikeProseFragment(chunk)) continue;
       for (const raw of chunk.split(/\s*,\s*(?:and\s+)?|\s+and\s+/i)) {
         const p = raw
           .trim()
@@ -122,6 +157,7 @@ function brandsFromAbout(text: string | null | undefined): string[] {
         if (p.length < 2 || p.length > 48) continue;
         if (BRAND_STOP.has(p.toLowerCase())) continue;
         if (/^(including|such as|like)\b/i.test(p)) continue;
+        if (looksLikeProseFragment(p)) continue;
         const key = p.toLowerCase();
         if (seen.has(key)) continue;
         seen.add(key);
@@ -130,6 +166,36 @@ function brandsFromAbout(text: string | null | undefined): string[] {
     }
   }
   return out;
+}
+
+/** Tokens from "under X, Y brand names" — own brands, not buyers. */
+function brandNameClauseTokens(sourceText: string): Set<string> {
+  const out = new Set<string>();
+  for (const b of brandsFromAbout(sourceText)) {
+    for (const t of b.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ")) {
+      if (t.length >= 3) out.add(t);
+    }
+  }
+  return out;
+}
+
+function whoBuysLooksLikeOwnBrands(whoBuys: string, sourceText: string): boolean {
+  const brands = brandNameClauseTokens(sourceText);
+  if (brands.size < 2) return false;
+  const toks = whoBuys
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter((t) => t.length >= 3);
+  if (!toks.length) return false;
+  const hit = toks.filter((t) => brands.has(t)).length;
+  return hit / toks.length >= 0.5;
+}
+
+function looksLikeManufacturingActivity(problem: string): boolean {
+  return /^(manufactures?|manufacturing|sells?|selling|produces?|producing|trades?|trading)\b/i.test(
+    problem.trim(),
+  );
 }
 
 function mergeProductLists(...lists: string[][]): string[] {
@@ -185,7 +251,7 @@ function payloadFromRow(
   const brands = brandsFromAbout(brandCorpus);
   const products = splitProducts(row.products);
   const fromAbout =
-    products.length < 2 ? productsFromAbout(about || brandCorpus) : [];
+    products.length < 2 ? productsFromAbout(brandCorpus) : [];
   // Brands first so About shows Gowardhan/Go-style names ahead of category nouns.
   const merged = mergeProductLists(brands, products, fromAbout);
   const headline = cleanHeadline(row.business_model);
@@ -203,10 +269,19 @@ function payloadFromRow(
     products: merged.slice(0, 8),
     headquarters: cleanAboutText(row.headquarters),
     market: row.market ?? null,
-    who_buys: blankChain(row.llm_who_buys),
+    who_buys: (() => {
+      const wb = blankChain(row.llm_who_buys);
+      if (!wb) return null;
+      const corpus = [row.yf_about, row.scraped_about, about].filter(Boolean).join("\n");
+      return whoBuysLooksLikeOwnBrands(wb, corpus) ? null : wb;
+    })(),
     who_uses: blankChain(row.llm_who_uses),
     where_used: blankChain(row.llm_where_used),
-    problem_solved: blankChain(row.llm_problem_solved),
+    problem_solved: (() => {
+      const ps = blankChain(row.llm_problem_solved);
+      if (!ps) return null;
+      return looksLikeManufacturingActivity(ps) ? null : ps;
+    })(),
     source: "company_about",
   };
 }

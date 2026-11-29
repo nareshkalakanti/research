@@ -14,8 +14,9 @@ Return ONLY valid JSON:
 EXTRACTION RULES:
 
 1. who_buys:
-Extract direct buyers or sales channels.
-If only dealers are mentioned, return "Dealers".
+Extract direct buyers or sales channels (distributors, dealers, retailers, OEMs, hospitals, etc.).
+If the text lists names "under … brand names" / "brands", those are the company's OWN brands — never put them in who_buys.
+If only dealers/distributors/retailers are mentioned as channels, return that channel wording (e.g. "Distributors, dealers, retailers").
 Do not reject the company because final buyers are unknown.
 
 2. who_uses:
@@ -48,6 +49,7 @@ IMPORTANT:
 - Never invent end users.
 - Always return all six JSON fields.
 - Never assume an industry is a direct buyer.
+- Never treat own brand names as who_buys.
 - Use only the supplied text.
 - Return valid JSON only.
 
