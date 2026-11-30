@@ -59,7 +59,7 @@ export {
   parseReviewBag,
   type ReviewBag,
 } from "./portfolio-review-types";
-import { PORTFOLIO_BAG, type ReviewBag } from "./portfolio-review-types";
+import { PORTFOLIO_BAG, parseReviewBag, type ReviewBag } from "./portfolio-review-types";
 
 export const FUND = { cagr: 10, roce: 10, icr: 5, capexX: 2, otherIncomeMax: 10 } as const;
 
@@ -345,6 +345,7 @@ export function addToReview(
   bag: ReviewBag = PORTFOLIO_BAG,
 ): number {
   const now = new Date().toISOString();
+  const target = parseReviewBag(bag);
   return withDb((db) => {
     const ins = db.prepare(
       `INSERT OR IGNORE INTO portfolio_review (ticker, bag, added_at) VALUES (?, ?, ?)`,
@@ -353,13 +354,7 @@ export function addToReview(
     db.transaction(() => {
       for (const t of tickers) {
         const key = t.toUpperCase();
-        // Always land on the Portfolio page bag; drop legacy duplicates.
-        n += ins.run(key, PORTFOLIO_BAG, now).changes;
-        if (bag !== PORTFOLIO_BAG) {
-          db.prepare(
-            `DELETE FROM portfolio_review WHERE ticker = ? AND bag != ?`,
-          ).run(key, PORTFOLIO_BAG);
-        }
+        n += ins.run(key, target, now).changes;
       }
     })();
     return n;
@@ -387,22 +382,16 @@ export function removeFromReview(
   ticker: string | null,
   bag: ReviewBag = PORTFOLIO_BAG,
 ): void {
+  const target = parseReviewBag(bag);
   withDb((db) => {
     if (ticker) {
       const key = ticker.toUpperCase();
-      // Removing from Portfolio clears every bag for that ticker.
-      if (bag === PORTFOLIO_BAG) {
-        db.prepare(`DELETE FROM portfolio_review WHERE ticker = ?`).run(key);
-      } else {
-        db.prepare(`DELETE FROM portfolio_review WHERE ticker = ? AND bag = ?`).run(
-          key,
-          bag,
-        );
-      }
-    } else if (bag === PORTFOLIO_BAG) {
-      db.prepare(`DELETE FROM portfolio_review`).run();
+      db.prepare(`DELETE FROM portfolio_review WHERE ticker = ? AND bag = ?`).run(
+        key,
+        target,
+      );
     } else {
-      db.prepare(`DELETE FROM portfolio_review WHERE bag = ?`).run(bag);
+      db.prepare(`DELETE FROM portfolio_review WHERE bag = ?`).run(target);
     }
   });
 }

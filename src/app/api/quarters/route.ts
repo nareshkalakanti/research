@@ -4,7 +4,8 @@ import { listedPriceFor } from "@/lib/listed-price";
 import { loadMetricsMap } from "@/lib/metrics";
 import { forwardPeFromPanel } from "@/lib/valuation";
 import { quarterChecks } from "@/lib/quarter-checks";
-import { fetchScreenerAnnual } from "@/lib/screener-annual";
+import { earnAnnualFromNapkin, earnAnnualFromPl } from "@/lib/earn-annual";
+import { cachedAnnualPlBs, fetchScreenerAnnual } from "@/lib/screener-annual";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -57,6 +58,17 @@ export async function GET(req: NextRequest) {
         ? forwardPeFromPanel(livePrice, result.panel)
         : (snapshot?.forward_pe ?? null);
     const annual = await fetchScreenerAnnual(ticker, { cacheOnly: true }).catch(() => null);
+    const { pl } = cachedAnnualPlBs(ticker);
+    const annualEarn =
+      earnAnnualFromPl(pl) ??
+      earnAnnualFromNapkin(
+        annual?.dates.map((d, i) => ({
+          year: d,
+          revenue: annual.sales[i] ?? null,
+          net_income: null,
+          ebitda: null,
+        })),
+      );
     const checks = quarterChecks(result.panel, annual?.sales);
     // Wrong-looking series: keep the chart, drop YoY (it would be wrong too).
     const yoyOk = !checks.breaks && !checks.mismatch;
@@ -87,6 +99,7 @@ export async function GET(req: NextRequest) {
         : undefined,
       extras: snapshot?.extras ?? undefined,
       quarters: result.panel,
+      annual: annualEarn,
       error: noPanelError,
       cached: result.fromCache ?? false,
     });

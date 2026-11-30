@@ -343,13 +343,11 @@ export async function buildMomentumMoney(year?: number): Promise<MmResult> {
   const listed = listingDates();
   const yearEnd = `${y}-12-31`;
   let asOf: string | null = null;
-  let firstYear = nowYear;
 
   const rows: MmRow[] = [];
   for (const m of members) {
     const s = cachedRotationCloses(m.ticker, m.market, yearsBack);
     if (s.length < 60) continue;
-    firstYear = Math.min(firstYear, Number(s[0]!.date.slice(0, 4)));
     const end = idxOnOrBefore(s, yearEnd);
     if (end < 0 || s[end]!.date < `${y}-01-01`) continue;
     if (!asOf || s[end]!.date > asOf) asOf = s[end]!.date;
@@ -402,8 +400,8 @@ export async function buildMomentumMoney(year?: number): Promise<MmResult> {
     });
   }
   rows.sort((a, b) => b.gain_pct - a.gain_pct);
-  const years: number[] = [];
-  for (let k = nowYear; k >= Math.max(firstYear, nowYear - 6); k--) years.push(k);
+  // Latest (current calendar year) + prior two complete years only.
+  const years: number[] = [nowYear, nowYear - 1, nowYear - 2];
   const result: MmResult = { year: y, years, as_of: asOf, rows, universe: members.length, nifty: nifty != null, rules: MM_RULES };
   cache.set(y, { at: Date.now(), result });
   return result;

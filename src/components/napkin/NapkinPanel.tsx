@@ -16,8 +16,11 @@ import {
 } from "@/lib/napkin/format";
 import type { NapkinResearch } from "@/lib/napkin/types";
 import { NapkinCompanyContext } from "@/components/napkin/NapkinCompanyContext";
+import { NapkinFinPerformance } from "@/components/napkin/NapkinFinPerformance";
+import { NapkinPeerPeChart } from "@/components/napkin/NapkinPeerPeChart";
 import { NapkinStockHero } from "@/components/napkin/NapkinStockHero";
 import { RevenueEarningsChart } from "@/components/RevenueEarningsChart";
+import { earnAnnualFromNapkin } from "@/lib/earn-annual";
 import { useExpandQuarters } from "@/lib/use-expand-quarters";
 import { NapkinValuation } from "@/components/napkin/NapkinValuation";
 import { parseDisplayedMoney } from "@/lib/napkin/format";
@@ -264,28 +267,49 @@ export function NapkinPanel() {
               ebitdaMarginLabel={napkinMetric(data.financials, "ebitda_m")}
             />
 
-            <NapkinFold id="bases" title="Bases & entries">
-            <div className="napkin-sheet-section napkin-earn-block">
-              <div className="napkin-earn-card">
-                <h3 className="napkin-mm-title">Bases &amp; entries</h3>
-                <MmChart key={data.ticker} ticker={data.ticker} market={data.exchange} mode="ipo2" />
+            <NapkinFold id="peers-fin" title="Peers & Financials">
+              <div className="napkin-sheet-section napkin-alpha-block">
+                <div className="napkin-alpha-grid">
+                  <NapkinPeerPeChart
+                    key={`peers-${data.ticker}`}
+                    ticker={data.ticker}
+                    pe={(() => {
+                      const raw = napkinMetric(data.overview, "pe");
+                      if (!raw || raw === "N/A") return null;
+                      const n = Number(String(raw).replace(/x$/i, "").trim());
+                      return Number.isFinite(n) && n > 0 ? n : null;
+                    })()}
+                  />
+                  <NapkinFinPerformance
+                    key={`fin-${data.ticker}`}
+                    annuals={data.annuals ?? []}
+                  />
+                  <div className="napkin-alpha-card napkin-alpha-card--earn">
+                    <RevenueEarningsChart
+                      compact
+                      panel={qtr.panel}
+                      yoy={qtr.yoy}
+                      annual={
+                        qtr.annual ??
+                        earnAnnualFromNapkin(data.annuals ?? [])
+                      }
+                      name={data.name}
+                      ticker={data.ticker}
+                      market={data.exchange}
+                      loading={qtr.loading && !qtr.panel && !qtr.annual}
+                      error={qtr.error}
+                      warning={qtr.warning}
+                    />
+                  </div>
+                </div>
               </div>
-            </div>
             </NapkinFold>
 
-            <NapkinFold id="revenue" title="Revenue vs. Earnings">
+            <NapkinFold id="bases" title="Bases & Entries">
             <div className="napkin-sheet-section napkin-earn-block">
               <div className="napkin-earn-card">
-                <RevenueEarningsChart
-                  panel={qtr.panel}
-                  yoy={qtr.yoy}
-                  name={data.name}
-                  ticker={data.ticker}
-                  market={data.exchange}
-                  loading={qtr.loading && !qtr.panel}
-                  error={qtr.error}
-                  warning={qtr.warning}
-                />
+                <h3 className="napkin-mm-title">Bases &amp; Entries</h3>
+                <MmChart key={data.ticker} ticker={data.ticker} market={data.exchange} mode="ipo2" />
               </div>
             </div>
             </NapkinFold>

@@ -280,7 +280,6 @@ const ICON: Partial<Record<AppTab, string>> = {
   "momentum-money": "M3 17l5-5 4 4 9-9M14 7h7v7",
   ipo2: "M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 18.2l.9-5.5-4-3.9 5.5-.8z",
   value: "M4 20V10M10 20V4M16 20v-7M22 20H2",
-  complexity: "M12 3l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 15.5 7.2 18l.9-5.4-3.9-3.8 5.4-.8z",
   breakouts: "M3 17l6-6 4 4 8-8M15 7h6v6",
   microcap: "M3 17h18M5 17V9M9 17V6M13 17v-4M17 17V8",
   "micro-sectors": "M4 6h4v12H4zM10 10h4v8h-4zM16 4h4v14h-4z",

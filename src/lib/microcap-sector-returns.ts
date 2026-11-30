@@ -1,8 +1,10 @@
 import {
+  boardIntelOverlayForTickers,
   boardLinkedCountsForTickers,
   independentDirectorCountsForTickers,
   listedVcGovForTickers,
 } from "./company-network";
+import { companyBoardScoresForTickers } from "./governance-map";
 import { BRIDGE_TINY_MAX_CR } from "./gov-score";
 import { loadMetricsMap } from "./metrics";
 import { idxOnOrBefore } from "./price-action-rules";
@@ -496,6 +498,12 @@ export type MicrocapStockRow = {
   div_yield_pct: number | null;
   /** Other listed boards sharing ≥1 director (gov board map). */
   board_links: number;
+  /** Connected listed companies with larger market cap (Governance Intelligence). */
+  larger_connected_companies: number;
+  /** Share of directors also seated on other listed boards (%). */
+  external_share_pct: number | null;
+  /** Governance Map board score (null when unscored). */
+  board_score: number | null;
   /** Independent directors on this board (0 when none / unknown). */
   independent_n: number;
   /** Listed-VC gov: not family-heavy + ≥1 really-small board link. */
@@ -650,12 +658,15 @@ export function listMicrocapStocks(opts: {
 
   const tickers = filtered.map((h) => h.ticker);
   const linkCounts = boardLinkedCountsForTickers(tickers);
+  const intel = boardIntelOverlayForTickers(tickers);
+  const boardScores = companyBoardScoresForTickers(tickers);
   const indCounts = independentDirectorCountsForTickers(tickers);
   const mcapBy = new Map(filtered.map((h) => [h.ticker, h.mcap_cr] as const));
   const legs = valueLegsForTickers(tickers, mcapBy);
 
   const stocks: MicrocapStockRow[] = filtered.map((h) => {
     const leg = legs.get(h.ticker);
+    const board = intel.get(h.ticker);
     return {
       ticker: h.ticker,
       name: master.get(h.ticker)?.name?.trim() || h.ticker,
@@ -666,6 +677,9 @@ export function listMicrocapStocks(opts: {
       industry: h.industry || "—",
       div_yield_pct: divYieldPct(tape.get(h.ticker)?.div_yield ?? null),
       board_links: linkCounts.get(h.ticker) ?? 0,
+      larger_connected_companies: board?.larger_connected_companies ?? 0,
+      external_share_pct: board?.external_share_pct ?? null,
+      board_score: boardScores.get(h.ticker.toUpperCase()) ?? null,
       independent_n: indCounts.get(h.ticker) ?? 0,
       gov_pass: false,
       gov_score: 0,
@@ -718,11 +732,13 @@ export function listMicrocapStocks(opts: {
     r.total = gR + rR + pR;
   }
 
-  // Ranked first (lower total better), then by 12M return for the rest / ties.
+  // Ranked first (lower total better), then board strength, then 12M return.
   stocks.sort(
     (a, b) =>
       (a.total == null ? 1 : 0) - (b.total == null ? 1 : 0) ||
       (a.total ?? 0) - (b.total ?? 0) ||
+      b.larger_connected_companies - a.larger_connected_companies ||
+      (b.external_share_pct ?? -1) - (a.external_share_pct ?? -1) ||
       b.ret_1y - a.ret_1y ||
       a.name.localeCompare(b.name),
   );
@@ -906,6 +922,8 @@ export function listMicrocapRanking(opts?: {
 
   const poolTickers = pool.map((h) => h.ticker);
   const linkCounts = boardLinkedCountsForTickers(poolTickers);
+  const intel = boardIntelOverlayForTickers(poolTickers);
+  const boardScores = companyBoardScoresForTickers(poolTickers);
   const indCounts = independentDirectorCountsForTickers(poolTickers);
   const mcapBy = new Map(pool.map((h) => [h.ticker, h.mcap_cr] as const));
   const legs = valueLegsForTickers(poolTickers, mcapBy);
@@ -913,6 +931,7 @@ export function listMicrocapRanking(opts?: {
   const stocks: MicrocapRankedRow[] = pool.map((h) => {
     const leg = legs.get(h.ticker);
     const gov = govMap.get(h.ticker);
+    const board = intel.get(h.ticker);
     return {
       ticker: h.ticker,
       name: master.get(h.ticker)?.name?.trim() || h.ticker,
@@ -923,6 +942,9 @@ export function listMicrocapRanking(opts?: {
       industry: h.industry,
       div_yield_pct: divYieldPct(tape.get(h.ticker)?.div_yield ?? null),
       board_links: linkCounts.get(h.ticker) ?? 0,
+      larger_connected_companies: board?.larger_connected_companies ?? 0,
+      external_share_pct: board?.external_share_pct ?? null,
+      board_score: boardScores.get(h.ticker.toUpperCase()) ?? null,
       independent_n: indCounts.get(h.ticker) ?? 0,
       gov_pass: true,
       gov_score: gov?.score ?? 0,

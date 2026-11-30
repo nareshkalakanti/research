@@ -130,7 +130,7 @@ export function invalidateReviewMembership(bag: ReviewBag = PORTFOLIO_BAG): void
   announceMembershipChange();
 }
 
-/** Icon-only + / ✓ — toggles Portfolio. No tab switch. */
+/** Icon-only + / ✓ — toggles a review bag (default: Portfolio page). No tab switch. */
 export function ReviewPlusButton({
   ticker,
   bag = PORTFOLIO_BAG,
@@ -141,9 +141,7 @@ export function ReviewPlusButton({
   const t = ticker.trim().toUpperCase();
   const [on, setOn] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Always write to the Portfolio page bag.
-  const targetBag = PORTFOLIO_BAG;
-  void bag;
+  const targetBag = bag;
 
   const refresh = useCallback(() => {
     if (!t) {
@@ -167,7 +165,14 @@ export function ReviewPlusButton({
 
   if (!t || /^BSE\d{5,6}$/i.test(t) || /^\d{5,6}$/.test(t)) return null;
 
-  const label = "Portfolio";
+  const label =
+    targetBag === "rotation"
+      ? "Trend portfolio"
+      : targetBag === "value"
+        ? "Value portfolio"
+        : targetBag === "dashboard"
+          ? "Dashboard portfolio"
+          : "Portfolio";
 
   return (
     <button

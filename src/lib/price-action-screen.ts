@@ -41,7 +41,11 @@ function uniqueMembers(): SectorMember[] {
 async function tradingDates(opts: { to?: string; from?: string; days: number }): Promise<string[]> {
   const nifty = await fetchNifty500DailyBars(2);
   const all = nifty.map((b) => b.date);
-  if (!all.length) throw new Error("Nifty 500 calendar unavailable right now (Yahoo). Try again in a minute.");
+  if (!all.length) {
+    throw new Error(
+      "Nifty 500 calendar unavailable (no Yahoo and no local cache). Open Price Action once online to save data/nifty500-daily-cache.json, then retry offline.",
+    );
+  }
   const to = opts.to && opts.to < all[all.length - 1]! ? opts.to : all[all.length - 1]!;
   const upTo = all.filter((d) => d <= to);
   if (opts.from) return upTo.filter((d) => d >= opts.from!).slice(-PA_MAX_DAYS);

@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { MicrocapDistribution, MicrocapPoint, MicrocapSeries } from "@/lib/microcap-distribution";
+import type {
+  McapBreakdownBand,
+  MicrocapDistribution,
+  MicrocapPoint,
+  MicrocapSeries,
+} from "@/lib/microcap-distribution";
 
 type DistData = (MicrocapDistribution & { ok: true }) | { ok: false; error: string };
 
@@ -190,7 +195,47 @@ export function MicrocapPanel() {
 
           <div className="vx-card mc-table-card">
             <div className="vx-table-head">
-              <span className="vx-label vx-label--title">Thresholds</span>
+              <span className="vx-label vx-label--title">Market Cap – wise Company Breakdown</span>
+            </div>
+            <div className="vx-scroll">
+              <table className="vx-table mc-table mc-breakdown">
+                <thead>
+                  <tr>
+                    <th>Market Cap (in ₹ Cr.)</th>
+                    <th className="num">No. of Companies</th>
+                    <th>Market Cap Category</th>
+                    <th className="num">Total Companies</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(data.breakdown ?? []).map((b: McapBreakdownBand) => (
+                    <tr key={b.label}>
+                      <td>{b.label}</td>
+                      <td className="num">{b.companies.toLocaleString("en-IN")}</td>
+                      {b.category_rows > 0 ? (
+                        <td className="mc-breakdown-cat" rowSpan={b.category_rows}>
+                          {b.category}
+                        </td>
+                      ) : null}
+                      {b.category_total != null ? (
+                        <td className="num mc-breakdown-total" rowSpan={b.category_rows}>
+                          {b.category_total.toLocaleString("en-IN")}
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="vx-hint mc-foot">
+              Exclusive bands from saved market caps (Main + SME) · universe{" "}
+              {data.all.universe.toLocaleString("en-IN")} · as of {fmtAsOf(data.as_of)}
+            </p>
+          </div>
+
+          <div className="vx-card mc-table-card">
+            <div className="vx-table-head">
+              <span className="vx-label vx-label--title">Cumulative thresholds</span>
             </div>
             <div className="vx-scroll">
               <table className="vx-table mc-table">

@@ -1,5 +1,8 @@
+import fs from "fs";
+import path from "path";
 import YahooFinance from "yahoo-finance2";
 import type { Bar } from "./indicators";
+import { DATA_DIR } from "./sqlite-utils";
 import { toYfinanceSymbol, yfSymbolCandidates } from "./yfinance";
 
 const yf = new YahooFinance({
@@ -609,6 +612,45 @@ let niftyDailyCache: { at: number; years: number; bars: Bar[] } | null = null;
 let nifty500DailyCache: { at: number; years: number; bars: Bar[] } | null = null;
 const NIFTY_CACHE_MS = 60 * 60 * 1000;
 const NIFTY_MIN_WEEKLY = 52;
+/** Disk calendar for Price Action (and other Nifty 500 day lists) when Yahoo is down/offline. */
+const NIFTY_500_DAILY_DISK = path.join(DATA_DIR, "nifty500-daily-cache.json");
+let nifty500DiskRefresh: Promise<void> | null = null;
+
+type Nifty500DiskCache = { at: number; years: number; bars: Bar[] };
+
+function readNifty500DailyDisk(): Nifty500DiskCache | null {
+  try {
+    if (!fs.existsSync(NIFTY_500_DAILY_DISK)) return null;
+    const raw = JSON.parse(fs.readFileSync(NIFTY_500_DAILY_DISK, "utf8")) as {
+      at?: number;
+      years?: number;
+      bars?: Bar[];
+    };
+    const bars = Array.isArray(raw.bars) ? raw.bars : [];
+    if (bars.length < 40) return null;
+    const years = Number(raw.years) || 2;
+    const at = Number(raw.at) || 0;
+    return { at, years, bars };
+  } catch {
+    return null;
+  }
+}
+
+function writeNifty500DailyDisk(entry: Nifty500DiskCache): void {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(
+      NIFTY_500_DAILY_DISK,
+      JSON.stringify({
+        at: entry.at,
+        years: entry.years,
+        bars: entry.bars,
+      }),
+    );
+  } catch {
+    /* disk full / read-only */
+  }
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -756,6 +798,33 @@ export async function fetchNiftyDailyBars(yearsBack = 2): Promise<Bar[]> {
   return [];
 }
 
+async function refreshNifty500DailyBars(years: number): Promise<Bar[]> {
+  const now = Date.now();
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (const y of [years, Math.max(1, years - 1)]) {
+      for (const symbol of NIFTY_500_DAILY_SYMBOLS) {
+        try {
+          const chart = await yfChart(symbol, {
+            period1: periodStart(y),
+            interval: "1d",
+          });
+          const bars = chartQuotesToBars(chart.quotes ?? []);
+          if (bars.length >= 40) {
+            const entry = { at: now, years: y, bars };
+            nifty500DailyCache = entry;
+            writeNifty500DailyDisk(entry);
+            return bars;
+          }
+        } catch {
+          /* try next */
+        }
+      }
+    }
+    await sleep(300 + attempt * 400);
+  }
+  return [];
+}
+
 export async function fetchNifty500DailyBars(yearsBack = 2): Promise<Bar[]> {
   const years = Math.max(1, Math.min(8, yearsBack));
   const now = Date.now();
@@ -767,31 +836,31 @@ export async function fetchNifty500DailyBars(yearsBack = 2): Promise<Bar[]> {
   ) {
     return nifty500DailyCache.bars;
   }
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    for (const y of [years, Math.max(1, years - 1)]) {
-      for (const symbol of NIFTY_500_DAILY_SYMBOLS) {
-        try {
-          const chart = await yfChart(symbol, {
-            period1: periodStart(y),
-            interval: "1d",
-          });
-          const bars = chartQuotesToBars(chart.quotes ?? []);
-          if (bars.length >= 40) {
-            nifty500DailyCache = { at: now, years: y, bars };
-            return bars;
-          }
-        } catch {
-          /* try next */
-        }
-      }
+
+  const disk = readNifty500DailyDisk();
+  if (disk && disk.years >= years && disk.bars.length >= 40) {
+    nifty500DailyCache = disk;
+    // Serve disk immediately (offline / fast path); refresh Yahoo in the background.
+    if (!nifty500DiskRefresh) {
+      nifty500DiskRefresh = refreshNifty500DailyBars(years)
+        .then(() => undefined)
+        .catch(() => undefined)
+        .finally(() => {
+          nifty500DiskRefresh = null;
+        });
     }
-    await sleep(300 + attempt * 400);
+    return disk.bars;
   }
+
+  const fresh = await refreshNifty500DailyBars(years);
+  if (fresh.length >= 40) return fresh;
+
   // Yahoo down / rate-limited: last good copy beats no benchmark at all
   // (callers would otherwise compute returns from an empty date window).
   if (nifty500DailyCache && nifty500DailyCache.bars.length >= 40) {
     return nifty500DailyCache.bars;
   }
+  if (disk && disk.bars.length >= 40) return disk.bars;
   return [];
 }
 

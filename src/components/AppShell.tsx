@@ -28,6 +28,13 @@ const GovernanceMapPanel = dynamic(
     ),
   { loading: PanelFallback, ssr: false },
 );
+const GovernanceIntelligencePanel = dynamic(
+  () =>
+    import("@/components/GovernanceIntelligencePanel").then(
+      (m) => m.GovernanceIntelligencePanel,
+    ),
+  { loading: PanelFallback, ssr: false },
+);
 const ResearchPanel = dynamic(
   () => import("@/components/ResearchPanel").then((m) => m.ResearchPanel),
   { loading: PanelFallback, ssr: false },
@@ -40,11 +47,6 @@ const WatchlistPanel = dynamic(
 
 const ValuePanel = dynamic(
   () => import("@/components/ValuePanel").then((m) => m.ValuePanel),
-  { loading: PanelFallback, ssr: false },
-);
-
-const ComplexityPanel = dynamic(
-  () => import("@/components/ComplexityPanel").then((m) => m.ComplexityPanel),
   { loading: PanelFallback, ssr: false },
 );
 
@@ -131,6 +133,7 @@ const PANELS: Record<AppTab, ComponentType> = {
   dashboard: FamilyDashboard,
   scan: StrategyPanel,
   governance: GovernanceMapPanel,
+  "governance-intel": GovernanceIntelligencePanel,
   napkin: NapkinPanel,
   "concall-drift": ConcallDriftPanel,
   rotation: SectorRotationPanel,
@@ -147,7 +150,6 @@ const PANELS: Record<AppTab, ComponentType> = {
   scanner: ScannerPanel,
   "screener-in": ScreenerInPanel,
   value: ValuePanel,
-  complexity: ComplexityPanel,
   portfolio: PortfolioPanel,
 };
 
@@ -163,6 +165,7 @@ function preloadPanelModules() {
   void import("@/components/WatchlistPanel");
   void import("@/components/StrategyPanel");
   void import("@/components/GovernanceMapPanel");
+  void import("@/components/GovernanceIntelligencePanel");
 }
 
 function AppShellPanels() {

@@ -195,5 +195,6 @@ export function researchFromYahoo(
       headline: `${name} · ${ticker}`,
       body: `Yahoo ${row.yf_symbol || `${ticker}.NS`} · P/E ${pe(n.current_pe)} · basic required CAGR ${pct(n.basic_required_cagr)} · 5Y growth gap ${pct(n.growth_gap_5y)}.`,
     },
+    annuals: row.annuals ?? [],
   };
 }

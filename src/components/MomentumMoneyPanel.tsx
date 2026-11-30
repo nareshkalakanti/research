@@ -60,9 +60,17 @@ function Sym({ r }: { r: MmRow }) {
   );
 }
 
+const NOW_YEAR = new Date().getFullYear();
+/** Latest (current year) + prior two years only. */
+const MM_YEAR_OPTS: Array<{ year: number; label: string }> = [
+  { year: NOW_YEAR, label: "Latest" },
+  { year: NOW_YEAR - 1, label: String(NOW_YEAR - 1) },
+  { year: NOW_YEAR - 2, label: String(NOW_YEAR - 2) },
+];
+
 /** Money & Momentum: the year's winners (biggest gains from the 52-week low), nothing else. */
 export function MomentumMoneyPanel() {
-  const [year, setYear] = useState<number>(new Date().getFullYear() - 1);
+  const [year, setYear] = useState<number>(NOW_YEAR);
   const [data, setData] = useState<Data | null>(null);
   const [scanning, setScanning] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -135,9 +143,9 @@ export function MomentumMoneyPanel() {
                 setYear(Number(e.target.value));
               }}
             >
-              {(data?.ok ? data.years : [year]).map((y) => (
-                <option key={y} value={y}>
-                  {y}
+              {MM_YEAR_OPTS.map((o) => (
+                <option key={o.year} value={o.year}>
+                  {o.label}
                 </option>
               ))}
             </select>

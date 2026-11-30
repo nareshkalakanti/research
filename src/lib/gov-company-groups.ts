@@ -1,6 +1,6 @@
 /**
  * Governance business groups (`company_groups` in governance.db).
- * Used by Value / Complexity filters (checkbox MultiPick like industries).
+ * Used by Value filters (checkbox MultiPick like industries).
  */
 import { openSqliteNamed } from "@/lib/sqlite-utils";
 
@@ -71,7 +71,7 @@ export function loadGovCompanyGroupIndex(opts?: { force?: boolean }): GovCompany
   return index;
 }
 
-/** Ranked counts for groups that intersect a ticker set (e.g. Value / Complexity universe). */
+/** Ranked counts for groups that intersect a ticker set (e.g. Value universe). */
 export function govGroupsForUniverse(
   tickers: Iterable<string>,
   isRanked?: (t: string) => boolean,

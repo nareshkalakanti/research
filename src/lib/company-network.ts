@@ -325,6 +325,96 @@ export function loadConnectedStockHubs(opts?: {
  * How many other listed boards are linked to each ticker:
  * director-shared boards (company_network) ∪ same-group siblings (company_groups).
  */
+export type BoardIntelOverlay = {
+  larger_connected_companies: number;
+  external_share_pct: number | null;
+  externally_connected_directors: number;
+  total_directors: number;
+};
+
+/**
+ * Governance Intelligence overlay for a ticker list:
+ * larger-company board links (by market cap) + external director share %.
+ */
+export function boardIntelOverlayForTickers(
+  tickers: string[],
+): Map<string, BoardIntelOverlay> {
+  const wanted = [
+    ...new Set(
+      tickers
+        .map((t) => t.trim().toUpperCase())
+        .filter(Boolean),
+    ),
+  ];
+  const map = new Map<string, BoardIntelOverlay>();
+  if (!wanted.length) return map;
+  for (const t of wanted) {
+    map.set(t, {
+      larger_connected_companies: 0,
+      external_share_pct: null,
+      externally_connected_directors: 0,
+      total_directors: 0,
+    });
+  }
+  const db = sharedGovernanceDb();
+  try {
+    ensureNetworkViews(db, false);
+    db.exec(ifNotExists(DIRECTOR_CONNECTIONS_VIEW_SQL, "director_connections"));
+    db.exec(ifNotExists(COMPANY_CONNECTIVITY_VIEW_SQL, "company_connectivity"));
+    const want = JSON.stringify(wanted);
+    const rows = db
+      .prepare(
+        `
+        WITH larger AS (
+          SELECT
+            dc.target_ticker AS ticker,
+            COUNT(DISTINCT CASE
+              WHEN cm2.market_cap IS NOT NULL
+               AND cm1.market_cap IS NOT NULL
+               AND cm2.market_cap > cm1.market_cap
+              THEN dc.connected_ticker
+            END) AS larger_connected_companies
+          FROM director_connections dc
+          LEFT JOIN company_metrics cm1 ON cm1.ticker = dc.target_ticker
+          LEFT JOIN company_metrics cm2 ON cm2.ticker = dc.connected_ticker
+          WHERE UPPER(dc.target_ticker) IN (SELECT value FROM json_each(@want))
+          GROUP BY dc.target_ticker
+        )
+        SELECT
+          UPPER(cc.ticker) AS ticker,
+          COALESCE(cc.total_directors, 0) AS total_directors,
+          COALESCE(cc.externally_connected_directors, 0) AS externally_connected_directors,
+          COALESCE(l.larger_connected_companies, 0) AS larger_connected_companies
+        FROM company_connectivity cc
+        LEFT JOIN larger l ON UPPER(l.ticker) = UPPER(cc.ticker)
+        WHERE UPPER(cc.ticker) IN (SELECT value FROM json_each(@want))
+        `,
+      )
+      .all({ want }) as Array<{
+      ticker: string;
+      total_directors: number;
+      externally_connected_directors: number;
+      larger_connected_companies: number;
+    }>;
+    for (const row of rows) {
+      const total = Number(row.total_directors) || 0;
+      const ext = Number(row.externally_connected_directors) || 0;
+      map.set(row.ticker.toUpperCase(), {
+        larger_connected_companies: Number(row.larger_connected_companies) || 0,
+        externally_connected_directors: ext,
+        total_directors: total,
+        external_share_pct:
+          total > 0 ? Math.round((ext / total) * 1000) / 10 : null,
+      });
+    }
+  } catch {
+    /* missing views / db */
+  } finally {
+    db.close();
+  }
+  return map;
+}
+
 export function boardLinkedCountsForTickers(tickers: string[]): Map<string, number> {
   const wanted = [
     ...new Set(

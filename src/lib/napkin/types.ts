@@ -187,4 +187,13 @@ export type NapkinResearch = {
     headline: string;
     body: string;
   };
+  /** Annual revenue / PAT series for Financial Performance bars (absolute ₹). */
+  annuals?: Array<{
+    year: string;
+    revenue: number | null;
+    net_income: number | null;
+    eps: number | null;
+    ebitda: number | null;
+    free_cash_flow: number | null;
+  }>;
 };

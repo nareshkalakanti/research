@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { MmBase, MmChart as Chart } from "@/lib/momentum-money";
+import type { MmBase, MmChart as Chart, MmChartWeek } from "@/lib/momentum-money";
 
 type Tab = "momentum" | "ipo2";
 const SHORT: Record<string, string> = { ipo_range: "Range BO", pivot: "Pivot" };
@@ -54,20 +54,68 @@ export function MmChart({
   const [boxRef, boxW] = useWidth();
 
   useEffect(() => {
-    let live = true;
+    let alive = true;
     const qs = new URLSearchParams({ ticker });
     if (year) qs.set("year", String(year));
     if (market) qs.set("market", market);
-    void fetch(`/api/momentum-money?${qs}`)
-      .then((r) => r.json())
-      .then((j: Chart) => {
-        if (live) setData(j);
-      })
-      .catch((e) => {
-        if (live) setData({ ok: false, error: String(e) });
+
+    const patchLive = (chart: Chart, price: number | null | undefined): Chart => {
+      if (!chart.ok || price == null || !Number.isFinite(price) || !(price > 0)) return chart;
+      const tip = (bars: MmChartWeek[]): MmChartWeek[] => {
+        if (!bars.length) return bars;
+        const last = bars[bars.length - 1]!;
+        if (last.close === price && last.high >= price && last.low <= price) return bars;
+        return [
+          ...bars.slice(0, -1),
+          {
+            ...last,
+            close: price,
+            high: Math.max(last.high, price),
+            low: Math.min(last.low, price),
+          },
+        ];
+      };
+      return { ...chart, weeks: tip(chart.weeks), days: tip(chart.days) };
+    };
+
+    const loadBars = () =>
+      fetch(`/api/momentum-money?${qs}`)
+        .then((r) => r.json())
+        .then((j: Chart) => j);
+
+    const loadQuote = () => {
+      const q = new URLSearchParams({ ticker });
+      if (market) q.set("market", market);
+      return fetch(`/api/quote-tape?${q}`, { signal: AbortSignal.timeout(60_000) })
+        .then((r) => r.json())
+        .then((j: { ok?: boolean; tape?: { price?: number | null } }) =>
+          j.ok && j.tape?.price != null && Number.isFinite(j.tape.price) ? j.tape.price : null,
+        )
+        .catch(() => null);
+    };
+
+    const refresh = (bars?: Chart) =>
+      Promise.all([bars ? Promise.resolve(bars) : loadBars(), loadQuote()])
+        .then(([j, price]) => {
+          if (!alive) return;
+          setData(patchLive(j, price));
+        })
+        .catch((e) => {
+          if (alive) setData({ ok: false, error: String(e) });
+        });
+
+    void refresh();
+    // Keep the tip candle on the live last trade while this chart is open.
+    const id = window.setInterval(() => {
+      void loadQuote().then((price) => {
+        if (!alive || price == null) return;
+        setData((prev) => (prev ? patchLive(prev, price) : prev));
       });
+    }, 30_000);
+
     return () => {
-      live = false;
+      alive = false;
+      window.clearInterval(id);
     };
   }, [year, ticker, market]);
 

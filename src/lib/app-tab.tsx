@@ -15,6 +15,7 @@ export type AppTab =
   | "dashboard"
   | "scan"
   | "governance"
+  | "governance-intel"
   | "research"
   | "watchlist"
   | "napkin"
@@ -31,7 +32,6 @@ export type AppTab =
   | "scanner"
   | "screener-in"
   | "value"
-  | "complexity"
   | "portfolio";
 
 /** Top nav tabs only — other panels stay wired but are not listed here. */
@@ -39,7 +39,6 @@ export const APP_TABS: { id: AppTab; label: string; short: string }[] = [
   { id: "napkin", label: "Napkin", short: "Napkin" },
   { id: "dashboard", label: "Governance", short: "Gov" },
   { id: "value", label: "Intrinsic Value Tool", short: "Value" },
-  { id: "complexity", label: "Complexity rank", short: "Complex" },
   { id: "rotation", label: "Trend", short: "Trend" },
   { id: "price-action", label: "Price Action", short: "PA" },
   { id: "breakouts", label: "Breakouts", short: "BO" },
@@ -84,6 +83,7 @@ export const APP_GROUPS: AppGroup[] = [
     tabs: [
       { id: "microcap", label: "Distribution" },
       { id: "micro-sectors", label: "Micro Monopolies" },
+      { id: "governance-intel", label: "Governance Intelligence" },
     ],
   },
   { id: "price-action", label: "Price Action", short: "Price", tabs: [{ id: "price-action", label: "Price Action" }] },
@@ -103,7 +103,6 @@ export const APP_GROUPS: AppGroup[] = [
     tabs: [
       { id: "value", label: "Market & Sector Upcycle & Downcycle", view: { param: "v", value: "winds" } },
       { id: "value", label: "Intrinsic Value Ranking", view: { param: "v", value: null } },
-      { id: "complexity", label: "Complexity rank" },
       { id: "portfolio", label: "Portfolio" },
       { id: "value", label: "Industry cycle", view: { param: "v", value: "cycle" } },
       { id: "value", label: "Valuation", view: { param: "v", value: "valuation" } },
@@ -111,7 +110,14 @@ export const APP_GROUPS: AppGroup[] = [
     ],
   },
   { id: "drift", label: "Concall Drift", short: "Drift", tabs: [{ id: "concall-drift", label: "Concall Drift" }] },
-  { id: "governance", label: "Governance", short: "Gov", tabs: [{ id: "dashboard", label: "Governance" }] },
+  {
+    id: "governance",
+    label: "Governance",
+    short: "Gov",
+    tabs: [
+      { id: "dashboard", label: "Governance Map", view: { param: "d", value: null } },
+    ],
+  },
   {
     id: "data",
     label: "Data",
@@ -141,7 +147,7 @@ export function groupOfTab(tab: AppTab): AppGroup {
 }
 
 /** Hidden from top nav; opened from Dashboard and Napkin person / company links. */
-const HIDDEN_TABS: AppTab[] = ["governance", "micro-highlow"];
+const HIDDEN_TABS: AppTab[] = ["governance", "governance-intel", "micro-highlow"];
 
 export function tabFromParam(raw: string | null): AppTab {
   if (raw === "ht") return "scan";

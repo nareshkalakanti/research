@@ -1,10 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { subscribeReviewMembership } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
 import { PORTFOLIO_BAG, type ReviewBag } from "@/lib/portfolio-review-types";
 import { checkBubbleTone, finalRatingTone, tablePillTone } from "@/lib/review-score-tone";
+
+function PortfolioDrawerPortal({ children }: { children: React.ReactNode }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) return null;
+  return createPortal(children, document.body);
+}
 
 export type ReviewUniverseStock = {
   t: string;
@@ -547,48 +555,50 @@ export function PortfolioReviewPanel({
       </div>
 
       {drawer ? (
-        <div className="vx-drawer-wrap" onClick={() => setDrawer(null)}>
-          <aside className="vx-drawer" role="dialog" aria-label={`${drawer.row.name} ${drawer.kind} checks`} onClick={(e) => e.stopPropagation()}>
-            <header className="vx-drawer-head">
-              <span className="vx-eyebrow">{DRAWER[drawer.kind].title}</span>
-              <button type="button" className="vx-drawer-x" aria-label="Close" onClick={() => setDrawer(null)}>
-                ✕
-              </button>
-            </header>
-            <h3 className="vx-drawer-title">{drawer.row.name}</h3>
-            <p className="vx-hint">
-              {drawer.row.market}: {drawer.row.t}
-              {drawer.row.industry ? ` · ${drawer.row.industry}` : ""}
-            </p>
-            <div className="vx-drawer-score">
-              <span>{DRAWER[drawer.kind].label}</span>
-              <strong>
-                {drawer.kind === "fundamental" ? drawer.row.fundamental : drawer.kind === "management" ? drawer.row.management : drawer.kind === "quality" ? drawer.row.quality : drawer.row.valuation}
-                <small> / {DRAWER[drawer.kind].max}</small>
-              </strong>
-            </div>
-            <span className="vx-label vx-drawer-k">Detailed checks checklist</span>
-            <ul className="vx-checks">
-              {(drawer.kind === "fundamental" ? drawer.row.checks : drawer.kind === "management" ? drawer.row.m_checks : drawer.kind === "quality" ? [...drawer.row.checks, ...drawer.row.m_checks] : drawer.row.v_checks).map((c) => (
-                <li key={c.id}>
-                  <div>
-                    <strong>{c.label}</strong>
-                    <span className="vx-hint">
-                      {c.rule} · <b>{c.value}</b>
+        <PortfolioDrawerPortal>
+          <div className="vx-drawer-wrap" onClick={() => setDrawer(null)}>
+            <aside className="vx-drawer" role="dialog" aria-label={`${drawer.row.name} ${drawer.kind} checks`} onClick={(e) => e.stopPropagation()}>
+              <header className="vx-drawer-head">
+                <span className="vx-eyebrow">{DRAWER[drawer.kind].title}</span>
+                <button type="button" className="vx-drawer-x" aria-label="Close" onClick={() => setDrawer(null)}>
+                  ✕
+                </button>
+              </header>
+              <h3 className="vx-drawer-title">{drawer.row.name}</h3>
+              <p className="vx-hint">
+                {drawer.row.market}: {drawer.row.t}
+                {drawer.row.industry ? ` · ${drawer.row.industry}` : ""}
+              </p>
+              <div className="vx-drawer-score">
+                <span>{DRAWER[drawer.kind].label}</span>
+                <strong>
+                  {drawer.kind === "fundamental" ? drawer.row.fundamental : drawer.kind === "management" ? drawer.row.management : drawer.kind === "quality" ? drawer.row.quality : drawer.row.valuation}
+                  <small> / {DRAWER[drawer.kind].max}</small>
+                </strong>
+              </div>
+              <span className="vx-label vx-drawer-k">Detailed checks checklist</span>
+              <ul className="vx-checks">
+                {(drawer.kind === "fundamental" ? drawer.row.checks : drawer.kind === "management" ? drawer.row.m_checks : drawer.kind === "quality" ? [...drawer.row.checks, ...drawer.row.m_checks] : drawer.row.v_checks).map((c) => (
+                  <li key={c.id}>
+                    <div>
+                      <strong>{c.label}</strong>
+                      <span className="vx-hint">
+                        {c.rule} · <b>{c.value}</b>
+                      </span>
+                      {c.note ? <span className="vx-hint">{c.note}</span> : null}
+                    </div>
+                    <span className={`vx-pt vx-pt--${checkBubbleTone(c.points)}`}>
+                      {c.points == null ? "n/a" : c.points > 0 ? `+${c.points}` : String(c.points)}
                     </span>
-                    {c.note ? <span className="vx-hint">{c.note}</span> : null}
-                  </div>
-                  <span className={`vx-pt vx-pt--${checkBubbleTone(c.points)}`}>
-                    {c.points == null ? "n/a" : c.points > 0 ? `+${c.points}` : String(c.points)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <p className="vx-hint">
-              {DRAWER[drawer.kind].src} · points as shown per check
-            </p>
-          </aside>
-        </div>
+                  </li>
+                ))}
+              </ul>
+              <p className="vx-hint">
+                {DRAWER[drawer.kind].src} · points as shown per check
+              </p>
+            </aside>
+          </div>
+        </PortfolioDrawerPortal>
       ) : null}
     </>
   );

@@ -265,6 +265,23 @@ export async function loadQuoteTape(
         return { date, close };
       })
       .filter((p): p is { date: string; close: number } => !!p);
+    // Tip the last bar with live last trade so Napkin charts move with the session.
+    if (series.length && price != null && Number.isFinite(price) && price > 0) {
+      const tip = series[series.length - 1]!;
+      if (tip.close !== price) {
+        series = [...series.slice(0, -1), { date: tip.date, close: price }];
+      }
+    }
+  }
+
+  if (chart && price != null && Number.isFinite(price) && price > 0 && chart.close.length) {
+    const tip = chart.close[chart.close.length - 1]!;
+    if (tip !== price) {
+      chart = {
+        ...chart,
+        close: [...chart.close.slice(0, -1), price],
+      };
+    }
   }
 
   return {

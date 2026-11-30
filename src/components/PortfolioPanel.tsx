@@ -17,7 +17,8 @@ type UniverseStock = {
 
 /**
  * Portfolio under Intrinsic Value — stock eval table only.
- * Stocks arrive via + on Napkin / Value / Trend / Dashboard.
+ * Stocks arrive via + on Value (bag=portfolio).
+ * Trend keeps its own bag=rotation portfolio.
  */
 export function PortfolioPanel() {
   const [universe, setUniverse] = useState<UniverseStock[] | null>(null);

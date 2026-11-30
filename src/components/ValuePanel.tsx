@@ -5,6 +5,7 @@ import { MultiPick } from "@/components/FilterBar";
 import { MarketScoreChart } from "@/components/MarketScoreChart";
 import { PageScanButton } from "@/components/PageScanButton";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
+import { PORTFOLIO_BAG } from "@/lib/portfolio-review-types";
 import { napkinUrl, tradingviewUrl, websiteUrl } from "@/lib/links";
 import { RevenueEarningsChart } from "@/components/RevenueEarningsChart";
 import type { QuarterPanel } from "@/lib/quarter-panel";
@@ -829,7 +830,7 @@ export function ValuePanel() {
                             <span className="vx-sub">
                               {r.t}
                               {r.market !== "NSE" ? <em>{r.market}</em> : null}
-                              <ReviewPlusButton ticker={r.t} />
+                              <ReviewPlusButton ticker={r.t} bag={PORTFOLIO_BAG} />
                               <a className="np-chip" href={napkinUrl(r.t)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
                                 NP
                               </a>
@@ -1476,7 +1477,7 @@ function CycleView({
                           <span className="vx-sub">
                             {r.t}
                             {r.market !== "NSE" ? <em>{r.market}</em> : null}
-                            <ReviewPlusButton ticker={r.t} />
+                            <ReviewPlusButton ticker={r.t} bag={PORTFOLIO_BAG} />
                             <a className="np-chip" href={napkinUrl(r.t)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
                               NP
                             </a>
@@ -1734,6 +1735,7 @@ function EarningsTrendsView({ universe }: { universe: Stock[] | null }) {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<Stock | null>(null);
   const [panel, setPanel] = useState<QuarterPanel | null>(null);
+  const [annual, setAnnual] = useState<import("@/lib/earn-annual").EarnAnnualSeries | null>(null);
   const [yoy, setYoy] = useState<{ sales_yoy: number | null; np_yoy: number | null; ebidt_yoy: number | null } | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1750,6 +1752,7 @@ function EarningsTrendsView({ universe }: { universe: Stock[] | null }) {
   useEffect(() => {
     if (!picked) {
       setPanel(null);
+      setAnnual(null);
       setYoy(null);
       setErr(null);
       return;
@@ -1766,17 +1769,21 @@ function EarningsTrendsView({ universe }: { universe: Stock[] | null }) {
           ok?: boolean;
           error?: string;
           quarters?: QuarterPanel | null;
+          annual?: import("@/lib/earn-annual").EarnAnnualSeries | null;
           yoy?: { sales_yoy: number | null; np_yoy: number | null; ebidt_yoy: number | null };
           warning?: string | null;
         };
         if (!live) return;
-        if (!res.ok || j.ok === false || !j.quarters) throw new Error(j.error || "No quarterly data");
-        setPanel(j.quarters);
+        if (!res.ok || j.ok === false) throw new Error(j.error || "No data");
+        if (!j.quarters && !j.annual) throw new Error(j.error || "No quarterly or annual data");
+        setPanel(j.quarters ?? null);
+        setAnnual(j.annual ?? null);
         setYoy(j.yoy ?? null);
         setWarning(j.warning ?? null);
       } catch (e) {
         if (live) {
           setPanel(null);
+          setAnnual(null);
           setYoy(null);
           setErr(e instanceof Error ? e.message : String(e));
         }
@@ -1832,6 +1839,7 @@ function EarningsTrendsView({ universe }: { universe: Stock[] | null }) {
             <RevenueEarningsChart
               panel={panel}
               yoy={yoy}
+              annual={annual}
               name={picked.name}
               ticker={picked.t}
               market={picked.market}

@@ -13,7 +13,11 @@ import {
 import { TickerSuggest, type TickerSuggestHit } from "@/components/TickerSuggest";
 import { isRightsOrPartlyPaid } from "@/lib/listing-name-match";
 import { napkinUrl, tradingviewUrl, websiteUrl } from "@/lib/links";
-import { ReviewPlusButton } from "@/components/ReviewPlusButton";
+import {
+  invalidateReviewMembership,
+  ReviewPlusButton,
+} from "@/components/ReviewPlusButton";
+import { PortfolioReviewPanel } from "@/components/PortfolioReviewPanel";
 import { StockLinks } from "@/components/StockLinks";
 import {
   ROTATION_MA_PERIODS,
@@ -24,7 +28,9 @@ import {
 } from "@/lib/sector-rotation-series";
 import { useUrlEnumParam } from "@/lib/url-enum-param";
 
-const ROTATION_VIEWS = ["grid", "table"] as const;
+/** Board = sector cards; portfolio = stocks added with + from this tool. */
+const ROTATION_VIEWS = ["board", "portfolio"] as const;
+const ROTATION_PORTFOLIO_BAG = "rotation" as const;
 
 type Point = { date: string; value: number };
 
@@ -226,7 +232,7 @@ function SectorStocksRow({
                           </a>
                           <span className="rot-sub-tk">{r.ticker}</span>
                           {r.market && r.market !== "NSE" ? <span className="rot-sub-ex">{r.market}</span> : null}
-                          <ReviewPlusButton ticker={r.ticker} />
+                          <ReviewPlusButton ticker={r.ticker} bag={ROTATION_PORTFOLIO_BAG} />
                           <a className="np-chip" href={napkinUrl(r.ticker)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
                             NP
                           </a>
@@ -743,17 +749,7 @@ export function SectorRotationPanel() {
   const [maOn, setMaOn] = useState<number[]>([]);
   const [weight, setWeight] = useState<"equal" | "cap">("equal");
   const [memberQ, setMemberQ] = useState("");
-  const [view, setView] = useUrlEnumParam("rot", ROTATION_VIEWS, "grid");
-  /** Table view: sectors expanded to show their stocks inline. */
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const toggleExpanded = useCallback((id: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
+  const [view, setView] = useUrlEnumParam("rot", ROTATION_VIEWS, "board");
   const [page, setPage] = useState(0);
   const [boardTick, setBoardTick] = useState(0);
   const [hydrating, setHydrating] = useState(false);
@@ -1885,6 +1881,25 @@ export function SectorRotationPanel() {
               aria-label="Search sectors"
             />
           </label>
+          <div className="rot-seg" role="group" aria-label="Trend view">
+            {(
+              [
+                ["board", "Board"],
+                ["portfolio", "Portfolio"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={view === id ? "on" : ""}
+                aria-pressed={view === id}
+                onClick={() => setView(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {view === "board" ? (
           <div className="rot-seg" role="group" aria-label="Type">
             {(
               [
@@ -1904,6 +1919,9 @@ export function SectorRotationPanel() {
               </button>
             ))}
           </div>
+          ) : null}
+          {view === "board" ? (
+            <>
           <div className="rot-seg" role="group" aria-label="Movers">
             {(
               [
@@ -1950,7 +1968,10 @@ export function SectorRotationPanel() {
               ))}
             </select>
           </label>
+            </>
+          ) : null}
         </div>
+        {view === "board" ? (
         <div className="rot-bar-row rot-bar-row--period">
           <div className="rot-seg rot-seg--quiet rot-seg--period" role="group" aria-label="Period">
             {ROTATION_RANGES.map((r) => (
@@ -1996,9 +2017,22 @@ export function SectorRotationPanel() {
             ↻
           </button>
         </div>
+        ) : null}
       </div>
 
-      {adding ? (
+      {view === "portfolio" ? (
+        <div className="rot-portfolio napkin-vx">
+          <PortfolioReviewPanel
+            bag={ROTATION_PORTFOLIO_BAG}
+            onMembershipChange={() => {
+              invalidateReviewMembership(ROTATION_PORTFOLIO_BAG);
+              window.dispatchEvent(new CustomEvent("portfolio-review-changed"));
+            }}
+          />
+        </div>
+      ) : null}
+
+      {view === "board" && adding ? (
       <form
         className="fam-dash-create"
         onSubmit={(e) => {
@@ -2129,8 +2163,8 @@ export function SectorRotationPanel() {
       </form>
       ) : null}
 
-      {error ? <div className="table-meta">{error}</div> : null}
-      {notice ? (
+      {view === "board" && error ? <div className="table-meta">{error}</div> : null}
+      {view === "board" && notice ? (
         <div className="table-meta rot-notice">
           {notice}{" "}
           <button type="button" className="link-btn" onClick={() => setNotice(null)}>
@@ -2138,17 +2172,18 @@ export function SectorRotationPanel() {
           </button>
         </div>
       ) : null}
-      {rankingWait ? (
+      {view === "board" && rankingWait ? (
         <div className="table-meta">
           Pulling returns once for all periods… Top / Bottom unlocks when this finishes
           {ranking ? " (first run can take a minute)." : "."}
         </div>
-      ) : ranking ? (
+      ) : view === "board" && ranking ? (
         <div className="table-meta">
           Pulling returns once for all periods… range chips stay instant after.
         </div>
       ) : null}
 
+      {view === "board" ? (
       <div className={openId ? "rot-shell is-drawer" : "rot-shell"}>
         <div className="rot-shell-main">
           <div className="rot-pager">
@@ -2328,6 +2363,7 @@ export function SectorRotationPanel() {
                           {m.market && m.market !== "NSE" ? (
                             <span className="rot-muted">{m.market}</span>
                           ) : null}
+                          <ReviewPlusButton ticker={m.ticker} bag={ROTATION_PORTFOLIO_BAG} />
                           <a
                             className="np-chip"
                             href={napkinUrl(m.ticker)}
@@ -2336,6 +2372,15 @@ export function SectorRotationPanel() {
                             title="Open in Napkin"
                           >
                             NP
+                          </a>
+                          <a
+                            className="np-chip"
+                            href={tradingviewUrl(m.ticker, m.market)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Open in TradingView"
+                          >
+                            TV
                           </a>
                         </span>
                       </div>
@@ -2378,6 +2423,7 @@ export function SectorRotationPanel() {
           </>
         ) : null}
       </div>
+      ) : null}
     </section>
   );
 }

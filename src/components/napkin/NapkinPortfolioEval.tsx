@@ -189,11 +189,11 @@ export function NapkinPortfolioEval({
               <thead>
                 {showMetrics ? (
                   <tr className="napkin-eval-group-row">
-                    <th colSpan={6} scope="colgroup" className="napkin-eval-group napkin-eval-group--eval">
-                      Evaluation
-                    </th>
                     <th colSpan={3} scope="colgroup" className="napkin-eval-group napkin-eval-group--cx">
                       Complexity
+                    </th>
+                    <th colSpan={6} scope="colgroup" className="napkin-eval-group napkin-eval-group--eval">
+                      Evaluation
                     </th>
                   </tr>
                 ) : (
@@ -204,12 +204,6 @@ export function NapkinPortfolioEval({
                   </tr>
                 )}
                 <tr>
-                  <th className="num" title="Click a score for the checklist">Fundamental score</th>
-                  <th className="num" title="Click a score for the checklist">Management score</th>
-                  <th className="num" title="Fundamental + management">Quality score</th>
-                  <th className="num" title="Valuation checklist · range −4…+6">Valuation score</th>
-                  <th className="num" title="Quality + valuation">Total score</th>
-                  <th>Final rating</th>
                   {showMetrics ? (
                     <>
                       <th
@@ -226,6 +220,12 @@ export function NapkinPortfolioEval({
                       </th>
                     </>
                   ) : null}
+                  <th className="num" title="Click a score for the checklist">Fundamental score</th>
+                  <th className="num" title="Click a score for the checklist">Management score</th>
+                  <th className="num" title="Fundamental + management">Quality score</th>
+                  <th className="num" title="Valuation checklist · range −4…+6">Valuation score</th>
+                  <th className="num" title="Quality + valuation">Total score</th>
+                  <th>Final rating</th>
                 </tr>
               </thead>
               <tbody>
@@ -236,6 +236,28 @@ export function NapkinPortfolioEval({
                     </td>
                   ) : (
                     <>
+                      {showMetrics ? (
+                        <>
+                          <td className="num napkin-eval-metric-cell napkin-eval-cx">
+                            <b>{rev ?? "—"}</b>
+                          </td>
+                          <td className="num napkin-eval-metric-cell napkin-eval-cx">
+                            <b>{mcap ?? "—"}</b>
+                          </td>
+                          <td
+                            className={`num napkin-eval-metric-cell napkin-eval-cx${ebitdaHigh ? " napkin-eval-metric-cell--high" : ""}`}
+                            title={
+                              ebitdaHigh
+                                ? `EBITDA margin ≥ ${(NAPKIN_PERF.ebitdaMarginMin * 100).toFixed(0)}% — elevated vs typical engineering`
+                                : ebitda
+                                  ? `EBITDA margin below ${(NAPKIN_PERF.ebitdaMarginMin * 100).toFixed(0)}%`
+                                  : undefined
+                            }
+                          >
+                            <b>{ebitda ?? "—"}</b>
+                          </td>
+                        </>
+                      ) : null}
                       <td className="num">
                         <button
                           type="button"
@@ -292,28 +314,6 @@ export function NapkinPortfolioEval({
                           {row.rating}
                         </span>
                       </td>
-                      {showMetrics ? (
-                        <>
-                          <td className="num napkin-eval-metric-cell napkin-eval-cx">
-                            <b>{rev ?? "—"}</b>
-                          </td>
-                          <td className="num napkin-eval-metric-cell napkin-eval-cx">
-                            <b>{mcap ?? "—"}</b>
-                          </td>
-                          <td
-                            className={`num napkin-eval-metric-cell napkin-eval-cx${ebitdaHigh ? " napkin-eval-metric-cell--high" : ""}`}
-                            title={
-                              ebitdaHigh
-                                ? `EBITDA margin ≥ ${(NAPKIN_PERF.ebitdaMarginMin * 100).toFixed(0)}% — elevated vs typical engineering`
-                                : ebitda
-                                  ? `EBITDA margin below ${(NAPKIN_PERF.ebitdaMarginMin * 100).toFixed(0)}%`
-                                  : undefined
-                            }
-                          >
-                            <b>{ebitda ?? "—"}</b>
-                          </td>
-                        </>
-                      ) : null}
                     </>
                   )}
                 </tr>

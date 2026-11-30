@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { EarnAnnualSeries } from "@/lib/earn-annual";
 import type { PanelYoY, QuarterExtraMetrics, QuarterPanel } from "@/lib/quarter-panel";
 
 export type ExpandQuarterData = {
   panel: QuarterPanel | null;
+  /** Annual sales / PAT / OP in ₹ Cr for Revenue vs Earnings toggle. */
+  annual: EarnAnnualSeries | null;
   forward_pe: number | null;
   yoy: PanelYoY | null;
   extras: QuarterExtraMetrics | null;
@@ -26,6 +29,7 @@ export function useExpandQuarters(
   enabled: boolean,
 ): ExpandQuarterData {
   const [panel, setPanel] = useState<QuarterPanel | null>(null);
+  const [annual, setAnnual] = useState<EarnAnnualSeries | null>(null);
   const [forwardPe, setForwardPe] = useState<number | null>(null);
   const [yoy, setYoy] = useState<PanelYoY | null>(null);
   const [extras, setExtras] = useState<QuarterExtraMetrics | null>(null);
@@ -53,6 +57,7 @@ export function useExpandQuarters(
     // A price-only change keeps the panel while it refreshes.
     if (!ticker || identityChanged) {
       setPanel(null);
+      setAnnual(null);
       setForwardPe(null);
       setYoy(null);
       setExtras(null);
@@ -81,6 +86,7 @@ export function useExpandQuarters(
         const j = (await r.json()) as {
           ok?: boolean;
           quarters?: QuarterPanel | null;
+          annual?: EarnAnnualSeries | null;
           forward_pe?: number;
           yoy?: PanelYoY | null;
           extras?: QuarterExtraMetrics | null;
@@ -91,6 +97,7 @@ export function useExpandQuarters(
         if (gen !== genRef.current) return;
         if (!r.ok || j.ok === false) {
           setPanel(null);
+          setAnnual(null);
           setForwardPe(null);
           setYoy(null);
           setExtras(null);
@@ -99,6 +106,7 @@ export function useExpandQuarters(
           setError(j.error || "Could not load quarters");
           return;
         }
+        setAnnual(j.annual?.labels?.length ? j.annual : null);
         if (!j.quarters?.labels?.length) {
           setPanel(null);
           setForwardPe(j.forward_pe ?? null);
@@ -106,7 +114,7 @@ export function useExpandQuarters(
           setExtras(j.extras ?? null);
           setSource(j.source ?? null);
           setWarning(null);
-          setError(j.error || "No quarterly data available");
+          setError(j.annual?.labels?.length ? null : j.error || "No quarterly data available");
           return;
         }
         setPanel(j.quarters ?? null);
@@ -128,6 +136,7 @@ export function useExpandQuarters(
 
   return {
     panel,
+    annual,
     forward_pe: forwardPe,
     yoy,
     extras,
