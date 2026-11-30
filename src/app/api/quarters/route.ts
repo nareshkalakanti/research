@@ -67,6 +67,7 @@ export async function GET(req: NextRequest) {
           revenue: annual.sales[i] ?? null,
           net_income: null,
           ebitda: null,
+          eps: annual.eps[i] ?? null,
         })),
       );
     const checks = quarterChecks(result.panel, annual?.sales);

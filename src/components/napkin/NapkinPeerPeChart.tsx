@@ -184,9 +184,7 @@ export function NapkinPeerPeChart({
                   title={obs.summary}
                 >
                   <strong>{obs.grade}</strong>
-                  <span>
-                    · score {obs.score.toFixed(1)}/10 · {obs.summary}
-                  </span>
+                  {` · score ${obs.score.toFixed(1)}/10 · ${obs.summary}`}
                 </p>
               ) : null}
             </div>

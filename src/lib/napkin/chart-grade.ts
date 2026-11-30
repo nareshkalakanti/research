@@ -48,14 +48,14 @@ export function observePeerPe(opts: {
   const pct = Math.round((ratio - 1) * 100);
   const vs =
     pct === 0
-      ? "in line with peer median"
+      ? "in line with median"
       : pct < 0
-        ? `${Math.abs(pct)}% below peer median`
-        : `${pct}% above peer median`;
+        ? `${Math.abs(pct)}% below median`
+        : `${pct}% above median`;
   return {
     grade: gradeFromScore(score),
     score,
-    summary: `P/E ${ownPe.toFixed(1)}x vs median ${med.toFixed(1)}x · ${vs}`,
+    summary: `${ownPe.toFixed(1)}x vs ${med.toFixed(1)}x · ${vs}`,
   };
 }
 
@@ -89,5 +89,38 @@ export function observeGrowthCagr(opts: {
     grade: gradeFromScore(score),
     score,
     summary: `${cagrLabel} over ${span}${lossNote}`,
+  };
+}
+
+/**
+ * Results-at-a-glance: grade one series from latest YoY %.
+ * Same bands as CAGR (≥25 Excellent · ≥12 Good · ≥0 Average · else Bad).
+ * Loss-making latest (profit-style metrics) caps at Average.
+ */
+export function observeYoyGrowth(opts: {
+  yoy: number | null;
+  latest: number | null;
+  /** Revenue keeps sales YoY rules; profit-style allows loss prior. */
+  kind: "revenue" | "profit";
+  period: "quarterly" | "annual";
+}): ChartObservation | null {
+  const { yoy, latest, kind, period } = opts;
+  if (yoy == null || !Number.isFinite(yoy)) return null;
+  let score: number;
+  if (yoy >= 25) score = 8.5 + Math.min(1.5, (yoy - 25) / 40);
+  else if (yoy >= 12) score = 5.5 + ((yoy - 12) / 13) * 1.5;
+  else if (yoy >= 0) score = 4 + (yoy / 12) * 1.5;
+  else score = Math.max(0, 4 + yoy / 25);
+  score = clampScore(score);
+
+  const loss = kind === "profit" && latest != null && latest < 0;
+  if (loss) score = Math.min(score, 4.9);
+
+  const sign = yoy > 0 ? "+" : "";
+  const lossNote = loss ? " · latest period loss" : "";
+  return {
+    grade: gradeFromScore(score),
+    score,
+    summary: `${sign}${yoy.toFixed(1)}% YoY${period === "annual" ? " (annual)" : ""}${lossNote}`,
   };
 }

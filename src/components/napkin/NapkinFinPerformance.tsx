@@ -55,14 +55,19 @@ function GrowthBars({
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
     const maxV = Math.max(...points.map((p) => p.value), 1);
-    const yTop = Math.ceil(maxV / 5) * 5 || 5;
     const gap = 10;
     const bw = Math.max(20, (plotW - gap * (points.length + 1)) / points.length);
+    // ~4 axis ticks; old step capped at 2500 and exploded for large ₹ Cr series.
+    const rawStep = maxV / 4;
+    const pow = Math.pow(10, Math.floor(Math.log10(Math.max(rawStep, 1))));
+    const n = rawStep / pow;
+    const step = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * pow;
+    const yTop = Math.ceil(maxV / step) * step || step;
     const yOf = (v: number) => padT + plotH * (1 - v / yTop);
     const ticks: number[] = [];
-    const step =
-      yTop <= 20 ? 5 : yTop <= 100 ? 20 : yTop <= 500 ? 100 : yTop <= 2000 ? 500 : 2500;
-    for (let v = 0; v <= yTop; v += step) ticks.push(v);
+    for (let v = 0; v <= yTop + step * 0.01; v += step) {
+      ticks.push(Math.round(v * 1000) / 1000);
+    }
     return { W, H, padL, padR, padT, padB, plotW, plotH, yTop, bw, gap, yOf, ticks };
   }, [points]);
 

@@ -16,6 +16,8 @@ export type EarnAnnualSeries = {
   sales: Array<number | null>;
   np: Array<number | null>;
   ebit: Array<number | null>;
+  /** EPS in ₹ (not Cr) — optional for Results at a glance. */
+  eps?: Array<number | null>;
 };
 
 const CR = 10_000_000;
@@ -33,6 +35,7 @@ export function earnAnnualFromNapkin(
     revenue: number | null;
     net_income: number | null;
     ebitda?: number | null;
+    eps?: number | null;
   }> | null | undefined,
   limit = 8,
 ): EarnAnnualSeries | null {
@@ -42,6 +45,7 @@ export function earnAnnualFromNapkin(
       sales: toCrAmount(a.revenue),
       np: toCrAmount(a.net_income),
       ebit: toCrAmount(a.ebitda ?? null),
+      eps: a.eps != null && Number.isFinite(a.eps) ? Math.round(a.eps * 100) / 100 : null,
     }))
     .filter((r) => r.sales != null || r.np != null);
   if (rows.length < 2) return null;
@@ -51,24 +55,33 @@ export function earnAnnualFromNapkin(
     sales: slice.map((r) => r.sales),
     np: slice.map((r) => r.np),
     ebit: slice.map((r) => r.ebit),
+    eps: slice.map((r) => r.eps),
   };
 }
 
-/** Screener annual P&L is already ₹ Cr. */
+/** Screener annual P&L is already ₹ Cr; EPS stays in ₹. */
 export function earnAnnualFromPl(pl: ScreenerAnnualPl | null | undefined, limit = 8): EarnAnnualSeries | null {
   if (!pl?.dates?.length) return null;
-  const rows: Array<{ label: string; sales: number | null; np: number | null; ebit: number | null }> = [];
+  const rows: Array<{
+    label: string;
+    sales: number | null;
+    np: number | null;
+    ebit: number | null;
+    eps: number | null;
+  }> = [];
   const n = pl.dates.length;
   for (let i = 0; i < n; i++) {
     const sales = pl.revenue[i];
     const np = pl.pat[i];
     const ebit = pl.operating_profit[i];
+    const eps = pl.eps[i];
     if ((sales == null || !Number.isFinite(sales)) && (np == null || !Number.isFinite(np))) continue;
     rows.push({
       label: indianFyLabel(pl.dates[i] || "") ?? String(pl.dates[i]),
       sales: sales != null && Number.isFinite(sales) ? Math.round(sales * 10) / 10 : null,
       np: np != null && Number.isFinite(np) ? Math.round(np * 10) / 10 : null,
       ebit: ebit != null && Number.isFinite(ebit) ? Math.round(ebit * 10) / 10 : null,
+      eps: eps != null && Number.isFinite(eps) ? Math.round(eps * 100) / 100 : null,
     });
   }
   if (rows.length < 2) return null;
@@ -78,6 +91,7 @@ export function earnAnnualFromPl(pl: ScreenerAnnualPl | null | undefined, limit 
     sales: slice.map((r) => r.sales),
     np: slice.map((r) => r.np),
     ebit: slice.map((r) => r.ebit),
+    eps: slice.map((r) => r.eps),
   };
 }
 
@@ -89,10 +103,11 @@ function yoyPct(cur: number | null, prev: number | null): number | null {
 export function yoyFromAnnual(series: EarnAnnualSeries): PanelYoY | null {
   const i = series.labels.length - 1;
   if (i < 1) return null;
+  const eps = series.eps ?? [];
   return {
     sales_yoy: yoyPct(series.sales[i] ?? null, series.sales[i - 1] ?? null),
     np_yoy: yoyPct(series.np[i] ?? null, series.np[i - 1] ?? null),
-    eps_yoy: null,
+    eps_yoy: yoyPct(eps[i] ?? null, eps[i - 1] ?? null),
     ebidt_yoy: yoyPct(series.ebit[i] ?? null, series.ebit[i - 1] ?? null),
   };
 }

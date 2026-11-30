@@ -207,7 +207,7 @@ export async function resolveQuarterPanelData(
 
   try {
     const live = await panelLive(key, market, !!opts?.force);
-    const panel = buildQuarterPanel(live.quarters);
+    const panel = buildQuarterPanel(live.quarters, 9);
     if (!panel) {
       return computeAndCacheQuarterMetrics(ticker, market, priceOverride, {
         force: true,
@@ -288,7 +288,7 @@ export async function computeAndCacheQuarterMetrics(
     } = await fetchQuarterlyFundamentals(key, market, {
       screenerForce: opts?.force,
     });
-    const panel = buildQuarterPanel(quarters);
+    const panel = buildQuarterPanel(quarters, 9);
     if (!panel) {
       saveTombstone(key);
       return {
