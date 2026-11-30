@@ -26752,8 +26752,8 @@ html[data-theme] .topbar .tab .tab-caret { margin-left: -2px; }
 .nav-menu-item.on svg { color: var(--ink); }
 
 /* Microcap distribution page */
-.mc-card { padding: 12px 16px 10px; }
-.mc-chart { display: block; width: 100%; height: auto; max-height: min(62vh, 480px); color: var(--ink); }
+.mc-card { padding: 8px 12px 8px; }
+.mc-chart { display: block; width: 100%; height: auto; max-height: min(42vh, 340px); color: var(--ink); }
 .mc-title { fill: var(--muted); font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
 .mc-grid { stroke: color-mix(in srgb, var(--ink) 10%, transparent); stroke-width: 1; }
 .mc-axis { stroke: color-mix(in srgb, var(--ink) 35%, transparent); stroke-width: 1.25; }
@@ -26761,8 +26761,17 @@ html[data-theme] .topbar .tab .tab-caret { margin-left: -2px; }
 .mc-axis-label { fill: var(--muted); font-size: 12px; font-weight: 600; }
 .mc-line { stroke: var(--accent, #2f6fd6); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .mc-dot { fill: var(--accent, #2f6fd6); }
-.mc-foot { margin: 8px 0 0; }
-.mc-table-card { margin-top: 14px; }
+.mc-foot { margin: 6px 0 0; font-size: 0.74rem; }
+.mc-tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+  align-items: start;
+}
+.mc-table-card { margin: 0; padding: 8px 10px; }
+.mc-table-card .vx-table-head { margin-bottom: 4px; }
+.mc-table th, .mc-table td { padding-top: 4px; padding-bottom: 4px; font-size: 0.8rem; }
 .mc-table th.num, .mc-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .mc-breakdown th,
 .mc-breakdown td {

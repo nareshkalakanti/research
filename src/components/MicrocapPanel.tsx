@@ -25,11 +25,11 @@ function DistChart({ lines }: { lines: LineSpec[] }) {
   const chart = useMemo(() => {
     if (base.length < 2) return null;
     const W = 960;
-    const H = 440;
+    const H = 320;
     const padL = 64;
     const padR = 28;
-    const padT = 36;
-    const padB = 56;
+    const padT = 30;
+    const padB = 46;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
 
@@ -193,71 +193,73 @@ export function MicrocapPanel() {
             </p>
           </div>
 
-          <div className="vx-card mc-table-card">
-            <div className="vx-table-head">
-              <span className="vx-label vx-label--title">Market Cap – wise Company Breakdown</span>
-            </div>
-            <div className="vx-scroll">
-              <table className="vx-table mc-table mc-breakdown">
-                <thead>
-                  <tr>
-                    <th>Market Cap (in ₹ Cr.)</th>
-                    <th className="num">No. of Companies</th>
-                    <th>Market Cap Category</th>
-                    <th className="num">Total Companies</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(data.breakdown ?? []).map((b: McapBreakdownBand) => (
-                    <tr key={b.label}>
-                      <td>{b.label}</td>
-                      <td className="num">{b.companies.toLocaleString("en-IN")}</td>
-                      {b.category_rows > 0 ? (
-                        <td className="mc-breakdown-cat" rowSpan={b.category_rows}>
-                          {b.category}
-                        </td>
-                      ) : null}
-                      {b.category_total != null ? (
-                        <td className="num mc-breakdown-total" rowSpan={b.category_rows}>
-                          {b.category_total.toLocaleString("en-IN")}
-                        </td>
-                      ) : null}
+          <div className="mc-tables">
+            <div className="vx-card mc-table-card">
+              <div className="vx-table-head">
+                <span className="vx-label vx-label--title">Market Cap – wise Company Breakdown</span>
+              </div>
+              <div className="vx-scroll">
+                <table className="vx-table mc-table mc-breakdown">
+                  <thead>
+                    <tr>
+                      <th>Market Cap (in ₹ Cr.)</th>
+                      <th className="num">No. of Companies</th>
+                      <th>Market Cap Category</th>
+                      <th className="num">Total Companies</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {(data.breakdown ?? []).map((b: McapBreakdownBand) => (
+                      <tr key={b.label}>
+                        <td>{b.label}</td>
+                        <td className="num">{b.companies.toLocaleString("en-IN")}</td>
+                        {b.category_rows > 0 ? (
+                          <td className="mc-breakdown-cat" rowSpan={b.category_rows}>
+                            {b.category}
+                          </td>
+                        ) : null}
+                        {b.category_total != null ? (
+                          <td className="num mc-breakdown-total" rowSpan={b.category_rows}>
+                            {b.category_total.toLocaleString("en-IN")}
+                          </td>
+                        ) : null}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="vx-hint mc-foot">
+                Exclusive bands from saved market caps (Main + SME) · universe{" "}
+                {data.all.universe.toLocaleString("en-IN")} · as of {fmtAsOf(data.as_of)}
+              </p>
             </div>
-            <p className="vx-hint mc-foot">
-              Exclusive bands from saved market caps (Main + SME) · universe{" "}
-              {data.all.universe.toLocaleString("en-IN")} · as of {fmtAsOf(data.as_of)}
-            </p>
-          </div>
 
-          <div className="vx-card mc-table-card">
-            <div className="vx-table-head">
-              <span className="vx-label vx-label--title">Cumulative thresholds</span>
-            </div>
-            <div className="vx-scroll">
-              <table className="vx-table mc-table">
-                <thead>
-                  <tr>
-                    <th>Market cap ≤</th>
-                    <th className="num">Main board</th>
-                    <th className="num">SME</th>
-                    <th className="num">All</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.main.points.map((p, i) => (
-                    <tr key={p.mcap_cr}>
-                      <td>₹{p.mcap_cr.toLocaleString("en-IN")} Cr</td>
-                      <td className="num">{p.companies.toLocaleString("en-IN")}</td>
-                      <td className="num">{(data.sme.points[i]?.companies ?? 0).toLocaleString("en-IN")}</td>
-                      <td className="num">{(data.all.points[i]?.companies ?? 0).toLocaleString("en-IN")}</td>
+            <div className="vx-card mc-table-card">
+              <div className="vx-table-head">
+                <span className="vx-label vx-label--title">Cumulative thresholds</span>
+              </div>
+              <div className="vx-scroll">
+                <table className="vx-table mc-table">
+                  <thead>
+                    <tr>
+                      <th>Market cap ≤</th>
+                      <th className="num">Main board</th>
+                      <th className="num">SME</th>
+                      <th className="num">All</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {data.main.points.map((p, i) => (
+                      <tr key={p.mcap_cr}>
+                        <td>₹{p.mcap_cr.toLocaleString("en-IN")} Cr</td>
+                        <td className="num">{p.companies.toLocaleString("en-IN")}</td>
+                        <td className="num">{(data.sme.points[i]?.companies ?? 0).toLocaleString("en-IN")}</td>
+                        <td className="num">{(data.all.points[i]?.companies ?? 0).toLocaleString("en-IN")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </>

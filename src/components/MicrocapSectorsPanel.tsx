@@ -463,7 +463,6 @@ function PortfolioHits({
   maxMcap,
   scoresRefresh = 0,
   scanRunning = false,
-  sortMode = "portfolio",
 }: {
   topHighRows: {
     sector: string;
@@ -477,8 +476,6 @@ function PortfolioHits({
   maxMcap: number;
   scoresRefresh?: number;
   scanRunning?: boolean;
-  /** portfolio = rating/total; gov = Larger Cos → Ext Dir Share */
-  sortMode?: "portfolio" | "gov";
 }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -576,7 +573,7 @@ function PortfolioHits({
         const sc = scores[s.ticker.toUpperCase()];
         if (!sc || sc.scored < 0) return null;
         if (!PORTFOLIO_RATINGS.includes(sc.rating as PortfolioRating)) return null;
-        return { stock: s, score: sc, rating: sc.rating as PortfolioRating, govRank: 0 };
+        return { stock: s, score: sc, rating: sc.rating as PortfolioRating };
       })
       .filter(
         (
@@ -585,28 +582,16 @@ function PortfolioHits({
           stock: MicrocapStockRow;
           score: ReviewScoreRow;
           rating: PortfolioRating;
-          govRank: number;
         } => !!x,
       );
-    if (sortMode === "gov") {
-      rows.sort(
-        (a, b) =>
-          b.stock.larger_connected_companies - a.stock.larger_connected_companies ||
-          (b.stock.external_share_pct ?? -1) - (a.stock.external_share_pct ?? -1) ||
-          PORTFOLIO_RATING_RANK[a.rating] - PORTFOLIO_RATING_RANK[b.rating] ||
-          b.score.total - a.score.total ||
-          a.stock.name.localeCompare(b.stock.name),
-      );
-    } else {
-      rows.sort(
-        (a, b) =>
-          PORTFOLIO_RATING_RANK[a.rating] - PORTFOLIO_RATING_RANK[b.rating] ||
-          b.score.total - a.score.total ||
-          a.stock.name.localeCompare(b.stock.name),
-      );
-    }
-    return rows.map((row, i) => ({ ...row, govRank: i + 1 }));
-  }, [stocks, scores, sortMode]);
+    rows.sort(
+      (a, b) =>
+        PORTFOLIO_RATING_RANK[a.rating] - PORTFOLIO_RATING_RANK[b.rating] ||
+        b.score.total - a.score.total ||
+        a.stock.name.localeCompare(b.stock.name),
+    );
+    return rows;
+  }, [stocks, scores]);
 
   const counts = useMemo(() => {
     const m: Record<PortfolioRating, number> = { Excellent: 0, Good: 0, Average: 0 };
@@ -614,25 +599,20 @@ function PortfolioHits({
     return m;
   }, [hits]);
 
-  const shown = useMemo(() => {
-    const rows =
-      ratingFilter === "all" ? hits : hits.filter((h) => h.rating === ratingFilter);
-    // Keep list order for the active filter; renumber when a rating pill is on.
-    if (ratingFilter === "all" || sortMode !== "gov") return rows;
-    return rows.map((row, i) => ({ ...row, govRank: i + 1 }));
-  }, [hits, ratingFilter, sortMode]);
+  const shown = useMemo(
+    () => (ratingFilter === "all" ? hits : hits.filter((h) => h.rating === ratingFilter)),
+    [hits, ratingFilter],
+  );
 
   return (
     <div className="vx-card vx-table-card mcs-stocks mcs-portfolio napkin-vx">
       <div className="vx-table-head">
         <span className="vx-label vx-label--title">
-          {sortMode === "gov" ? "Gov rank" : "Portfolio"}
+          Portfolio
           <span className="vx-hint">
             {" "}
             ·{" "}
-            {sortMode === "gov"
-              ? "Same Top Scan hits, ordered by Larger Cos → Ext Dir Share"
-              : "Excellent / Good / Average from Top Scan"}
+            Excellent / Good / Average from Top Scan
             {hits.length ? ` · ${hits.length.toLocaleString("en-IN")}` : ""}
           </span>
         </span>
@@ -677,25 +657,10 @@ function PortfolioHits({
           <table className="vx-table mcs-score-table mcs-fit-table">
             <thead>
               <tr>
-                {sortMode === "gov" ? (
-                  <th className="num" title="Governance rank in this list">
-                    #
-                  </th>
-                ) : null}
                 <th>Company</th>
                 <th>Industry</th>
                 <th className="num">Mcap</th>
                 <th className="num">12M</th>
-                {sortMode === "gov" ? (
-                  <>
-                    <th className="num" title="Connected listed companies with larger market cap">
-                      Larger Cos
-                    </th>
-                    <th className="num" title="Share of directors also seated on other listed boards">
-                      Ext %
-                    </th>
-                  </>
-                ) : null}
                 {PORTFOLIO_SCORE_HEADERS.map((h) => (
                   <th key={h.label} className={h.num ? "num" : undefined} title={h.title}>
                     {h.label}
@@ -704,9 +669,8 @@ function PortfolioHits({
               </tr>
             </thead>
             <tbody>
-              {shown.map(({ stock: s, score: sc, govRank }) => (
+              {shown.map(({ stock: s, score: sc }) => (
                 <tr key={s.ticker}>
-                  {sortMode === "gov" ? <td className="num mcs-gov-rank">{govRank}</td> : null}
                   <td className="mcs-co-cell">
                     <a className="vx-co" href={napkinUrl(s.ticker)} target="_blank" rel="noopener noreferrer">
                       {s.name}
@@ -728,12 +692,6 @@ function PortfolioHits({
                   <td className="num">
                     <Ret n={s.ret_1y} />
                   </td>
-                  {sortMode === "gov" ? (
-                    <>
-                      <td className="num">{s.larger_connected_companies}</td>
-                      <td className="num">{sharePct(s.external_share_pct)}</td>
-                    </>
-                  ) : null}
                   <ReviewScoreCells r={sc} onOpen={(row, kind) => setScoreDrawer({ row, kind })} />
                 </tr>
               ))}
@@ -759,8 +717,8 @@ export function MicrocapSectorsPanel() {
   const [boardLoading, setBoardLoading] = useState(true);
   const [sel, setSel] = useState<Sel | null>(null);
   const [limit, setLimit] = useState(7);
-  /** Board · Top High leaves · Portfolio / Gov rank = Excellent/Good/Average after Scan. */
-  const [panelTab, setPanelTab] = useState<"board" | "top" | "portfolio" | "gov">("top");
+  /** Board · Top High leaves · Portfolio = Excellent/Good/Average after Scan. */
+  const [panelTab, setPanelTab] = useState<"board" | "top" | "portfolio">("top");
   const [topScanning, setTopScanning] = useState(false);
   const [topScanTickers, setTopScanTickers] = useState<string[]>([]);
   const [topScanMeta, setTopScanMeta] = useState<{
@@ -953,14 +911,14 @@ export function MicrocapSectorsPanel() {
 
   const topScanRunning = !!topScanMeta?.job?.running;
   useEffect(() => {
-    if ((panelTab !== "top" && panelTab !== "portfolio" && panelTab !== "gov") || !topScanTickers.length) return;
+    if ((panelTab !== "top" && panelTab !== "portfolio") || !topScanTickers.length) return;
     if (!topScanRunning && !(topScanMeta && topScanMeta.missing > 0 && topScanMeta.paused)) return;
     const t = window.setTimeout(() => setTopScanPoll((n) => n + 1), topScanRunning ? 8_000 : 30_000);
     return () => window.clearTimeout(t);
   }, [panelTab, topScanTickers, topScanRunning, topScanMeta, topScanPoll]);
 
   useEffect(() => {
-    if ((panelTab !== "top" && panelTab !== "portfolio" && panelTab !== "gov") || !topScanTickers.length || topScanPoll === 0) return;
+    if ((panelTab !== "top" && panelTab !== "portfolio") || !topScanTickers.length || topScanPoll === 0) return;
     void refreshTopScanMeta(topScanTickers, false);
   }, [topScanPoll, panelTab, topScanTickers, refreshTopScanMeta]);
 
@@ -999,9 +957,7 @@ export function MicrocapSectorsPanel() {
               ? "High leaf of each positive sector, ordered by sector 12M. Scan scores all Top names; click a row for the list."
               : panelTab === "portfolio"
                 ? "Excellent, Good, and Average names from Top Scan — sorted by rating, then total score."
-                : panelTab === "gov"
-                  ? "Same Top Scan portfolio, ordered by Larger Cos → Ext Dir Share."
-                  : "One rail per sector — 12M, High / Low, then every leaf. Click any name for the list."}
+                : "One rail per sector — 12M, High / Low, then every leaf. Click any name for the list."}
           </p>
         </div>
       </header>
@@ -1009,13 +965,12 @@ export function MicrocapSectorsPanel() {
       <div className="mcs-toolbar">
         <label className="vx-field">
           <span className="vx-label">View</span>
-          <div className="mcs-seg" role="group" aria-label="Board, Top, Portfolio, or Gov rank">
+          <div className="mcs-seg" role="group" aria-label="Board, Top, or Portfolio">
             {(
               [
                 ["board", "Board"],
                 ["top", "Top"],
                 ["portfolio", "Portfolio"],
-                ["gov", "Gov rank"],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -1118,7 +1073,7 @@ export function MicrocapSectorsPanel() {
         </span>
       </div>
 
-      {(panelTab === "top" || panelTab === "portfolio" || panelTab === "gov") && (topScanMeta || topScanning) ? (
+      {(panelTab === "top" || panelTab === "portfolio") && (topScanMeta || topScanning) ? (
         <div className="mcs-score-progress mcs-score-progress--toolbar" role="status" aria-label="Top Scan progress">
           <div className="mcs-score-progress-head">
             <span>
@@ -1149,7 +1104,7 @@ export function MicrocapSectorsPanel() {
         <div className="vx-card vx-empty">Computing 12-month returns…</div>
       ) : !data.ok ? (
         <div className="vx-card vx-empty vx-msg--err">Could not load: {data.error}</div>
-      ) : panelTab === "portfolio" || panelTab === "gov" ? (
+      ) : panelTab === "portfolio" ? (
         <PortfolioHits
           topHighRows={topHighRows}
           board={board}
@@ -1158,7 +1113,6 @@ export function MicrocapSectorsPanel() {
           maxMcap={maxMcap}
           scoresRefresh={scoresRefresh}
           scanRunning={topScanRunning || topScanning}
-          sortMode={panelTab === "gov" ? "gov" : "portfolio"}
         />
       ) : panelTab === "top" ? (
         !topHighRows.length ? (
