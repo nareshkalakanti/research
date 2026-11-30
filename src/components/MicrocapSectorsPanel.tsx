@@ -3,12 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MultiPick, Seg } from "@/components/FilterBar";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
-import {
-  ReviewScoreCells,
-  ReviewScoreDrawer,
-  type ReviewDrawerKind,
-  type ReviewScoreRow,
-} from "@/components/ReviewScores";
+import type { ReviewScoreRow } from "@/components/ReviewScores";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
 import type {
   MicrocapBoardFilter,
@@ -51,16 +46,6 @@ const EXCHANGE_OPTS: Array<{ id: MicrocapBoardFilter; label: string }> = [
   { id: "NSE SME", label: "NSE SME" },
   { id: "BSE", label: "BSE" },
   { id: "BSE SME", label: "BSE SME" },
-];
-
-/** Compact headers so Final rating stays on-screen without horizontal scroll. */
-const PORTFOLIO_SCORE_HEADERS: Array<{ label: string; title: string; num: boolean }> = [
-  { label: "Fund", title: "Fundamental score out of 6", num: true },
-  { label: "Mgmt", title: "Management score out of 5", num: true },
-  { label: "Qual", title: "Quality score out of 11", num: true },
-  { label: "Val", title: "Valuation score −4 to +6", num: true },
-  { label: "Total", title: "Total score out of 17", num: true },
-  { label: "Final rating", title: "Excellent 13+ · Good 9–12 · Average 5–8 · Poor ≤ 4", num: false },
 ];
 
 function cr(n: number | null | undefined): string {
@@ -208,7 +193,6 @@ function StocksBelow({
   from,
   onClose,
   scoresRefresh = 0,
-  scanRunning = false,
 }: {
   sel: Sel;
   board: MicrocapBoardFilter;
@@ -220,8 +204,6 @@ function StocksBelow({
   onClose: () => void;
   /** Bumped when Top Scan finishes queueing so open tables refresh. */
   scoresRefresh?: number;
-  /** Toolbar Scan job running — show Scoring… in cells; progress lives under toolbar. */
-  scanRunning?: boolean;
 }) {
   const [data, setData] = useState<StocksData | null>(null);
   const [scores, setScores] = useState<Record<string, ReviewScoreRow>>({});
@@ -233,8 +215,6 @@ function StocksBelow({
     paused: string | null;
   } | null>(null);
   const [scorePoll, setScorePoll] = useState(0);
-  const [scoreDrawer, setScoreDrawer] = useState<{ row: ReviewScoreRow; kind: ReviewDrawerKind } | null>(null);
-  const closeScoreDrawer = useCallback(() => setScoreDrawer(null), []);
 
   useEffect(() => {
     let live = true;
@@ -346,8 +326,6 @@ function StocksBelow({
         ? `${sel.sector} · Other`
         : `${sel.industry} · ${sel.sector}`;
 
-  const cellsPending = scanRunning || scoreJobRunning;
-
   return (
     <div className="vx-card vx-table-card mcs-stocks napkin-vx" id="mcs-stocks">
       <div className="vx-table-head">
@@ -390,16 +368,10 @@ function StocksBelow({
                 <th>Industry</th>
                 <th className="num">Mcap</th>
                 <th className="num">12M</th>
-                {PORTFOLIO_SCORE_HEADERS.map((h) => (
-                  <th key={h.label} className={h.num ? "num" : undefined} title={h.title}>
-                    {h.label}
-                  </th>
-                ))}
               </tr>
             </thead>
             <tbody>
               {data.stocks.map((s: MicrocapStockRow) => {
-                const sc = scores[s.ticker.toUpperCase()];
                 return (
                   <tr key={s.ticker}>
                     <td className="mcs-co-cell">
@@ -423,13 +395,6 @@ function StocksBelow({
                     <td className="num">
                       <Ret n={s.ret_1y} />
                     </td>
-                    <ReviewScoreCells
-                      r={sc && sc.scored >= 0 ? sc : null}
-                      pending={
-                        sc && sc.scored >= 0 ? undefined : cellsPending ? "Scoring…" : "—"
-                      }
-                      onOpen={(row, kind) => setScoreDrawer({ row, kind })}
-                    />
                   </tr>
                 );
               })}
@@ -437,7 +402,6 @@ function StocksBelow({
           </table>
         </div>
       )}
-      <ReviewScoreDrawer drawer={scoreDrawer} onClose={closeScoreDrawer} />
     </div>
   );
 }
@@ -479,8 +443,6 @@ function PortfolioHits({
   const [scores, setScores] = useState<Record<string, ReviewScoreRow>>({});
   const [scorePoll, setScorePoll] = useState(0);
   const [ratingFilter, setRatingFilter] = useState<"all" | PortfolioRating>("all");
-  const [scoreDrawer, setScoreDrawer] = useState<{ row: ReviewScoreRow; kind: ReviewDrawerKind } | null>(null);
-  const closeScoreDrawer = useCallback(() => setScoreDrawer(null), []);
 
   const leafKey = useMemo(
     () => topHighRows.map((r) => `${r.sector}::${r.industry}`).join("|"),
@@ -657,15 +619,10 @@ function PortfolioHits({
                 <th>Industry</th>
                 <th className="num">Mcap</th>
                 <th className="num">12M</th>
-                {PORTFOLIO_SCORE_HEADERS.map((h) => (
-                  <th key={h.label} className={h.num ? "num" : undefined} title={h.title}>
-                    {h.label}
-                  </th>
-                ))}
               </tr>
             </thead>
             <tbody>
-              {shown.map(({ stock: s, score: sc }) => (
+              {shown.map(({ stock: s }) => (
                 <tr key={s.ticker}>
                   <td className="mcs-co-cell">
                     <a className="vx-co" href={napkinUrl(s.ticker)} target="_blank" rel="noopener noreferrer">
@@ -688,14 +645,12 @@ function PortfolioHits({
                   <td className="num">
                     <Ret n={s.ret_1y} />
                   </td>
-                  <ReviewScoreCells r={sc} onOpen={(row, kind) => setScoreDrawer({ row, kind })} />
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      <ReviewScoreDrawer drawer={scoreDrawer} onClose={closeScoreDrawer} />
     </div>
   );
 }
@@ -1212,7 +1167,6 @@ export function MicrocapSectorsPanel() {
                           from="top"
                           onClose={() => setSel(null)}
                           scoresRefresh={scoresRefresh}
-                          scanRunning={topScanRunning || topScanning}
                         />
                       ) : null}
                     </li>
