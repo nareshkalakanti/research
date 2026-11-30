@@ -190,37 +190,20 @@ function StocksBelow({
   minN,
   minMcap,
   maxMcap,
-  from,
   onClose,
-  scoresRefresh = 0,
 }: {
   sel: Sel;
   board: MicrocapBoardFilter;
   minN: number;
   minMcap: number;
   maxMcap: number;
-  /** Top / Board: load saved scores only. Top Scan (toolbar) queues scoring for all. */
-  from: "board" | "top";
   onClose: () => void;
-  /** Bumped when Top Scan finishes queueing so open tables refresh. */
-  scoresRefresh?: number;
 }) {
   const [data, setData] = useState<StocksData | null>(null);
-  const [scores, setScores] = useState<Record<string, ReviewScoreRow>>({});
-  const [scoreMeta, setScoreMeta] = useState<{
-    total: number;
-    scored: number;
-    missing: number;
-    job: { running: boolean; total: number; done: number; failed: number } | null;
-    paused: string | null;
-  } | null>(null);
-  const [scorePoll, setScorePoll] = useState(0);
 
   useEffect(() => {
     let live = true;
     setData(null);
-    setScores({});
-    setScoreMeta(null);
     const sp = new URLSearchParams({
       view: "stocks",
       sector: sel.sector,
@@ -251,74 +234,6 @@ function StocksBelow({
     };
   }, [sel.sector, sel.industry, sel.side, board, minN, minMcap, maxMcap]);
 
-  const tickers = useMemo(
-    () => (data?.ok ? data.stocks.map((s) => s.ticker.toUpperCase()) : []),
-    [data],
-  );
-  const tickerKey = tickers.join(",");
-
-  useEffect(() => {
-    if (!tickerKey) return;
-    let live = true;
-    const list = tickerKey.split(",");
-    // Saved scores only — Top toolbar Scan queues scoring for all High leaves.
-    void fetch("/api/watchlist/scores", {
-      method: "POST",
-      cache: "no-store",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tickers: list, all: list }),
-    })
-      .then((r) => r.json())
-      .then(
-        (j: {
-          ok?: boolean;
-          scores?: Record<string, ReviewScoreRow>;
-          total?: number;
-          scored?: number;
-          missing?: number;
-          job?: { running: boolean; total: number; done: number; failed: number } | null;
-          screener_paused_until?: string | null;
-        }) => {
-          if (!live || !j.ok) return;
-          setScores(j.scores ?? {});
-          setScoreMeta({
-            total: j.total ?? list.length,
-            scored: j.scored ?? 0,
-            missing: j.missing ?? 0,
-            job: j.job ?? null,
-            paused: j.screener_paused_until ?? null,
-          });
-        },
-      )
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [tickerKey, scorePoll, scoresRefresh]);
-
-  useEffect(() => {
-    if (scoresRefresh == null || scoresRefresh <= 0) return;
-    setScorePoll((n) => n + 1);
-  }, [scoresRefresh]);
-
-  const scoreJobRunning = !!scoreMeta?.job?.running;
-  useEffect(() => {
-    // Poll while a Top Scan job is running so open tables fill in.
-    if (!scoreJobRunning && !(scoreMeta && scoreMeta.missing > 0 && scoreMeta.paused)) return;
-    const t = window.setTimeout(() => setScorePoll((n) => n + 1), scoreJobRunning ? 8_000 : 30_000);
-    return () => window.clearTimeout(t);
-  }, [scoreJobRunning, scoreMeta, scorePoll]);
-
-  const ratingCounts = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const t of tickers) {
-      const r = scores[t];
-      const key = !r || r.scored < 0 ? "Not scored" : r.rating;
-      m.set(key, (m.get(key) ?? 0) + 1);
-    }
-    return m;
-  }, [tickers, scores]);
-
   const title =
     sel.industry == null
       ? sel.sector
@@ -339,20 +254,6 @@ function StocksBelow({
           Close
         </button>
       </div>
-      {data?.ok && data.stocks.length && from === "top" && scoreMeta && tickers.length ? (
-        <div className="mcs-score-top" aria-label="Portfolio metrics">
-          <div className="mcs-rating-boxes" role="group" aria-label="Final rating counts">
-            <span className="mcs-rating-boxes-label">Final rating</span>
-            {["Excellent", "Good", "Average", "Poor", "Incomplete", "No data", "Not scored"]
-              .filter((o) => (ratingCounts.get(o) ?? 0) > 0)
-              .map((o) => (
-                <span key={o} className="mcs-rating-box">
-                  {o} <em>{ratingCounts.get(o)}</em>
-                </span>
-              ))}
-          </div>
-        </div>
-      ) : null}
       {!data ? (
         <p className="vx-empty">Loading stocks…</p>
       ) : !data.ok ? (
@@ -414,15 +315,13 @@ const PORTFOLIO_RATING_RANK: Record<PortfolioRating, number> = {
   Average: 2,
 };
 
-/** Top Scan hits that landed Excellent / Good / Average. */
+/** Top names with a saved Excellent / Good / Average score. */
 function PortfolioHits({
   topHighRows,
   board,
   minN,
   minMcap,
   maxMcap,
-  scoresRefresh = 0,
-  scanRunning = false,
 }: {
   topHighRows: {
     sector: string;
@@ -434,14 +333,11 @@ function PortfolioHits({
   minN: number;
   minMcap: number;
   maxMcap: number;
-  scoresRefresh?: number;
-  scanRunning?: boolean;
 }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stocks, setStocks] = useState<MicrocapStockRow[]>([]);
   const [scores, setScores] = useState<Record<string, ReviewScoreRow>>({});
-  const [scorePoll, setScorePoll] = useState(0);
   const [ratingFilter, setRatingFilter] = useState<"all" | PortfolioRating>("all");
 
   const leafKey = useMemo(
@@ -517,13 +413,7 @@ function PortfolioHits({
     return () => {
       live = false;
     };
-  }, [leafKey, board, minN, minMcap, maxMcap, scorePoll, scoresRefresh, topHighRows]);
-
-  useEffect(() => {
-    if (!scanRunning) return;
-    const t = window.setTimeout(() => setScorePoll((n) => n + 1), 8_000);
-    return () => window.clearTimeout(t);
-  }, [scanRunning, scorePoll, scoresRefresh]);
+  }, [leafKey, board, minN, minMcap, maxMcap, topHighRows]);
 
   const hits = useMemo(() => {
     const rows = stocks
@@ -570,7 +460,7 @@ function PortfolioHits({
           <span className="vx-hint">
             {" "}
             ·{" "}
-            Excellent / Good / Average from Top Scan
+            Excellent / Good / Average from saved scores
             {hits.length ? ` · ${hits.length.toLocaleString("en-IN")}` : ""}
           </span>
         </span>
@@ -597,16 +487,14 @@ function PortfolioHits({
         </div>
       </div>
       {loading ? (
-        <p className="vx-empty">Loading Top Scan scores…</p>
+        <p className="vx-empty">Loading scores…</p>
       ) : error ? (
         <p className="vx-empty vx-msg--err">{error}</p>
       ) : !topHighRows.length ? (
         <p className="vx-empty">No Top High leaves in this band.</p>
       ) : !hits.length ? (
         <p className="vx-empty">
-          {scanRunning
-            ? "Scan running — Excellent / Good / Average will show here as scores land."
-            : "No Excellent / Good / Average yet. Run Scan on Top first."}
+          No Excellent / Good / Average scores yet for these names.
         </p>
       ) : !shown.length ? (
         <p className="vx-empty">No names in this rating.</p>
@@ -669,19 +557,8 @@ export function MicrocapSectorsPanel() {
   const [boardLoading, setBoardLoading] = useState(true);
   const [sel, setSel] = useState<Sel | null>(null);
   const [limit, setLimit] = useState(7);
-  /** Board · Top High leaves · Portfolio = Excellent/Good/Average after Scan. */
+  /** Board · Top High leaves · Portfolio = saved Excellent/Good/Average. */
   const [panelTab, setPanelTab] = useState<"board" | "top" | "portfolio">("top");
-  const [topScanning, setTopScanning] = useState(false);
-  const [topScanTickers, setTopScanTickers] = useState<string[]>([]);
-  const [topScanMeta, setTopScanMeta] = useState<{
-    total: number;
-    scored: number;
-    missing: number;
-    job: { running: boolean; total: number; done: number; failed: number } | null;
-    paused: string | null;
-  } | null>(null);
-  const [topScanPoll, setTopScanPoll] = useState(0);
-  const [scoresRefresh, setScoresRefresh] = useState(0);
 
   const commitCaps = useCallback(() => {
     const max = Math.max(1, parseCap(maxCap, 1000));
@@ -826,112 +703,6 @@ export function MicrocapSectorsPanel() {
       ? `₹${minMcapClamped.toLocaleString("en-IN")}–${maxMcap.toLocaleString("en-IN")} Cr`
       : `≤ ₹${maxMcap.toLocaleString("en-IN")} Cr`;
 
-  const refreshTopScanMeta = useCallback(async (tickers: string[], queue: boolean) => {
-    if (!tickers.length) return;
-    try {
-      const j = (await fetch("/api/watchlist/scores", {
-        method: "POST",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tickers, all: tickers, ...(queue ? { score: true } : {}) }),
-      }).then((res) => res.json())) as {
-        ok?: boolean;
-        missing?: number;
-        scored?: number;
-        total?: number;
-        job?: { running: boolean; total: number; done: number; failed: number } | null;
-        screener_paused_until?: string | null;
-        error?: string;
-      };
-      if (!j.ok) return;
-      setTopScanMeta({
-        total: j.total ?? tickers.length,
-        scored: j.scored ?? 0,
-        missing: j.missing ?? 0,
-        job: j.job ?? null,
-        paused: j.screener_paused_until ?? null,
-      });
-      if (queue) setScoresRefresh((n) => n + 1);
-    } catch {
-      /* ignore poll errors */
-    }
-  }, []);
-
-  const scanAllTop = useCallback(async () => {
-    if (!topHighRows.length || topScanning) return;
-    setTopScanning(true);
-    setTopScanMeta(null);
-    try {
-      const lists = await Promise.all(
-        topHighRows.map(async (r) => {
-          const sp = new URLSearchParams({
-            view: "stocks",
-            sector: r.sector,
-            industry: r.industry,
-            board,
-            minN: String(minN),
-            minMcap: String(minMcapClamped),
-            maxMcap: String(maxMcap),
-          });
-          const j = (await fetch(`/api/microcap?${sp}`, { cache: "no-store" }).then((res) =>
-            res.json(),
-          )) as StocksData;
-          return j.ok ? j.stocks.map((s) => s.ticker.toUpperCase()) : [];
-        }),
-      );
-      const all = [...new Set(lists.flat())];
-      if (!all.length) {
-        setTopScanMeta({
-          total: 0,
-          scored: 0,
-          missing: 0,
-          job: null,
-          paused: null,
-        });
-        return;
-      }
-      setTopScanTickers(all);
-      await refreshTopScanMeta(all, true);
-    } finally {
-      setTopScanning(false);
-    }
-  }, [topHighRows, topScanning, board, minN, minMcapClamped, maxMcap, refreshTopScanMeta]);
-
-  const topScanRunning = !!topScanMeta?.job?.running;
-  useEffect(() => {
-    if ((panelTab !== "top" && panelTab !== "portfolio") || !topScanTickers.length) return;
-    if (!topScanRunning && !(topScanMeta && topScanMeta.missing > 0 && topScanMeta.paused)) return;
-    const t = window.setTimeout(() => setTopScanPoll((n) => n + 1), topScanRunning ? 8_000 : 30_000);
-    return () => window.clearTimeout(t);
-  }, [panelTab, topScanTickers, topScanRunning, topScanMeta, topScanPoll]);
-
-  useEffect(() => {
-    if ((panelTab !== "top" && panelTab !== "portfolio") || !topScanTickers.length || topScanPoll === 0) return;
-    void refreshTopScanMeta(topScanTickers, false);
-  }, [topScanPoll, panelTab, topScanTickers, refreshTopScanMeta]);
-
-  const topFillTotal = topScanMeta?.total ?? topScanTickers.length;
-  const topFillScored = topScanMeta?.scored ?? 0;
-  const topFillLeft = topScanMeta?.missing ?? Math.max(0, topFillTotal - topFillScored);
-  const topFillPct = topFillTotal > 0 ? Math.round((topFillScored / topFillTotal) * 100) : 0;
-  const topFillEtaMin = Math.max(1, Math.round(topFillLeft / 2));
-  const topFillNote = !topScanMeta
-    ? topScanning
-      ? "Collecting Top High names…"
-      : null
-    : topFillTotal === 0
-      ? "No names to scan in Top"
-      : topFillLeft === 0
-        ? "All metrics filled"
-        : topScanMeta.paused
-          ? `Screener paused until ${new Date(topScanMeta.paused).toLocaleTimeString("en-IN", {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}`
-          : topScanRunning
-            ? `${topFillLeft.toLocaleString("en-IN")} left · ~2/min (~${topFillLeft >= 120 ? `${Math.round(topFillLeft / 120)} h` : `${topFillEtaMin} min`})`
-            : `${topFillLeft.toLocaleString("en-IN")} not scored yet`;
-
   return (
     <section className="vx mcs">
       <header className="vx-head mcs-head">
@@ -942,9 +713,9 @@ export function MicrocapSectorsPanel() {
           </h2>
           <p className="vx-hint mcs-lede">
             {panelTab === "top"
-              ? "High leaf of each positive sector, ordered by sector 12M. Scan scores all Top names; click a row for the list."
+              ? "High leaf of each positive sector, ordered by sector 12M. Click a row for the list."
               : panelTab === "portfolio"
-                ? "Excellent, Good, and Average names from Top Scan — sorted by rating, then total score."
+                ? "Excellent, Good, and Average names from saved scores — sorted by rating, then total score."
                 : "One rail per sector — 12M, High / Low, then every leaf. Click any name for the list."}
           </p>
         </div>
@@ -1062,50 +833,12 @@ export function MicrocapSectorsPanel() {
             ))}
           </select>
         </label>
-        {panelTab === "top" ? (
-          <button
-            type="button"
-            className="vx-btn vx-btn--scan"
-            disabled={topScanning || !topHighRows.length || boardLoading}
-            onClick={() => void scanAllTop()}
-            title="Score every company in Top High leaves (portfolio metrics)"
-          >
-            {topScanning ? "Scanning…" : "Scan"}
-          </button>
-        ) : null}
         <span className="vx-hint mcs-meta">
           Sector / leaf avg = equal-weight raw 12M · High / Low = named leaves
           {data?.ok ? ` · ${mcapHint} · ${data.stocks_with_return.toLocaleString("en-IN")} names` : ""}
           {boardLoading ? (data ? " · updating…" : " · computing…") : ""}
         </span>
       </div>
-
-      {(panelTab === "top" || panelTab === "portfolio") && (topScanMeta || topScanning) ? (
-        <div className="mcs-score-progress mcs-score-progress--toolbar" role="status" aria-label="Top Scan progress">
-          <div className="mcs-score-progress-head">
-            <span>
-              <b>Metrics fill</b>{" "}
-              {topFillTotal > 0
-                ? `${topFillScored.toLocaleString("en-IN")} of ${topFillTotal.toLocaleString("en-IN")}`
-                : "—"}
-              {topFillTotal > 0 ? (
-                <em className="mcs-score-progress-pct"> · {topFillPct}%</em>
-              ) : null}
-            </span>
-            <span className="mcs-score-progress-note">{topFillNote}</span>
-          </div>
-          <div
-            className={`mcs-score-bar${topScanRunning || topScanning ? " mcs-score-bar--run" : ""}${topFillLeft === 0 && topFillTotal > 0 ? " mcs-score-bar--done" : ""}`}
-            aria-valuenow={topFillPct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            role="progressbar"
-            aria-label={`Metrics filled ${topFillPct}%`}
-          >
-            <span style={{ width: `${topFillPct}%` }} />
-          </div>
-        </div>
-      ) : null}
 
       {!data ? (
         <div className="vx-card vx-empty">Computing 12-month returns…</div>
@@ -1118,8 +851,6 @@ export function MicrocapSectorsPanel() {
           minN={minN}
           minMcap={minMcapClamped}
           maxMcap={maxMcap}
-          scoresRefresh={scoresRefresh}
-          scanRunning={topScanRunning || topScanning}
         />
       ) : panelTab === "top" ? (
         !topHighRows.length ? (
@@ -1164,9 +895,7 @@ export function MicrocapSectorsPanel() {
                           minN={minN}
                           minMcap={minMcapClamped}
                           maxMcap={maxMcap}
-                          from="top"
                           onClose={() => setSel(null)}
-                          scoresRefresh={scoresRefresh}
                         />
                       ) : null}
                     </li>
@@ -1191,7 +920,6 @@ export function MicrocapSectorsPanel() {
                     minN={minN}
                     minMcap={minMcapClamped}
                     maxMcap={maxMcap}
-                    from="board"
                     onClose={() => setSel(null)}
                   />
                 ) : null}
