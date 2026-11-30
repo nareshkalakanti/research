@@ -37,11 +37,6 @@ function sharePct(n: number | null | undefined): string {
   return `${n.toFixed(1)}%`;
 }
 
-function scoreNum(v: number | null | undefined): string {
-  if (v == null || !Number.isFinite(v)) return "—";
-  return Number.isInteger(v) ? String(v) : v.toFixed(1);
-}
-
 /** Industry with sector under it — same pattern as Price Action. */
 function IndustryCell({ sector, industry }: { sector: string | null | undefined; industry: string | null | undefined }) {
   const label = industry || sector || "—";
@@ -225,7 +220,6 @@ function StocksBelow({
   scanRunning?: boolean;
 }) {
   const [data, setData] = useState<StocksData | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
   const [scores, setScores] = useState<Record<string, ReviewScoreRow>>({});
   const [scoreMeta, setScoreMeta] = useState<{
     total: number;
@@ -271,7 +265,7 @@ function StocksBelow({
     return () => {
       live = false;
     };
-  }, [sel.sector, sel.industry, sel.side, board, minN, minMcap, maxMcap, reloadToken]);
+  }, [sel.sector, sel.industry, sel.side, board, minN, minMcap, maxMcap]);
 
   const tickers = useMemo(
     () => (data?.ok ? data.stocks.map((s) => s.ticker.toUpperCase()) : []),
@@ -330,12 +324,6 @@ function StocksBelow({
     const t = window.setTimeout(() => setScorePoll((n) => n + 1), scoreJobRunning ? 8_000 : 30_000);
     return () => window.clearTimeout(t);
   }, [scoreJobRunning, scoreMeta, scorePoll]);
-
-  useEffect(() => {
-    const onFilled = () => setReloadToken((n) => n + 1);
-    window.addEventListener("mcs-div-filled", onFilled);
-    return () => window.removeEventListener("mcs-div-filled", onFilled);
-  }, []);
 
   const ratingCounts = useMemo(() => {
     const m = new Map<string, number>();
@@ -404,9 +392,6 @@ function StocksBelow({
                 <th className="num" title="Share of directors also seated on other listed boards">
                   Ext %
                 </th>
-                <th className="num" title="Governance Map board score">
-                  Board
-                </th>
                 {PORTFOLIO_SCORE_HEADERS.map((h) => (
                   <th key={h.label} className={h.num ? "num" : undefined} title={h.title}>
                     {h.label}
@@ -442,7 +427,6 @@ function StocksBelow({
                     </td>
                     <td className="num">{s.larger_connected_companies}</td>
                     <td className="num">{sharePct(s.external_share_pct)}</td>
-                    <td className="num">{scoreNum(s.board_score)}</td>
                     <ReviewScoreCells
                       r={sc && sc.scored >= 0 ? sc : null}
                       pending={
@@ -493,7 +477,7 @@ function PortfolioHits({
   maxMcap: number;
   scoresRefresh?: number;
   scanRunning?: boolean;
-  /** portfolio = rating/total; gov = Larger Cos → Ext Dir Share → Board */
+  /** portfolio = rating/total; gov = Larger Cos → Ext Dir Share */
   sortMode?: "portfolio" | "gov";
 }) {
   const [loading, setLoading] = useState(true);
@@ -609,7 +593,6 @@ function PortfolioHits({
         (a, b) =>
           b.stock.larger_connected_companies - a.stock.larger_connected_companies ||
           (b.stock.external_share_pct ?? -1) - (a.stock.external_share_pct ?? -1) ||
-          (b.stock.board_score ?? -1) - (a.stock.board_score ?? -1) ||
           PORTFOLIO_RATING_RANK[a.rating] - PORTFOLIO_RATING_RANK[b.rating] ||
           b.score.total - a.score.total ||
           a.stock.name.localeCompare(b.stock.name),
@@ -648,7 +631,7 @@ function PortfolioHits({
             {" "}
             ·{" "}
             {sortMode === "gov"
-              ? "Same Top Scan hits, ordered by Larger Cos → Ext Dir Share → Board"
+              ? "Same Top Scan hits, ordered by Larger Cos → Ext Dir Share"
               : "Excellent / Good / Average from Top Scan"}
             {hits.length ? ` · ${hits.length.toLocaleString("en-IN")}` : ""}
           </span>
@@ -711,9 +694,6 @@ function PortfolioHits({
                     <th className="num" title="Share of directors also seated on other listed boards">
                       Ext %
                     </th>
-                    <th className="num" title="Governance Map board score">
-                      Board
-                    </th>
                   </>
                 ) : null}
                 {PORTFOLIO_SCORE_HEADERS.map((h) => (
@@ -752,7 +732,6 @@ function PortfolioHits({
                     <>
                       <td className="num">{s.larger_connected_companies}</td>
                       <td className="num">{sharePct(s.external_share_pct)}</td>
-                      <td className="num">{scoreNum(s.board_score)}</td>
                     </>
                   ) : null}
                   <ReviewScoreCells r={sc} onOpen={(row, kind) => setScoreDrawer({ row, kind })} />
@@ -782,10 +761,6 @@ export function MicrocapSectorsPanel() {
   const [limit, setLimit] = useState(7);
   /** Board · Top High leaves · Portfolio / Gov rank = Excellent/Good/Average after Scan. */
   const [panelTab, setPanelTab] = useState<"board" | "top" | "portfolio" | "gov">("top");
-  const [missingDivN, setMissingDivN] = useState<number | null>(null);
-  const [fillingDiv, setFillingDiv] = useState(false);
-  const [fillDivMsg, setFillDivMsg] = useState<string | null>(null);
-  const [divFillDone, setDivFillDone] = useState(false);
   const [topScanning, setTopScanning] = useState(false);
   const [topScanTickers, setTopScanTickers] = useState<string[]>([]);
   const [topScanMeta, setTopScanMeta] = useState<{
@@ -810,20 +785,6 @@ export function MicrocapSectorsPanel() {
     const id = window.setTimeout(commitCaps, 700);
     return () => window.clearTimeout(id);
   }, [commitCaps]);
-
-  const refreshMissingDiv = useCallback(() => {
-    void fetch(
-      `/api/microcap?view=missing-div&board=${board}&minMcap=${minMcapClamped}&maxMcap=${maxMcap}`,
-      { cache: "no-store" },
-    )
-      .then((r) => r.json())
-      .then((j: { ok?: boolean; missing?: unknown[] }) => {
-        if (j?.ok && Array.isArray(j.missing)) setMissingDivN(j.missing.length);
-      })
-      .catch(() => {
-        /* ignore */
-      });
-  }, [board, minMcapClamped, maxMcap]);
 
   useEffect(() => {
     let live = true;
@@ -851,12 +812,6 @@ export function MicrocapSectorsPanel() {
   }, [board, minN, minMcapClamped, maxMcap]);
 
   useEffect(() => {
-    setDivFillDone(false);
-    setFillDivMsg(null);
-    refreshMissingDiv();
-  }, [refreshMissingDiv]);
-
-  useEffect(() => {
     setSel(null);
   }, [panelTab]);
 
@@ -876,118 +831,6 @@ export function MicrocapSectorsPanel() {
       return null;
     });
   }, [data]);
-
-  const fillAllMissingDiv = async () => {
-    if (fillingDiv) return;
-    setFillingDiv(true);
-    setFillDivMsg("Finding names missing div yield…");
-    let filled = 0;
-    let tried = 0;
-    let failed = 0;
-    let still = 0;
-    const BATCH = 12;
-    const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
-
-    type FillJson = {
-      ok?: boolean;
-      error?: string;
-      tried?: number;
-      filled?: number;
-      failed?: number;
-      still_missing?: number;
-    };
-
-    const postTickers = async (
-      tickers: Array<{ ticker: string; name: string }>,
-    ): Promise<FillJson> => {
-      let lastErr: unknown;
-      for (let attempt = 0; attempt < 4; attempt += 1) {
-        try {
-          const res = await fetch("/api/microcap", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              action: "fill-div",
-              board,
-              minMcap: minMcapClamped,
-              maxMcap,
-              tickers,
-            }),
-          });
-          const j = (await res.json()) as FillJson;
-          if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
-          return j;
-        } catch (e) {
-          lastErr = e;
-          const msg = e instanceof Error ? e.message : String(e);
-          const transient =
-            msg === "Failed to fetch" ||
-            msg.includes("NetworkError") ||
-            /fetch/i.test(msg);
-          if (!transient || attempt === 3) break;
-          setFillDivMsg(`Network hiccup — retrying batch (${attempt + 1}/3)…`);
-          await sleep(800 * (attempt + 1));
-        }
-      }
-      throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
-    };
-
-    try {
-      const listRes = await fetch(
-        `/api/microcap?view=missing-div&board=${board}&minMcap=${minMcapClamped}&maxMcap=${maxMcap}`,
-        { cache: "no-store" },
-      );
-      const listJ = (await listRes.json()) as {
-        ok?: boolean;
-        error?: string;
-        missing?: Array<{ ticker: string; name: string }>;
-      };
-      if (!listRes.ok || listJ.ok === false) throw new Error(listJ.error || `HTTP ${listRes.status}`);
-      const queue = Array.isArray(listJ.missing) ? listJ.missing : [];
-      setMissingDivN(queue.length);
-      if (!queue.length) {
-        setFillDivMsg("Nothing missing");
-        setDivFillDone(true);
-        return;
-      }
-
-      for (let i = 0; i < queue.length; i += BATCH) {
-        const chunk = queue.slice(i, i + BATCH);
-        const left = queue.length - i;
-        setFillDivMsg(
-          `Pulling div yields… ${tried ? `${tried} tried · ${filled} filled` : "starting"}` +
-            ` · ${left.toLocaleString("en-IN")} left`,
-        );
-        const j = await postTickers(chunk);
-        tried += j.tried ?? 0;
-        filled += j.filled ?? 0;
-        failed += j.failed ?? 0;
-        still += j.still_missing ?? 0;
-        setMissingDivN(Math.max(0, queue.length - (i + chunk.length)));
-        await sleep(100);
-      }
-
-      setMissingDivN(0);
-      setFillDivMsg(
-        `Done · filled ${filled} of ${tried}` +
-          (still ? ` · ${still} have no yield on Tickertape` : "") +
-          (failed ? ` · ${failed} failed` : ""),
-      );
-      setDivFillDone(true);
-      window.dispatchEvent(new Event("mcs-div-filled"));
-      refreshMissingDiv();
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setFillDivMsg(
-        msg === "Failed to fetch"
-          ? `Paused after network drop · ${tried} done — click Fill to continue`
-          : msg,
-      );
-      refreshMissingDiv();
-    } finally {
-      setFillingDiv(false);
-    }
-  };
 
   const pick = (next: Sel) => {
     setSel((cur) => (sameSel(cur, next) ? null : next));
@@ -1157,7 +1000,7 @@ export function MicrocapSectorsPanel() {
               : panelTab === "portfolio"
                 ? "Excellent, Good, and Average names from Top Scan — sorted by rating, then total score."
                 : panelTab === "gov"
-                  ? "Same Top Scan portfolio, ordered by Larger Cos → Ext Dir Share → Board."
+                  ? "Same Top Scan portfolio, ordered by Larger Cos → Ext Dir Share."
                   : "One rail per sector — 12M, High / Low, then every leaf. Click any name for the list."}
           </p>
         </div>
@@ -1268,22 +1111,10 @@ export function MicrocapSectorsPanel() {
             {topScanning ? "Scanning…" : "Scan"}
           </button>
         ) : null}
-        {missingDivN != null && missingDivN > 0 && !divFillDone ? (
-          <button
-            type="button"
-            className="vx-btn"
-            disabled={fillingDiv}
-            onClick={() => void fillAllMissingDiv()}
-            title="Pull Tickertape dividend yield for every name on this board still missing it"
-          >
-            {fillingDiv ? "Filling div yields…" : `Fill ${missingDivN.toLocaleString("en-IN")} missing div yields`}
-          </button>
-        ) : null}
         <span className="vx-hint mcs-meta">
           Sector / leaf avg = equal-weight raw 12M · High / Low = named leaves
           {data?.ok ? ` · ${mcapHint} · ${data.stocks_with_return.toLocaleString("en-IN")} names` : ""}
           {boardLoading ? (data ? " · updating…" : " · computing…") : ""}
-          {fillDivMsg ? ` · ${fillDivMsg}` : ""}
         </span>
       </div>
 

@@ -172,10 +172,6 @@ export function GovernanceIntelligencePanel() {
       "total_directors",
       "external_share_pct",
       "board_score",
-      "revenue_cagr",
-      "roce",
-      "eps_cagr",
-      "score",
       "scored",
       "sc",
       "tv",
@@ -199,10 +195,6 @@ export function GovernanceIntelligencePanel() {
           row.total_directors,
           row.external_share_pct,
           row.board_score,
-          row.revenue_cagr,
-          row.roce,
-          row.eps_cagr,
-          row.score,
           row.scored ? 1 : 0,
           row.sc,
           row.tv,
@@ -226,8 +218,7 @@ export function GovernanceIntelligencePanel() {
         <div>
           <h2>Governance Intelligence</h2>
           <p className="vx-hint">
-            Find smaller listed companies with unusually strong boards. Final rank = summed ranks of larger-company links,
-            external director share and board score.
+            Find smaller listed companies with unusually strong boards. Ranked by board score (highest first).
           </p>
         </div>
         {stats ? (
@@ -240,9 +231,6 @@ export function GovernanceIntelligencePanel() {
             </span>
             <span>
               <strong>{filteredStats.with_board_score.toLocaleString()}</strong> with board score
-            </span>
-            <span>
-              <strong>{filteredStats.with_financials.toLocaleString()}</strong> with financial overlay
             </span>
           </div>
         ) : null}
@@ -336,10 +324,6 @@ export function GovernanceIntelligencePanel() {
               <th>Larger Cos</th>
               <th>Ext Dir Share</th>
               <th>Board</th>
-              <th>Revenue CAGR</th>
-              <th>ROCE</th>
-              <th>EPS CAGR</th>
-              <th>Total</th>
             </tr>
           </thead>
           <tbody>
@@ -373,15 +357,11 @@ export function GovernanceIntelligencePanel() {
                   {pct(r.external_share_pct)}
                 </td>
                 <td className="num">{scoreNum(r.board_score)}</td>
-                <td className={`num ${(r.revenue_cagr ?? 0) < 0 ? "neg" : ""}`}>{pct(r.revenue_cagr)}</td>
-                <td className={`num ${(r.roce ?? 0) < 0 ? "neg" : ""}`}>{pct(r.roce)}</td>
-                <td className={`num ${(r.eps_cagr ?? 0) < 0 ? "neg" : ""}`}>{pct(r.eps_cagr)}</td>
-                <td className="num">{r.score ?? "—"}</td>
               </tr>
             ))}
             {!loading && !rows.length ? (
               <tr>
-                <td colSpan={11} className="govi-empty">
+                <td colSpan={7} className="govi-empty">
                   No companies match.
                 </td>
               </tr>

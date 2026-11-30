@@ -208,22 +208,15 @@ export function loadGovernanceIntelligence(
 
   const scored = rows0.filter((row) => row.board_score != null);
 
-  const largeConnRank = rankBy(scored, (row) => row.larger_connected_companies);
-  const shareRank = rankBy(scored, (row) => row.external_share_pct ?? -1);
   const boardRank = rankBy(scored, (row) => row.board_score ?? -1);
 
   const ranked = scored
     .map((row) => ({
       ...row,
       scored: true,
-      score: largeConnRank.get(row)! + shareRank.get(row)! + boardRank.get(row)!,
+      score: boardRank.get(row)!,
     }))
-    .sort(
-      (a, b) =>
-        (a.score ?? 1e9) - (b.score ?? 1e9) ||
-        (b.board_score ?? -1) - (a.board_score ?? -1) ||
-        (b.market_cap_cr ?? -1) - (a.market_cap_cr ?? -1),
-    )
+    .sort((a, b) => (a.score ?? 1e9) - (b.score ?? 1e9) || (b.market_cap_cr ?? -1) - (a.market_cap_cr ?? -1))
     .map((row, i) => ({ ...row, rank: i + 1 }));
 
   const rankedByTicker = new Map(ranked.map((row) => [row.ticker, row]));
