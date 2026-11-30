@@ -6,6 +6,7 @@ import {
 } from "./company-network";
 import { companyBoardScoresForTickers } from "./governance-map";
 import { BRIDGE_TINY_MAX_CR } from "./gov-score";
+import { loadHoldings } from "./holdings";
 import { loadMetricsMap } from "./metrics";
 import { idxOnOrBefore } from "./price-action-rules";
 import { cachedRotationCloses } from "./rotation-bars";
@@ -31,7 +32,10 @@ import { valueLegsForTickers, type ValueNa } from "./value-tools";
 /** Microcap board for the sector-return table (≤ this market cap). */
 export const MICROCAP_SECTOR_MAX_CR = 1000;
 
-export type MicrocapBoardFilter = "all" | "main" | "sme";
+export type MicrocapBoardFilter = "all" | "main" | "sme" | "NSE" | "NSE SME" | "BSE" | "BSE SME";
+
+/** Exchange boards the Micro Monopolies filter can pick exactly. */
+export const MICROCAP_EXCHANGES = ["NSE", "NSE SME", "BSE", "BSE SME"] as const;
 
 /** Value-style ranks inside the Top/Bot pocket or sector set (lower total = better). */
 export type MicrocapValueRanks = {
@@ -78,12 +82,25 @@ export type MicrocapSectorBoard = {
   stocks_in_universe: number;
   /** Names placed via Screener.in sector › leaf (same map as Screener.in tab). */
   screener_n: number;
+  /** In-band names with a sector, per exchange (before the board filter). */
+  board_counts: Record<string, number>;
+  /** Screener.in industries of personal holdings. */
+  holdings_industries: string[];
   as_of: string | null;
 };
 
 function isSmeMarket(market: string | null | undefined): boolean {
   const m = (market || "").toUpperCase();
   return m.includes("SME") || m.includes("EMERGE");
+}
+
+/** all · main / sme (legacy) · exact NSE / NSE SME / BSE / BSE SME. */
+function boardMatch(board: MicrocapBoardFilter, market: string | null | undefined): boolean {
+  if (board === "all") return true;
+  const sme = isSmeMarket(market);
+  if (board === "main") return !sme;
+  if (board === "sme") return sme;
+  return (market || "NSE").trim().toUpperCase() === board;
 }
 
 function mean(xs: number[]): number | null {
@@ -258,15 +275,15 @@ export function buildMicrocapSectorReturns(opts?: {
     closes: Array<{ date: string; close: number }>;
   };
   const cands: Cand[] = [];
+  const boardCounts: Record<string, number> = {};
   for (const [ticker, row] of metrics) {
     const mcap = row.market_cap_cr;
     if (mcap == null || !inMcapBand(mcap, minMcap, maxMcap)) continue;
-    const sme = isSmeMarket(row.market);
-    if (board === "main" && sme) continue;
-    if (board === "sme" && !sme) continue;
-
     const resolved = resolveSectorIndustry(ticker, screener);
     if (!resolved) continue;
+    const mk = (row.market || "NSE").trim().toUpperCase();
+    boardCounts[mk] = (boardCounts[mk] ?? 0) + 1;
+    if (!boardMatch(board, row.market)) continue;
     cands.push({
       ticker: ticker.toUpperCase(),
       sector: resolved.sector,
@@ -482,7 +499,23 @@ export function buildMicrocapSectorReturns(opts?: {
     stocks_in_universe: universe,
     screener_n: universe,
     as_of: asOf,
+    board_counts: boardCounts,
+    holdings_industries: holdingsIndustries(screener),
   };
+}
+
+/** Screener.in leaves of personal holdings (Micro Monopolies taxonomy). */
+function holdingsIndustries(screener: ReturnType<typeof loadScreenerIndustryMap>): string[] {
+  const out = new Set<string>();
+  try {
+    for (const h of loadHoldings()) {
+      const r = resolveSectorIndustry(h.ticker.toUpperCase(), screener);
+      if (r?.industry) out.add(r.industry);
+    }
+  } catch {
+    /* no holdings db */
+  }
+  return [...out].sort((a, b) => a.localeCompare(b));
 }
 
 export type MicrocapStockRow = {
@@ -584,9 +617,7 @@ export function listMicrocapStocks(opts: {
   for (const [ticker, row] of metrics) {
     const mcap = row.market_cap_cr;
     if (mcap == null || !inMcapBand(mcap, minMcap, maxMcap)) continue;
-    const sme = isSmeMarket(row.market);
-    if (board === "main" && sme) continue;
-    if (board === "sme" && !sme) continue;
+    if (!boardMatch(board, row.market)) continue;
     const resolved = resolveSectorIndustry(ticker, screener);
     if (!resolved) continue;
     cands.push({
@@ -843,9 +874,7 @@ export function listMicrocapRanking(opts?: {
   for (const [ticker, row] of metrics) {
     const mcap = row.market_cap_cr;
     if (mcap == null || !inMcapBand(mcap, minMcap, maxMcap)) continue;
-    const sme = isSmeMarket(row.market);
-    if (board === "main" && sme) continue;
-    if (board === "sme" && !sme) continue;
+    if (!boardMatch(board, row.market)) continue;
     const resolved = resolveSectorIndustry(ticker, screener);
     if (!resolved) continue;
     cands.push({
@@ -1087,9 +1116,7 @@ export function listMicrocapMissingDivYields(opts?: {
   for (const [ticker, row] of metrics) {
     const mcap = row.market_cap_cr;
     if (mcap == null || !inMcapBand(mcap, minMcap, maxMcap)) continue;
-    const sme = isSmeMarket(row.market);
-    if (board === "main" && sme) continue;
-    if (board === "sme" && !sme) continue;
+    if (!boardMatch(board, row.market)) continue;
     const resolved = resolveSectorIndustry(ticker, screener);
     if (!resolved) continue;
     const t = ticker.toUpperCase();

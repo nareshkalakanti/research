@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { MultiPick } from "@/components/FilterBar";
+import { ExchangeSeg, exchangeMatch, HoldingsIndustryCheck, MultiPick, type ExchangeId } from "@/components/FilterBar";
 import {
   MarketCapRangeBar,
   MCAP_RANGE_STEPS,
@@ -79,6 +79,7 @@ export function GovernanceIntelligencePanel() {
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [industries, setIndustries] = useState<string[]>([]);
+  const [exch, setExch] = useState<ExchangeId>("all");
   const [mcapMinIndex, setMcapMinIndex] = useState(0);
   const [mcapMaxIndex, setMcapMaxIndex] = useState(MCAP_DEFAULT_MAX > 0 ? MCAP_DEFAULT_MAX : 3);
   const [mcapExact, setMcapExact] = useState<McapExactBounds | null>({ minCr: 0, maxCr: 1000 });
@@ -136,12 +137,16 @@ export function GovernanceIntelligencePanel() {
       .map(([id, count]) => ({ id, label: id, count }))
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [allRows]);
-  const rows = useMemo(
+  const industryRows = useMemo(
     () =>
       !industries.length
         ? allRows
         : allRows.filter((row) => row.industry && industries.includes(row.industry)),
     [allRows, industries],
+  );
+  const rows = useMemo(
+    () => (exch === "all" ? industryRows : industryRows.filter((row) => exchangeMatch(row.market, exch))),
+    [industryRows, exch],
   );
   const stats = data?.stats;
   const filteredStats = useMemo(
@@ -287,14 +292,22 @@ export function GovernanceIntelligencePanel() {
           />
         </div>
 
-        <MultiPick
-          label="Industry"
-          allLabel="All industries"
-          values={industries}
-          onChange={setIndustries}
-          options={industryOptions}
-          searchable
-        />
+        <div className="govi-pick-row">
+          <MultiPick
+            label="Industry"
+            allLabel="All industries"
+            values={industries}
+            onChange={setIndustries}
+            options={industryOptions}
+            searchable
+          />
+          <HoldingsIndustryCheck
+            values={industries}
+            onChange={setIndustries}
+            available={industryOptions.map((o) => o.id)}
+          />
+          <ExchangeSeg value={exch} onChange={setExch} markets={industryRows.map((r) => r.market)} />
+        </div>
       </div>
 
       <div className="table-meta">

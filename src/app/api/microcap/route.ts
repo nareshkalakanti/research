@@ -6,6 +6,7 @@ import {
   listMicrocapMissingDivYields,
   listMicrocapRanking,
   listMicrocapStocks,
+  MICROCAP_EXCHANGES,
   type MicrocapBoardFilter,
 } from "@/lib/microcap-sector-returns";
 
@@ -14,6 +15,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 function parseBoard(raw: string): MicrocapBoardFilter {
+  const up = raw.trim().toUpperCase();
+  if ((MICROCAP_EXCHANGES as readonly string[]).includes(up)) return up as MicrocapBoardFilter;
   const v = raw.toLowerCase();
   return v === "main" || v === "sme" ? v : "all";
 }

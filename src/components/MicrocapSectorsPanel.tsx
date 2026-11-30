@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { MultiPick, Seg } from "@/components/FilterBar";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import {
   ReviewScoreCells,
@@ -43,6 +44,14 @@ function IndustryCell({ sector, industry }: { sector: string | null | undefined;
     </td>
   );
 }
+
+const EXCHANGE_OPTS: Array<{ id: MicrocapBoardFilter; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "NSE", label: "NSE" },
+  { id: "NSE SME", label: "NSE SME" },
+  { id: "BSE", label: "BSE" },
+  { id: "BSE SME", label: "BSE SME" },
+];
 
 /** Compact headers so Final rating stays on-screen without horizontal scroll. */
 const PORTFOLIO_SCORE_HEADERS: Array<{ label: string; title: string; num: boolean }> = [
@@ -694,6 +703,7 @@ function PortfolioHits({
 /** Micro Monopolies — Screener.in sectors with High / Low leaf by equal-weight 12M. */
 export function MicrocapSectorsPanel() {
   const [board, setBoard] = useState<MicrocapBoardFilter>("all");
+  const [industries, setIndustries] = useState<string[]>([]);
   const [minN, setMinN] = useState(2);
   const [minCap, setMinCap] = useState("");
   const [maxCap, setMaxCap] = useState(DEFAULT_MAX_CAP);
@@ -737,7 +747,7 @@ export function MicrocapSectorsPanel() {
     // Keep the previous board painted until the new band lands (no blank flash).
     // Do not clear sel / collapse "Show all" here — remapped after data lands.
     void fetch(
-      `/api/microcap?view=sectors&board=${board}&minN=${minN}&minMcap=${minMcapClamped}&maxMcap=${maxMcap}`,
+      `/api/microcap?view=sectors&board=${encodeURIComponent(board)}&minN=${minN}&minMcap=${minMcapClamped}&maxMcap=${maxMcap}`,
       { cache: "no-store" },
     )
       .then((r) => r.json())
@@ -789,10 +799,46 @@ export function MicrocapSectorsPanel() {
     return () => window.clearTimeout(t);
   }, [sel]);
 
+  const industryOptions = useMemo(() => {
+    if (!data?.ok) return [];
+    const counts = new Map<string, number>();
+    for (const s of data.sectors) {
+      for (const i of s.industries) {
+        if (!i.industry || i.industry === "Other") continue;
+        counts.set(i.industry, (counts.get(i.industry) ?? 0) + i.n);
+      }
+    }
+    return [...counts.entries()]
+      .map(([id, count]) => ({ id, label: id, count }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [data]);
+
+  const holdingsTarget = useMemo(() => {
+    if (!data?.ok) return [] as string[];
+    const allow = new Set(industryOptions.map((o) => o.id));
+    return (data.holdings_industries ?? []).filter((i) => allow.has(i));
+  }, [data, industryOptions]);
+  const holdingsOn =
+    holdingsTarget.length > 0 &&
+    industries.length === holdingsTarget.length &&
+    holdingsTarget.every((i) => industries.includes(i));
+
   const sectors = useMemo(() => {
     if (!data?.ok) return [];
-    return data.sectors;
-  }, [data]);
+    if (!industries.length) return data.sectors;
+    const pick = new Set(industries);
+    return data.sectors
+      .map((s) => {
+        const inds = s.industries.filter((i) => pick.has(i.industry));
+        return {
+          ...s,
+          industries: inds,
+          high: s.high && pick.has(s.high.industry) ? s.high : null,
+          low: s.low && pick.has(s.low.industry) ? s.low : null,
+        };
+      })
+      .filter((s) => s.industries.length > 0);
+  }, [data, industries]);
 
   /** Top tab: positive sectors (API rank) → each sector’s High industry. */
   const topHighRows = useMemo(() => {
@@ -972,28 +1018,47 @@ export function MicrocapSectorsPanel() {
             ))}
           </div>
         </label>
-        <label className="vx-field">
-          <span className="vx-label">Exchange</span>
-          <div className="mcs-seg" role="group" aria-label="Exchange board">
-            {(
-              [
-                ["all", "All"],
-                ["main", "Main board"],
-                ["sme", "SME"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={board === id ? "on" : ""}
-                aria-pressed={board === id}
-                onClick={() => setBoard(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </label>
+        <div className="mcs-filter-row">
+          <MultiPick
+            label="Industry"
+            allLabel="All industries"
+            values={industries}
+            onChange={setIndustries}
+            options={industryOptions}
+            searchable
+          />
+          <button
+            type="button"
+            className={`fb-toggle fb-hold-ind${holdingsOn ? " on" : ""}`}
+            aria-pressed={holdingsOn}
+            disabled={!holdingsTarget.length}
+            title={
+              holdingsTarget.length
+                ? holdingsOn
+                  ? "Showing your holdings' industries · click to clear"
+                  : `Select ${holdingsTarget.length} industries from your holdings`
+                : "No holdings industries on this board"
+            }
+            onClick={() => setIndustries(holdingsOn ? [] : holdingsTarget)}
+          >
+            <span className="fb-dot" aria-hidden />
+            My holdings
+            {holdingsTarget.length ? <span className="fb-n">{holdingsTarget.length.toLocaleString("en-IN")}</span> : null}
+          </button>
+          <Seg
+            label="Exchange"
+            value={board}
+            onChange={setBoard}
+            options={EXCHANGE_OPTS.map((e) => ({
+              ...e,
+              count: data?.ok
+                ? e.id === "all"
+                  ? Object.values(data.board_counts ?? {}).reduce((x, y) => x + y, 0)
+                  : data.board_counts?.[e.id] ?? 0
+                : undefined,
+            }))}
+          />
+        </div>
         <label className="vx-field vx-field--inline">
           <span className="vx-label">Min market cap</span>
           <input
