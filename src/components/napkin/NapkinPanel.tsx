@@ -261,9 +261,6 @@ export function NapkinPanel() {
               qtr={qtr}
               roe={parseDisplayedPct(napkinMetric(data.overview, "roe"))}
               roce={parseDisplayedPct(napkinMetric(data.overview, "roce"))}
-              revenueLabel={napkinMetric(data.overview, "revenue")}
-              revenueFyLabel={napkinMetric(data.overview, "rev_fy")}
-              mcapLabel={napkinMetric(data.overview, "mcap")}
               ebitdaMarginLabel={napkinMetric(data.financials, "ebitda_m")}
             />
 

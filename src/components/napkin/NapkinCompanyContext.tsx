@@ -17,9 +17,6 @@ export function NapkinCompanyContext({
   roe,
   roce,
   qtr,
-  revenueLabel,
-  revenueFyLabel,
-  mcapLabel,
   ebitdaMarginLabel,
 }: {
   /** Quarter data loaded once by the panel (shared with the P/E strip). */
@@ -29,9 +26,6 @@ export function NapkinCompanyContext({
   price: number | null;
   roe?: number | null;
   roce?: number | null;
-  revenueLabel?: string | null;
-  revenueFyLabel?: string | null;
-  mcapLabel?: string | null;
   ebitdaMarginLabel?: string | null;
 }) {
   const market = (exchange || "").trim() || null;
@@ -70,9 +64,6 @@ export function NapkinCompanyContext({
 
       <NapkinPortfolioEval
         ticker={ticker}
-        revenueLabel={revenueLabel}
-        revenueFyLabel={revenueFyLabel}
-        mcapLabel={mcapLabel}
         ebitdaMarginLabel={ebitdaMarginLabel}
       />
     </>

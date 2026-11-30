@@ -233,12 +233,18 @@ function payloadFromRow(
     llm_problem_solved?: string | null;
   },
 ): NapkinAboutPayload | null {
-  const about = pickAboutText({
+  const picked = pickAboutText({
     about: row.about ?? null,
     yf_about: row.yf_about,
     llm_about: row.llm_about,
     scraped_about: row.scraped_about,
   });
+  // Thin LLM summary but a fuller Yahoo description → show Yahoo's text.
+  const yf = (row.yf_about || "").trim();
+  const about =
+    picked && picked === (row.llm_about || "").trim() && wordCount(picked) < LLM_THIN_WORDS && wordCount(yf) > wordCount(picked)
+      ? yf
+      : picked;
   // Brands often live in Yahoo/scrape even when displayed about is a short LLM blurb.
   const brandCorpus = [
     row.yf_about,
@@ -299,6 +305,7 @@ type AboutSqlRow = {
   llm_who_uses: string | null;
   llm_where_used: string | null;
   llm_problem_solved: string | null;
+  llm_about_at: string | null;
   sector: string | null;
   sub_sector: string | null;
   headquarters: string | null;
@@ -323,6 +330,7 @@ function readAboutSqlRow(ticker: string): AboutSqlRow | null {
             `SELECT ticker, name, market, about, yf_about, scraped_about,
                     scraped_about_clean, llm_about,
                     llm_who_buys, llm_who_uses, llm_where_used, llm_problem_solved,
+                    llm_about_at,
                     company_sector AS sector, company_industry AS sub_sector,
                     headquarters, products, business_model, end_markets
              FROM company_about WHERE UPPER(ticker) = ? LIMIT 1`,
@@ -352,8 +360,14 @@ async function ensureLlmAboutForNapkin(
   const key = ticker.toUpperCase();
   const row = readAboutSqlRow(key);
   if (!row) return null;
-  // where_used is the Napkin end-markets row — regenerate when missing.
-  if (!force && hasUsableLlm(row.llm_about) && blankChain(row.llm_where_used)) {
+  // where_used is the Napkin end-markets row — regenerate when missing,
+  // or when the summary came back thin (retry at most once a day).
+  if (
+    !force &&
+    hasUsableLlm(row.llm_about) &&
+    blankChain(row.llm_where_used) &&
+    !(llmLooksThin(row) && llmRetryDue(row.llm_about_at))
+  ) {
     return payloadFromRow(key, row);
   }
   try {
@@ -386,6 +400,28 @@ async function ensureLlmAboutForNapkin(
 
 function hasUsableLlm(text: string | null | undefined): boolean {
   return !!(text && text.replace(/\s/g, "").length >= 40);
+}
+
+/** Prompt asks for 70–100 words; < 55 words or no buyers + no users = thin. */
+const LLM_THIN_WORDS = 55;
+const LLM_RETRY_MS = 24 * 60 * 60 * 1000;
+
+function llmLooksThin(row: {
+  llm_about: string | null;
+  llm_who_buys: string | null;
+  llm_who_uses: string | null;
+}): boolean {
+  if (wordCount(row.llm_about) < LLM_THIN_WORDS) return true;
+  return !blankChain(row.llm_who_buys) && !blankChain(row.llm_who_uses);
+}
+
+function wordCount(text: string | null | undefined): number {
+  return (text || "").trim().split(/\s+/).filter(Boolean).length;
+}
+
+function llmRetryDue(at: string | null): boolean {
+  const t = at ? Date.parse(at) : NaN;
+  return !Number.isFinite(t) || Date.now() - t >= LLM_RETRY_MS;
 }
 
 function payloadFromCompany(ticker: string): NapkinAboutPayload | null {

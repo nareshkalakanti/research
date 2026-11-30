@@ -32,11 +32,6 @@ function pct(n: number | null | undefined): string {
   return `${n > 0 ? "+" : ""}${n.toFixed(0)}%`;
 }
 
-function sharePct(n: number | null | undefined): string {
-  if (n == null || !Number.isFinite(n)) return "—";
-  return `${n.toFixed(1)}%`;
-}
-
 /** Industry with sector under it — same pattern as Price Action. */
 function IndustryCell({ sector, industry }: { sector: string | null | undefined; industry: string | null | undefined }) {
   const label = industry || sector || "—";
@@ -386,12 +381,6 @@ function StocksBelow({
                 <th>Industry</th>
                 <th className="num">Mcap</th>
                 <th className="num">12M</th>
-                <th className="num" title="Connected listed companies with larger market cap">
-                  Larger Cos
-                </th>
-                <th className="num" title="Share of directors also seated on other listed boards">
-                  Ext %
-                </th>
                 {PORTFOLIO_SCORE_HEADERS.map((h) => (
                   <th key={h.label} className={h.num ? "num" : undefined} title={h.title}>
                     {h.label}
@@ -425,8 +414,6 @@ function StocksBelow({
                     <td className="num">
                       <Ret n={s.ret_1y} />
                     </td>
-                    <td className="num">{s.larger_connected_companies}</td>
-                    <td className="num">{sharePct(s.external_share_pct)}</td>
                     <ReviewScoreCells
                       r={sc && sc.scored >= 0 ? sc : null}
                       pending={

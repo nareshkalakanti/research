@@ -83,18 +83,9 @@ function metricOk(v: string | null | undefined): string | null {
 
 export function NapkinPortfolioEval({
   ticker,
-  revenueLabel,
-  revenueFyLabel,
-  mcapLabel,
   ebitdaMarginLabel,
 }: {
   ticker: string;
-  /** Latest revenue (Napkin overview), e.g. ₹603 Cr. */
-  revenueLabel?: string | null;
-  /** Indian FY of that revenue, e.g. FY26. */
-  revenueFyLabel?: string | null;
-  /** Market cap (Napkin overview). */
-  mcapLabel?: string | null;
   /** EBITDA / OPM margin (Napkin financials). */
   ebitdaMarginLabel?: string | null;
 }) {
@@ -103,13 +94,9 @@ export function NapkinPortfolioEval({
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [drawer, setDrawer] = useState<DrawerKind | null>(null);
-  const rev = metricOk(revenueLabel);
-  const revFy = metricOk(revenueFyLabel);
-  const mcap = metricOk(mcapLabel);
   const ebitda = metricOk(ebitdaMarginLabel);
-  const revenueHead = revFy ? `Revenue (${revFy})` : "Revenue";
-  const showMetrics = !!(rev || mcap || ebitda);
-  /** High margin → complexity signal (same bar as Napkin performance screen). */
+  const showMetrics = !!ebitda;
+  /** High margin (same bar as Napkin performance screen). */
   const ebitdaPct = parseDisplayedPct(ebitda ?? undefined);
   const ebitdaHigh = ebitdaPct != null && ebitdaPct >= NAPKIN_PERF.ebitdaMarginMin;
 
@@ -184,14 +171,12 @@ export function NapkinPortfolioEval({
         <>
           <div className="napkin-vx vx-scroll">
             <table
-              className={`vx-table napkin-vx-table ${showMetrics ? "napkin-vx-table--eval9" : "napkin-vx-table--6"}`}
+              className={`vx-table napkin-vx-table ${showMetrics ? "napkin-vx-table--eval7" : "napkin-vx-table--6"}`}
             >
               <thead>
                 {showMetrics ? (
                   <tr className="napkin-eval-group-row">
-                    <th colSpan={3} scope="colgroup" className="napkin-eval-group napkin-eval-group--cx">
-                      Complexity
-                    </th>
+                    <th aria-hidden />
                     <th colSpan={6} scope="colgroup" className="napkin-eval-group napkin-eval-group--eval">
                       Evaluation
                     </th>
@@ -206,15 +191,6 @@ export function NapkinPortfolioEval({
                 <tr>
                   {showMetrics ? (
                     <>
-                      <th
-                        className="num napkin-eval-cx"
-                        title={revFy ? `Latest revenue · ${revFy}` : "Latest revenue"}
-                      >
-                        {revenueHead}
-                      </th>
-                      <th className="num napkin-eval-cx" title="Market capitalization">
-                        Market Cap
-                      </th>
                       <th className="num napkin-eval-cx" title="EBITDA / operating margin">
                         EBITDA Margin
                       </th>
@@ -231,19 +207,13 @@ export function NapkinPortfolioEval({
               <tbody>
                 <tr>
                   {pending || !row ? (
-                    <td colSpan={showMetrics ? 9 : 6} className="vx-empty">
+                    <td colSpan={showMetrics ? 7 : 6} className="vx-empty">
                       Scoring…
                     </td>
                   ) : (
                     <>
                       {showMetrics ? (
                         <>
-                          <td className="num napkin-eval-metric-cell napkin-eval-cx">
-                            <b>{rev ?? "—"}</b>
-                          </td>
-                          <td className="num napkin-eval-metric-cell napkin-eval-cx">
-                            <b>{mcap ?? "—"}</b>
-                          </td>
                           <td
                             className={`num napkin-eval-metric-cell napkin-eval-cx${ebitdaHigh ? " napkin-eval-metric-cell--high" : ""}`}
                             title={
