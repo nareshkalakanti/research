@@ -206,32 +206,17 @@ export function loadGovernanceIntelligence(
     };
   });
 
-  const scored = rows0.filter(
-    (row) =>
-      row.board_score != null &&
-      row.revenue_cagr != null &&
-      row.roce != null &&
-      row.eps_cagr != null,
-  );
+  const scored = rows0.filter((row) => row.board_score != null);
 
   const largeConnRank = rankBy(scored, (row) => row.larger_connected_companies);
   const shareRank = rankBy(scored, (row) => row.external_share_pct ?? -1);
   const boardRank = rankBy(scored, (row) => row.board_score ?? -1);
-  const revenueRank = rankBy(scored, (row) => row.revenue_cagr ?? -1);
-  const roceRank = rankBy(scored, (row) => row.roce ?? -1);
-  const epsRank = rankBy(scored, (row) => row.eps_cagr ?? -1);
 
   const ranked = scored
     .map((row) => ({
       ...row,
       scored: true,
-      score:
-        largeConnRank.get(row)! +
-        shareRank.get(row)! +
-        boardRank.get(row)! +
-        revenueRank.get(row)! +
-        roceRank.get(row)! +
-        epsRank.get(row)!,
+      score: largeConnRank.get(row)! + shareRank.get(row)! + boardRank.get(row)!,
     }))
     .sort(
       (a, b) =>

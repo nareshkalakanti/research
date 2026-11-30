@@ -226,8 +226,8 @@ export function GovernanceIntelligencePanel() {
         <div>
           <h2>Governance Intelligence</h2>
           <p className="vx-hint">
-            Find smaller listed companies with unusually strong boards and decent financials. Final rank = summed ranks of
-            larger-company links, external director share, board score, revenue CAGR, ROCE and EPS CAGR.
+            Find smaller listed companies with unusually strong boards. Final rank = summed ranks of larger-company links,
+            external director share and board score.
           </p>
         </div>
         {stats ? (
@@ -320,15 +320,7 @@ export function GovernanceIntelligencePanel() {
           <span>
             Showing {rows.length.toLocaleString()} companies.
             {" "}
-            Ranked companies need board score, revenue CAGR, ROCE and EPS CAGR. Missing in this universe:
-            {" "}
-            rev {filteredStats.missing_revenue.toLocaleString()},
-            {" "}
-            ROCE {filteredStats.missing_roce.toLocaleString()},
-            {" "}
-            EPS {filteredStats.missing_eps.toLocaleString()}.
-            {" "}
-            Company metrics auto-refresh from local caches; if coverage still looks thin, refresh the app’s quote/value caches and governance scan first.
+            Ranked companies need a board score.
           </span>
         )}
       </div>

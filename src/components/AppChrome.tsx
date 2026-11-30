@@ -6,9 +6,7 @@ import { createPortal } from "react-dom";
 import { APP_GROUPS, APP_TABS, groupOfTab, hrefForTab, useAppTab, type AppGroup, type AppGroupItem, type AppTab } from "@/lib/app-tab";
 import { useAuth } from "@/lib/auth";
 import { BrandMark } from "@/components/BrandMark";
-import { TickerSuggest } from "@/components/TickerSuggest";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { napkinUrl } from "@/lib/links";
 
 export type { AppTab };
 export { APP_TABS };
@@ -77,8 +75,6 @@ export function AppChrome({
           </div>
         </a>
 
-        <HeaderSearch />
-
         <nav className="tabs" aria-label="Main">
           <div className="tabs-group" role="group" aria-label="Sections">
             {APP_GROUPS.map((g) =>
@@ -98,9 +94,9 @@ export function AppChrome({
                 >
                   <GroupIcon gid={g.id} />
                   <span className="tab-label">{g.short}</span>
-                  <span className="tab-caret" aria-hidden>
-                    ▾
-                  </span>
+                  <svg className="tab-caret" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d="M3 4.5 6 7.5 9 4.5" />
+                  </svg>
                 </button>
               ) : (
                 <a
@@ -201,38 +197,6 @@ function GroupIcon({ gid }: { gid: string }) {
     <svg className="tab-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d={GROUP_ICON[gid] ?? "M4 4h16v16H4z"} />
     </svg>
-  );
-}
-
-/** Global stock search → opens Napkin for that ticker in a new tab. */
-function HeaderSearch() {
-  const [q, setQ] = useState("");
-
-  const go = (raw: string) => {
-    const t = raw.trim().toUpperCase();
-    if (!t) return;
-    setQ(t);
-    window.open(napkinUrl(t), "_blank", "noopener,noreferrer");
-  };
-
-  return (
-    <div className="top-search">
-      <span className="top-search-ico" aria-hidden>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="11" cy="11" r="7" />
-          <path d="M20 20l-3.5-3.5" />
-        </svg>
-      </span>
-      <TickerSuggest
-        value={q}
-        onChange={setQ}
-        onSelect={(hit) => go(hit.ticker)}
-        onSubmit={(ticker) => go(ticker)}
-        placeholder="Search any stock"
-        className="top-search-input"
-        submitLabel="napkin"
-      />
-    </div>
   );
 }
 

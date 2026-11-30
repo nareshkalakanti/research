@@ -1856,8 +1856,8 @@ a {
   top: 0;
   z-index: 20;
   display: grid;
-  /* One row always: brand | search | nav | user — no second-row wrap, no nav scroll. */
-  grid-template-columns: max-content minmax(140px, 220px) minmax(0, 1fr) max-content;
+  /* One row always: brand | nav | user — no second-row wrap, no nav scroll. */
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
   align-items: center;
   column-gap: 10px;
   row-gap: 0;
@@ -2142,10 +2142,6 @@ a.brand-btn:hover .brand-name {
   .topbar {
     column-gap: 8px;
     padding: 6px clamp(8px, 1.2vw, 14px);
-    grid-template-columns: max-content minmax(120px, 180px) minmax(0, 1fr) max-content;
-  }
-  .top-search {
-    max-width: 180px;
   }
   .tab {
     padding: 5px 6px;
@@ -2171,9 +2167,6 @@ a.brand-btn:hover .brand-name {
   .tab-caret {
     margin-left: 1px;
   }
-  .top-search {
-    max-width: 160px;
-  }
 }
 
 @media (max-width: 1100px) {
@@ -2181,9 +2174,6 @@ a.brand-btn:hover .brand-name {
   .user-email,
   .btn-logout {
     display: none;
-  }
-  .top-search {
-    max-width: 180px;
   }
 }
 
@@ -2198,7 +2188,6 @@ a.brand-btn:hover .brand-name {
     margin-left: 1px;
   }
   .topbar {
-    grid-template-columns: max-content minmax(120px, 1fr) max-content max-content;
     column-gap: 8px;
   }
 }
@@ -26721,8 +26710,24 @@ html[data-theme="dark"] .pt-root {
 
 /* Top-menu dropdown (sections with several pages): titled list, an icon per page.
    Portaled to body — must outrank sticky topbar / page chrome. */
-.tab-caret { font-size: 0.85em; line-height: 1; opacity: 0.7; }
+.tab-caret { flex: none; display: block; opacity: 0.6; }
 button.tab { font-family: inherit; }
+/* Top bar tabs: icon · label · caret centred on one line */
+html[data-theme] .topbar .tab {
+  gap: 6px;
+  line-height: 1;
+  height: 40px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+html[data-theme] .topbar .tab .tab-ico {
+  display: block;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+html[data-theme] .topbar .tab .tab-label { line-height: 20px; }
+html[data-theme] .topbar .tab .tab-caret { margin-left: -2px; }
 .nav-menu {
   position: fixed; z-index: 400; width: 268px; padding: 8px;
   border: 1px solid var(--line-strong); border-radius: 14px;
