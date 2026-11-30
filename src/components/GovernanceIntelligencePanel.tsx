@@ -229,13 +229,7 @@ export function GovernanceIntelligencePanel() {
         {stats ? (
           <div className="govi-stats">
             <span>
-              <strong>{rows.length.toLocaleString()}</strong> in universe
-            </span>
-            <span>
-              <strong>{filteredStats.ranked.toLocaleString()}</strong> ranked
-            </span>
-            <span>
-              <strong>{filteredStats.with_board_score.toLocaleString()}</strong> with board score
+              <strong>{rows.length.toLocaleString()}</strong> with board score
             </span>
           </div>
         ) : null}
@@ -320,8 +314,6 @@ export function GovernanceIntelligencePanel() {
         ) : (
           <span>
             Showing {rows.length.toLocaleString()} companies.
-            {" "}
-            Ranked companies need a board score.
           </span>
         )}
       </div>

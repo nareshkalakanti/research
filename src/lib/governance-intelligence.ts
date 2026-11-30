@@ -219,15 +219,8 @@ export function loadGovernanceIntelligence(
     .sort((a, b) => (a.score ?? 1e9) - (b.score ?? 1e9) || (b.market_cap_cr ?? -1) - (a.market_cap_cr ?? -1))
     .map((row, i) => ({ ...row, rank: i + 1 }));
 
-  const rankedByTicker = new Map(ranked.map((row) => [row.ticker, row]));
-  const rows = rows0
-    .map((row) => rankedByTicker.get(row.ticker) ?? row)
-    .sort((a, b) => {
-      if (a.rank != null && b.rank != null) return a.rank - b.rank;
-      if (a.rank != null) return -1;
-      if (b.rank != null) return 1;
-      return (b.board_score ?? -1) - (a.board_score ?? -1) || (b.market_cap_cr ?? -1) - (a.market_cap_cr ?? -1);
-    });
+  // Only companies with a board score are listed.
+  const rows = ranked;
 
   return {
     rows,
