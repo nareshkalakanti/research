@@ -20,6 +20,7 @@ export type BoardScore4Row = {
   sector: string | null;
   industry: string | null;
   market_cap_cr: number | null;
+  ltp: number | null;
   total_directors: number;
   independent_directors: number;
   unclassified_directors: number;
@@ -63,12 +64,12 @@ export function loadBoardScore4(opts?: { mcapMin?: number | null; mcapMax?: numb
       .prepare(
         `SELECT c.ticker, c.market, c.name, c.sector,
                 COALESCE(NULLIF(c.sub_sector, ''), NULLIF(c.industry, '')) AS industry,
-                cm.market_cap AS market_cap_cr
+                cm.market_cap AS market_cap_cr, cm.current_price AS ltp
            FROM companies c
            LEFT JOIN company_metrics cm ON cm.ticker = c.ticker
           WHERE EXISTS (SELECT 1 FROM board_seats b WHERE b.ticker = c.ticker)`,
       )
-      .all() as { ticker: string; market: string; name: string; sector: string | null; industry: string | null; market_cap_cr: number | null }[];
+      .all() as { ticker: string; market: string; name: string; sector: string | null; industry: string | null; market_cap_cr: number | null; ltp: number | null }[];
 
     const seats = db
       .prepare(
@@ -143,6 +144,7 @@ export function loadBoardScore4(opts?: { mcapMin?: number | null; mcapMax?: numb
         sector: sm?.sector ?? c.sector,
         industry: sm?.industry ?? c.industry,
         market_cap_cr: c.market_cap_cr,
+        ltp: c.ltp,
         total_directors: total,
         independent_directors: independent,
         unclassified_directors: unknown,
