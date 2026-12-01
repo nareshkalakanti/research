@@ -28,6 +28,7 @@ type ReviewRow = {
   name: string;
   market: string;
   industry: string | null;
+  sector?: { sector: string | null; industry: string | null } | null;
   mcap: number | null;
   sales3y?: number | null;
   roce3y?: number | null;
@@ -417,6 +418,7 @@ export function PortfolioReviewPanel({
             <thead>
               <tr>
                 <th>Company name</th>
+                <th>Sector</th>
                 <th className="num" title="Click a score for the checklist">
                   Fundamental score
                 </th>
@@ -439,19 +441,19 @@ export function PortfolioReviewPanel({
             <tbody>
               {err ? (
                 <tr>
-                  <td colSpan={8} className="vx-empty vx-msg--err">
+                  <td colSpan={9} className="vx-empty vx-msg--err">
                     Could not load: {err}
                   </td>
                 </tr>
               ) : !rows ? (
                 <tr>
-                  <td colSpan={8} className="vx-empty">
+                  <td colSpan={9} className="vx-empty">
                     Loading portfolio…
                   </td>
                 </tr>
               ) : !rows.length ? (
                 <tr>
-                  <td colSpan={8} className="vx-empty">
+                  <td colSpan={9} className="vx-empty">
                     Add stocks above by name, NSE code or BSE code — or tap + on Napkin, Value, or Trend.
                   </td>
                 </tr>
@@ -469,6 +471,12 @@ export function PortfolioReviewPanel({
                           NP
                         </a>
                       </span>
+                    </td>
+                    <td className="pa-sector">
+                      {r.sector?.sector || "—"}
+                      {r.sector?.industry && r.sector.industry !== r.sector.sector ? (
+                        <small className="ind-sector">{r.sector.industry}</small>
+                      ) : null}
                     </td>
                     <td className="num">
                       {r.scored < 0 ? (

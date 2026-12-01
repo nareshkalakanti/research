@@ -8,6 +8,7 @@ import {
   getCachedBseScripCode,
 } from "./bse-investor-discover";
 import { bseCodeOwner, trustedBseCode } from "./bse-codes";
+import { resolveListingMarket } from "./listing-market";
 import { screenerCompanyPageUrl } from "./links";
 import { withWebsiteFetch } from "./scrape-pool";
 import { openSqliteNamed } from "./sqlite-utils";
@@ -327,8 +328,13 @@ export async function fetchScreenerCompanyHtml(
 ): Promise<string> {
   const paused = screenerPausedUntil();
   if (paused) throw new ScreenerPausedError(paused);
-  const keys = await resolveScreenerPageKeys(ticker);
+  let keys = await resolveScreenerPageKeys(ticker);
   const expectedScrip = expectedBseScrip(ticker.trim().toUpperCase());
+  // A BSE listing's own code page comes first: its ticker can be another company
+  // on NSE (KALYANI), whose page shows no BSE code to give it away.
+  if (expectedScrip && /BSE/i.test(resolveListingMarket(ticker) ?? "")) {
+    keys = [expectedScrip, ...keys.filter((k) => k !== expectedScrip)];
+  }
   let lastStatus = 0;
   for (const key of keys) {
     const url = screenerCompanyPageUrl(key, {

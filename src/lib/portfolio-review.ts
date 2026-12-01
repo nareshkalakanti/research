@@ -77,6 +77,8 @@ export type ReviewRow = {
   name: string;
   market: string;
   industry: string | null;
+  /** StockScans sector › industry, for display (peer checks keep `industry`). */
+  sector?: { sector: string | null; industry: string | null } | null;
   mcap: number | null;
   added_at: string;
   /** Value-page quality legs (when available). */

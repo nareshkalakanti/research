@@ -13,6 +13,7 @@ import {
 } from "@/lib/portfolio-review";
 // parseReviewBag re-exported from portfolio-review (types + server)
 import { screenerPausedUntil } from "@/lib/screener-fetch";
+import { masterLabel } from "@/lib/stock-master";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,11 +42,13 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: true, bag, tickers: listReviewTickers(bag) });
     }
     const fresh = sp.get("fresh") === "1";
+    const review = await buildReview({ fresh, bag });
     return NextResponse.json({
       ok: true,
       bag,
       rules: FUND,
-      ...(await buildReview({ fresh, bag })),
+      ...review,
+      rows: review.rows.map((r) => ({ ...r, sector: masterLabel(r.t) })),
     });
   } catch (e) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
