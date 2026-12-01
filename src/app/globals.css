@@ -1,117 +1,19 @@
-.govi-page {
-  display: grid;
-  gap: 14px;
-}
-
-.govi-hero,
-.govi-filters,
-.govi-table-wrap {
-  display: grid;
-  gap: 12px;
-}
-
-.govi-hero h2 {
-  margin: 0;
-  font-size: 1.08rem;
-}
-
-.govi-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 16px;
-  color: var(--muted);
-  font-size: 0.84rem;
-}
-
-.govi-stats strong {
-  color: var(--text);
-}
-
-.govi-filter-top {
-  display: flex;
-  gap: 12px;
-  align-items: end;
-}
-
-.govi-mcap-row {
-  display: grid;
-  gap: 8px;
-}
-
-.govi-pick-row {
+/* Governance Intelligence — same page chrome as Micro Monopolies */
+.govi-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+  padding: 8px 0 10px;
 }
-
-.govi-table-wrap {
-  overflow: auto;
+.govi-toolbar .vx-field { margin: 0; }
+.govi-toolbar input[inputmode="numeric"] {
+  width: 96px; height: 30px; padding: 0 10px; border-radius: 999px; font-size: 13px;
+  border: 1px solid var(--line); background: var(--surface, #fff); color: var(--ink);
 }
-
 .govi-table {
-  width: 100%;
-  border-collapse: collapse;
-  min-width: 1120px;
-}
-
-.govi-table th,
-.govi-table td {
-  padding: 11px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
-  vertical-align: top;
-}
-
-.govi-table th {
-  text-align: left;
-  font-size: 0.76rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.govi-table td.num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.govi-table tr.is-unranked td {
-  opacity: 0.76;
-}
-
-.govi-name {
-  min-width: 240px;
-}
-
-.govi-name-main {
-  font-weight: 650;
-}
-
-.govi-sub {
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 0.82rem;
-}
-
-.govi-links {
-  display: inline-flex;
-  gap: 10px;
-  margin-top: 5px;
-  font-size: 0.78rem;
-}
-
-.govi-empty {
-  text-align: center;
-  color: var(--muted);
-}
-
-@media (max-width: 900px) {
-  .govi-filter-top {
-    flex-direction: column;
-    align-items: stretch;
-  }
+  min-width: 760px;
 }
 /* Base reset + the few utilities in use (h-full, min-h-full, antialiased …),
    inlined from Tailwind v4's generated output so the app no longer needs the
@@ -28458,3 +28360,7 @@ html[data-theme="dark"] .rot-bar {
     flex-wrap: wrap;
   }
 }
+
+/* Gov Intelligence — sortable board score /4 table */
+.govi-table th.govi-sort { cursor: pointer; user-select: none; white-space: nowrap; }
+.govi-table th.govi-sort:hover { color: var(--ink, inherit); text-decoration: underline; }

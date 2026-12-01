@@ -1,16 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ExchangeSeg, exchangeMatch, HoldingsIndustryCheck, MultiPick, type ExchangeId } from "@/components/FilterBar";
-import {
-  MarketCapRangeBar,
-  MCAP_RANGE_STEPS,
-  mcapBoundsNarrowed,
-  mcapCrToIndex,
-  resolveMcapBounds,
-  type McapExactBounds,
-} from "@/components/MarketCapRangeBar";
-import { napkinUrl } from "@/lib/links";
+import { ReviewPlusButton } from "@/components/ReviewPlusButton";
+import { napkinUrl, tradingviewUrl } from "@/lib/links";
 import { formatMcap } from "@/lib/types";
 
 type Row = {
@@ -21,111 +14,88 @@ type Row = {
   industry: string | null;
   market_cap_cr: number | null;
   total_directors: number;
-  externally_connected_directors: number;
-  connected_companies: number;
-  larger_connected_companies: number;
-  larger_connected_directors: number;
-  largest_connected_mcap: number | null;
-  external_share_pct: number | null;
-  board_score: number | null;
-  revenue_cagr: number | null;
-  roce: number | null;
-  eps_cagr: number | null;
-  score: number | null;
-  rank: number | null;
-  scored: boolean;
-  sc: string;
-  tv: string;
-  web: string | null;
-};
-
-type Stats = {
-  total: number;
-  ranked: number;
-  with_board_score: number;
-  with_financials: number;
-  missing_revenue: number;
-  missing_roce: number;
-  missing_eps: number;
+  independent_directors: number;
+  unclassified_directors: number;
+  independent_chair: boolean;
+  outside_listed_seats: number;
+  outside_score: number | null;
+  structure_score: number | null;
+  board_score_4: number | null;
+  resigned_independent: { name: string; detected_at: string }[];
+  data_status: "Complete" | "Incomplete";
+  data_note: string | null;
+  board_as_of: string | null;
 };
 
 type ApiResponse = {
   ok?: boolean;
   error?: string;
   rows: Row[];
-  stats: Stats;
+  tracking_since: string | null;
+  window_days: number;
 };
 
-const MCAP_DEFAULT_MAX = MCAP_RANGE_STEPS.findIndex((s) => s.value === 1000);
+type SortKey = "company" | "score" | "independent" | "outside" | "warning";
 
-function pct(v: number | null | undefined): string {
-  if (v == null || !Number.isFinite(v)) return "—";
-  const s = `${Math.abs(v).toFixed(1)}%`;
-  return v < 0 ? `-${s}` : s;
-}
+const DEFAULT_MIN_CAP = 200;
+const DEFAULT_MAX_CAP = 1000;
 
-function scoreNum(v: number | null | undefined): string {
-  if (v == null || !Number.isFinite(v)) return "—";
-  return Number.isInteger(v) ? String(v) : v.toFixed(1);
-}
-
-function csvCell(v: string | number | null | undefined): string {
-  if (v == null) return "";
-  const s = String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, "\"\"")}"` : s;
+function parseCap(raw: string): number | null {
+  const t = raw.trim();
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
 }
 
 export function GovernanceIntelligencePanel() {
-  const [q, setQ] = useState("");
-  const [debouncedQ, setDebouncedQ] = useState("");
+  const [minCap, setMinCap] = useState(String(DEFAULT_MIN_CAP));
+  const [maxCap, setMaxCap] = useState(String(DEFAULT_MAX_CAP));
+  /** Band actually sent to the API — committed on blur / Enter / idle. */
+  const [band, setBand] = useState<{ min: number; max: number }>({ min: DEFAULT_MIN_CAP, max: DEFAULT_MAX_CAP });
   const [industries, setIndustries] = useState<string[]>([]);
   const [exch, setExch] = useState<ExchangeId>("all");
-  const [mcapMinIndex, setMcapMinIndex] = useState(0);
-  const [mcapMaxIndex, setMcapMaxIndex] = useState(MCAP_DEFAULT_MAX > 0 ? MCAP_DEFAULT_MAX : 3);
-  const [mcapExact, setMcapExact] = useState<McapExactBounds | null>({ minCr: 0, maxCr: 1000 });
-  const mcapBounds = useMemo(
-    () => resolveMcapBounds(mcapMinIndex, mcapMaxIndex, mcapExact),
-    [mcapMinIndex, mcapMaxIndex, mcapExact],
-  );
   const [data, setData] = useState<ApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "score", dir: -1 });
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedQ(q), 250);
-    return () => window.clearTimeout(t);
-  }, [q]);
-
-  async function load() {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
-      if (mcapBounds.minCr != null) params.set("mcapMin", String(mcapBounds.minCr));
-      if (mcapBounds.maxCr != null) params.set("mcapMax", String(mcapBounds.maxCr));
-      const res = await fetch(`/api/governance-intelligence?${params.toString()}`, { cache: "no-store" });
-      const json = (await res.json()) as ApiResponse;
-      if (!res.ok || json.ok === false) {
-        throw new Error(json.error || `Governance intelligence failed (${res.status})`);
-      }
-      setData(json);
-      setErr(null);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-      setData(null);
-    } finally {
-      setLoading(false);
-    }
-  }
+  const commitCaps = useCallback(() => {
+    const max = Math.max(1, parseCap(maxCap) ?? DEFAULT_MAX_CAP);
+    const min = Math.min(parseCap(minCap) ?? 0, max);
+    setBand((b) => (b.min === min && b.max === max ? b : { min, max }));
+  }, [minCap, maxCap]);
 
   useEffect(() => {
-    void load();
-  }, [debouncedQ, mcapBounds.minCr, mcapBounds.maxCr]);
+    const id = window.setTimeout(commitCaps, 700);
+    return () => window.clearTimeout(id);
+  }, [commitCaps]);
 
-  const narrowed = mcapBoundsNarrowed(mcapBounds.minCr, mcapBounds.maxCr) &&
-    ((mcapBounds.minCr ?? 0) > 0 || mcapBounds.maxCr !== 1000);
+  useEffect(() => {
+    let live = true;
+    const sp = new URLSearchParams({ mcapMin: String(band.min), mcapMax: String(band.max) });
+    void fetch(`/api/governance-intelligence?${sp}`, { cache: "no-store" })
+      .then(async (res) => {
+        const json = (await res.json()) as ApiResponse;
+        if (!res.ok || json.ok === false) {
+          throw new Error(json.error || `Governance intelligence failed (${res.status})`);
+        }
+        if (live) {
+          setData(json);
+          setErr(null);
+        }
+      })
+      .catch((e) => {
+        if (live) setErr(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (live) setLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [band]);
 
-  const allRows = data?.rows ?? [];
+  const allRows = useMemo(() => data?.rows ?? [], [data]);
   const industryOptions = useMemo(() => {
     const counts = new Map<string, number>();
     for (const row of allRows) {
@@ -144,236 +114,186 @@ export function GovernanceIntelligencePanel() {
         : allRows.filter((row) => row.industry && industries.includes(row.industry)),
     [allRows, industries],
   );
-  const rows = useMemo(
-    () => (exch === "all" ? industryRows : industryRows.filter((row) => exchangeMatch(row.market, exch))),
-    [industryRows, exch],
-  );
-  const stats = data?.stats;
-  const filteredStats = useMemo(
-    () => ({
-      with_board_score: rows.filter((row) => row.board_score != null).length,
-      with_financials: rows.filter((row) => row.revenue_cagr != null && row.roce != null && row.eps_cagr != null).length,
-      missing_revenue: rows.filter((row) => row.revenue_cagr == null).length,
-      missing_roce: rows.filter((row) => row.roce == null).length,
-      missing_eps: rows.filter((row) => row.eps_cagr == null).length,
-      ranked: rows.filter((row) => row.scored).length,
-    }),
-    [rows],
-  );
-
-  function downloadCsv() {
-    const header = [
-      "rank",
-      "ticker",
-      "market",
-      "name",
-      "sector",
-      "industry",
-      "market_cap_cr",
-      "larger_connected_companies",
-      "connected_companies",
-      "larger_connected_directors",
-      "externally_connected_directors",
-      "total_directors",
-      "external_share_pct",
-      "board_score",
-      "scored",
-      "sc",
-      "tv",
-      "web",
-    ];
-    const lines = [
-      header.join(","),
-      ...rows.map((row) =>
-        [
-          row.rank,
-          row.ticker,
-          row.market,
-          row.name,
-          row.sector,
-          row.industry,
-          row.market_cap_cr,
-          row.larger_connected_companies,
-          row.connected_companies,
-          row.larger_connected_directors,
-          row.externally_connected_directors,
-          row.total_directors,
-          row.external_share_pct,
-          row.board_score,
-          row.scored ? 1 : 0,
-          row.sc,
-          row.tv,
-          row.web,
-        ]
-          .map(csvCell)
-          .join(","),
-      ),
-    ];
-    const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "governance-intelligence.csv";
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
+  const rows = useMemo(() => {
+    const list = exch === "all" ? industryRows : industryRows.filter((row) => exchangeMatch(row.market, exch));
+    const val = (r: Row): number | string => {
+      switch (sort.key) {
+        case "company": return r.name.toLowerCase();
+        case "score": return r.board_score_4 ?? -1;
+        case "independent": return r.total_directors ? r.independent_directors / r.total_directors : -1;
+        case "outside": return r.outside_listed_seats;
+        case "warning": return r.resigned_independent.length;
+      }
+    };
+    return [...list].sort((a, b) => {
+      const x = val(a);
+      const y = val(b);
+      const c = typeof x === "string" ? x.localeCompare(String(y)) : x - (y as number);
+      return c * sort.dir || (b.market_cap_cr ?? 0) - (a.market_cap_cr ?? 0);
+    });
+  }, [industryRows, exch, sort]);
+  const sortBy = (key: SortKey) =>
+    setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: key === "company" ? 1 : -1 }));
+  const arrow = (key: SortKey) => (sort.key === key ? (sort.dir === 1 ? " ▲" : " ▼") : "");
+  const since = data?.tracking_since ? new Date(data.tracking_since).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : null;
 
   return (
-    <div className="panel govi-page">
-      <div className="vx-card govi-hero">
+    <section className="vx govi">
+      <header className="vx-head">
         <div>
-          <h2>Governance Intelligence</h2>
-          <p className="vx-hint">
-            Find smaller listed companies with unusually strong boards. Ranked by board score (highest first).
-          </p>
+          <span className="vx-eyebrow">
+            Board score /4 ·{" "}
+            {band.min > 0
+              ? `₹${band.min.toLocaleString("en-IN")}–${band.max.toLocaleString("en-IN")} Cr`
+              : `≤ ₹${band.max.toLocaleString("en-IN")} Cr`}{" "}
+            · outside board experience + board structure
+          </span>
+          <h2 className="vx-title">
+            Governance <span>Intelligence</span>
+          </h2>
         </div>
-        {stats ? (
-          <div className="govi-stats">
-            <span>
-              <strong>{rows.length.toLocaleString()}</strong> with board score
+      </header>
+
+      <div className="govi-toolbar">
+        <label className="vx-field vx-field--inline">
+          <span className="vx-label">Min market cap</span>
+          <input
+            inputMode="numeric"
+            value={minCap}
+            onChange={(e) => setMinCap(e.target.value.replace(/[^\d.]/g, ""))}
+            onBlur={commitCaps}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitCaps();
+                (e.target as HTMLInputElement).blur();
+              }
+            }}
+            placeholder="₹ Cr"
+            aria-label="Minimum market cap in crore"
+          />
+        </label>
+        <label className="vx-field vx-field--inline">
+          <span className="vx-label">Max market cap</span>
+          <input
+            inputMode="numeric"
+            value={maxCap}
+            onChange={(e) => setMaxCap(e.target.value.replace(/[^\d.]/g, ""))}
+            onBlur={commitCaps}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitCaps();
+                (e.target as HTMLInputElement).blur();
+              }
+            }}
+            placeholder="₹ Cr"
+            aria-label="Maximum market cap in crore"
+          />
+        </label>
+        <MultiPick
+          label="Industry"
+          allLabel="All industries"
+          values={industries}
+          onChange={setIndustries}
+          options={industryOptions}
+          searchable
+        />
+        <HoldingsIndustryCheck
+          values={industries}
+          onChange={setIndustries}
+          available={industryOptions.map((o) => o.id)}
+        />
+        <ExchangeSeg value={exch} onChange={setExch} markets={industryRows.map((r) => r.market)} />
+      </div>
+
+      {err ? (
+        <div className="vx-card vx-empty vx-msg--err">Could not load: {err}</div>
+      ) : loading && !data ? (
+        <div className="vx-card vx-empty">Loading governance intelligence…</div>
+      ) : (
+        <div className="vx-card vx-table-card">
+          <div className="vx-table-head">
+            <span className="vx-label vx-label--title">
+              Board score /4
+              <span className="vx-hint">
+                {" "}· {rows.length.toLocaleString("en-IN")} companies · outside listed seats (0 → 0, 1–4 → 1, 5+ → 2) + independent
+                directors (&gt;½ or independent chair → 2, ≥⅓ → 1, &lt;⅓ → 0) · resignation warning covers independent directors
+                who left in the last {data?.window_days ?? 365} days{since ? `, tracked since ${since}` : ""}; reasons not known
+              </span>
             </span>
           </div>
-        ) : null}
-      </div>
-
-      <div className="vx-card govi-filters">
-        <div className="govi-filter-top">
-          <label className="field grow">
-            <span>Search</span>
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Company, ticker, sector, industry…"
-              aria-label="Search governance intelligence companies"
-            />
-          </label>
-          <button type="button" className="btn-ghost" disabled={loading} onClick={() => void load()}>
-            {loading ? "…" : "Refresh"}
-          </button>
-          <button type="button" className="btn-ghost" disabled={!rows.length} onClick={downloadCsv}>
-            Download CSV
-          </button>
+          {!rows.length ? (
+            <p className="vx-empty">No companies match.</p>
+          ) : (
+            <div className="vx-scroll">
+              <table className="vx-table govi-table">
+                <thead>
+                  <tr>
+                    <th className="govi-sort" onClick={() => sortBy("company")}>Company{arrow("company")}</th>
+                    <th className="num govi-sort" onClick={() => sortBy("score")}>Board Score /4{arrow("score")}</th>
+                    <th className="num govi-sort" onClick={() => sortBy("independent")} title="Independent directors of total directors on record">
+                      Independent Directors{arrow("independent")}
+                    </th>
+                    <th className="num govi-sort" onClick={() => sortBy("outside")} title="Seats the current directors hold on other listed companies">
+                      Outside Board Experience{arrow("outside")}
+                    </th>
+                    <th className="govi-sort" onClick={() => sortBy("warning")}>Resignation Warning{arrow("warning")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.ticker}>
+                      <td className="mcs-co-cell">
+                        <a className="vx-co" href={napkinUrl(r.ticker)} target="_blank" rel="noopener noreferrer">
+                          {r.name}
+                        </a>
+                        <span className="vx-sub">
+                          {r.ticker}
+                          {r.market && r.market !== "NSE" ? <em>{r.market}</em> : null}
+                          {r.market_cap_cr != null ? <span>₹{formatMcap(r.market_cap_cr)}</span> : null}
+                          <ReviewPlusButton ticker={r.ticker} />
+                          <a className="np-chip" href={napkinUrl(r.ticker)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
+                            NP
+                          </a>
+                          <a className="np-chip" href={tradingviewUrl(r.ticker, r.market)} target="_blank" rel="noopener noreferrer" title="Open in TradingView">
+                            TV
+                          </a>
+                        </span>
+                      </td>
+                      <td className="num">
+                        {r.board_score_4 != null ? (
+                          <strong>{r.board_score_4}</strong>
+                        ) : (
+                          <span title={`Incomplete, not zero${r.data_note ? ` — ${r.data_note}` : ""}`}>–</span>
+                        )}
+                      </td>
+                      <td className="num" title={r.independent_chair ? "Chairperson is independent" : undefined}>
+                        {r.independent_directors} of {r.total_directors}
+                        {r.independent_chair ? <small className="ind-sector">independent chair</small> : null}
+                        {r.structure_score != null ? <small className="ind-sector">{r.structure_score}/2</small> : null}
+                      </td>
+                      <td className="num">
+                        {r.outside_listed_seats} seat{r.outside_listed_seats === 1 ? "" : "s"}
+                        {r.outside_score != null ? <small className="ind-sector">{r.outside_score}/2</small> : null}
+                      </td>
+                      <td
+                        title={r.resigned_independent
+                          .map((x) => `${x.name} — left board (detected ${x.detected_at.slice(0, 10)})`)
+                          .join("\n") || undefined}
+                      >
+                        {r.resigned_independent.length
+                          ? `⚠ ${r.resigned_independent.length} independent director${r.resigned_independent.length > 1 ? "s" : ""} left — reason unknown`
+                          : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
-
-        <div className="govi-mcap-row">
-          <span className="scan-filter-label">Universe</span>
-          <MarketCapRangeBar
-            minIndex={mcapMinIndex}
-            maxIndex={mcapMaxIndex}
-            minCr={mcapBounds.minCr}
-            maxCr={mcapBounds.maxCr}
-            onChange={(lo, hi) => {
-              setMcapMinIndex(lo);
-              setMcapMaxIndex(hi);
-              setMcapExact(null);
-            }}
-            onCrChange={(minCr, maxCr) => {
-              setMcapExact({ minCr: minCr ?? 0, maxCr });
-              setMcapMinIndex(mcapCrToIndex(minCr ?? 0));
-              setMcapMaxIndex(mcapCrToIndex(maxCr));
-            }}
-            onClear={
-              narrowed
-                ? () => {
-                    setMcapMinIndex(0);
-                    setMcapMaxIndex(MCAP_DEFAULT_MAX > 0 ? MCAP_DEFAULT_MAX : 3);
-                    setMcapExact({ minCr: 0, maxCr: 1000 });
-                  }
-                : undefined
-            }
-            onRefresh={() => void load()}
-            refreshing={loading}
-            valueOnly
-          />
-        </div>
-
-        <div className="govi-pick-row">
-          <MultiPick
-            label="Industry"
-            allLabel="All industries"
-            values={industries}
-            onChange={setIndustries}
-            options={industryOptions}
-            searchable
-          />
-          <HoldingsIndustryCheck
-            values={industries}
-            onChange={setIndustries}
-            available={industryOptions.map((o) => o.id)}
-          />
-          <ExchangeSeg value={exch} onChange={setExch} markets={industryRows.map((r) => r.market)} />
-        </div>
-      </div>
-
-      <div className="table-meta">
-        {err ? (
-          <span className="gov-load-error" role="alert">
-            {err}
-          </span>
-        ) : loading && !data ? (
-          <span>Loading governance intelligence…</span>
-        ) : (
-          <span>
-            Showing {rows.length.toLocaleString()} companies.
-          </span>
-        )}
-      </div>
-
-      <div className="vx-card govi-table-wrap">
-        <table className="govi-table">
-          <thead>
-            <tr>
-              <th>Rank</th>
-              <th>Company</th>
-              <th>Industry</th>
-              <th>Mcap</th>
-              <th>Larger Cos</th>
-              <th>Ext Dir Share</th>
-              <th>Board</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.ticker} className={r.scored ? "" : "is-unranked"}>
-                <td className="num">{r.rank ?? "—"}</td>
-                <td>
-                  <div className="govi-name">
-                    <div className="govi-name-main">
-                      {r.name} <span className="mono">({r.ticker})</span>
-                    </div>
-                    <div className="govi-sub">
-                      {[r.market, r.sector].filter(Boolean).join(" · ")}
-                    </div>
-                    <div className="govi-links">
-                      <a className="np-chip" href={napkinUrl(r.ticker)} target="_blank" rel="noreferrer" title="Open in Napkin">
-                        NP
-                      </a>
-                      <a className="np-chip" href={r.tv} target="_blank" rel="noreferrer" title="Open in TradingView">
-                        TV
-                      </a>
-                    </div>
-                  </div>
-                </td>
-                <td>{r.industry || "—"}</td>
-                <td className="num">{r.market_cap_cr != null ? `₹${formatMcap(r.market_cap_cr)}` : "—"}</td>
-                <td className="num" title={`Connected companies: ${r.connected_companies} · Connected directors: ${r.larger_connected_directors}`}>
-                  {r.larger_connected_companies}
-                </td>
-                <td className="num" title={`${r.externally_connected_directors}/${r.total_directors} directors externally connected`}>
-                  {pct(r.external_share_pct)}
-                </td>
-                <td className="num">{scoreNum(r.board_score)}</td>
-              </tr>
-            ))}
-            {!loading && !rows.length ? (
-              <tr>
-                <td colSpan={7} className="govi-empty">
-                  No companies match.
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
-    </div>
+      )}
+    </section>
   );
 }

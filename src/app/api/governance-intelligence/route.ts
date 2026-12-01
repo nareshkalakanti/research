@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { loadGovernanceIntelligence } from "@/lib/governance-intelligence";
+import { loadBoardScore4 } from "@/lib/board-score-4";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   try {
     const sp = req.nextUrl.searchParams;
-    const q = (sp.get("q") || "").trim();
     const mcapMin =
       sp.get("mcapMin") != null && Number.isFinite(Number(sp.get("mcapMin")))
         ? Number(sp.get("mcapMin"))
@@ -16,7 +15,8 @@ export async function GET(req: NextRequest) {
       sp.get("mcapMax") != null && Number.isFinite(Number(sp.get("mcapMax")))
         ? Number(sp.get("mcapMax"))
         : 1000;
-    const data = loadGovernanceIntelligence({ q, mcapMin, mcapMax });
+    // Simple 0–4 board score from governance.db (read only). Separate from the 10-point historical study.
+    const data = loadBoardScore4({ mcapMin, mcapMax });
     return NextResponse.json({ ok: true, ...data });
   } catch (err) {
     const message =
