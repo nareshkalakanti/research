@@ -791,7 +791,6 @@ export function GovernanceMapPanel() {
                 return next;
               });
             }}
-            title="Ranked by independent share. Default: ≥50% independent, no promoter family on chair / MD / promoter seats"
           >
             Independent
             {stats?.independent_boards != null ? (
@@ -1021,36 +1020,12 @@ export function GovernanceMapPanel() {
                       ) : null}
                     </div>
                   </div>
-                  <div className="gov-score" title="Professional network across this director's boards">
+                  <div className="gov-score">
                     {r.dir_score.toFixed(1)}
                   </div>
                 </div>
                 {open ? (
                   <div className="gov-cos">
-                    {r.score_breakdown ? (
-                      <div className="gov-score-detail">
-                        Score from {r.score_breakdown.board_count} boards
-                        {r.score_breakdown.big_n > 0
-                          ? ` · ${r.score_breakdown.big_n} mid/large`
-                          : ""}
-                        {r.score_breakdown.small_n > 0
-                          ? ` · ${r.score_breakdown.small_n} sub-mid`
-                          : ""}
-                        {r.score_breakdown.lc_n > 0
-                          ? ` · ${r.score_breakdown.lc_n} LC`
-                          : ""}
-                        {r.score_breakdown.ti_bridge
-                          ? " · big→TI"
-                          : r.score_breakdown.tiny_bridge
-                            ? " · big→micro"
-                            : r.score_breakdown.bridge
-                              ? " · cap bridge"
-                              : ""}
-                        {r.score_breakdown.overload_penalty > 0
-                          ? ` · −${r.score_breakdown.overload_penalty} overload`
-                          : ""}
-                      </div>
-                    ) : null}
                     {companies.map((c) => {
                       const isTi =
                         c.market_cap_cr != null &&

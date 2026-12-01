@@ -720,8 +720,7 @@ export function ConcallDriftPanel() {
             Concall <em>Drift</em>
           </h1>
           <p className="pcd-sub">
-            Last ~1 month of filings · % since call = LTP / call-day close − 1 ·
-            Track to follow names
+            Last ~1 month of filings · Track to follow names
           </p>
         </div>
         <div className="pcd-hero-actions">

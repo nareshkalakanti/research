@@ -13,16 +13,6 @@ type Props = {
   richQoq?: boolean;
 };
 
-function sourceLabel(source: string | null): string | null {
-  if (!source || source === "yahoo") return null;
-  if (source === "yahoo+screener") {
-    return "Consolidated P&L from Screener.in (cached 7d) · OP matches Screener";
-  }
-  if (source === "screener") return "Quarterly from Screener.in consolidated (cached 7d)";
-  if (source === "groww") return "Quarterly from Groww (₹ Cr)";
-  return `Source: ${source}`;
-}
-
 export function ExpandQuarters({
   data,
   price,
@@ -30,7 +20,7 @@ export function ExpandQuarters({
   headExtra,
   richQoq = false,
 }: Props) {
-  const { panel, yoy, source, loading, error } = data;
+  const { panel, yoy, loading, error } = data;
 
   if (loading) {
     return <Loading label="Loading quarterly" variant="inline" />;
@@ -42,15 +32,12 @@ export function ExpandQuarters({
     return <p className="q-empty">No quarterly data available.</p>;
   }
 
-  const sourceNote = compact ? null : sourceLabel(source);
-
   return (
     <div className="about-quarters">
       <QuarterPanel
         panel={panel}
         yoy={yoy}
         price={price}
-        sourceNote={sourceNote}
         compact={compact}
         headExtra={headExtra}
         richQoq={richQoq}

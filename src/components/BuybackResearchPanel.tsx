@@ -44,11 +44,11 @@ type ScreenResult = {
 function decisionLabel(d: string | undefined): string {
   switch (d) {
     case "pass_tender":
-      return "PASS — Tender, upside > 8%";
+      return "PASS — Tender";
     case "skip_open_market":
       return "SKIP — Open market (not tender)";
     case "skip_low_upside":
-      return "FAIL — Tender, but upside ≤ 8%";
+      return "FAIL — Tender, low upside";
     default:
       return "REVIEW — Need clearer filing / price";
   }
@@ -371,8 +371,7 @@ export function BuybackResearchPanel() {
     <section className="panel scan-panel buyback-research-panel buyback-research-panel--split">
       <p className="panel-lead">
         <strong>Research · Buyback.</strong> PDF on the left, extract table on
-        the right. Tender only; upside{" "}
-        <strong>(offer − CMP) / CMP &gt; 8%</strong>.
+        the right. 
       </p>
 
       <div className="buyback-input-row">
@@ -666,7 +665,7 @@ export function BuybackResearchPanel() {
         </h3>
         {passHistory.length === 0 ? (
           <p className="buyback-history-empty">
-            No PASS screens yet (tender + upside &gt; 8%).
+            No PASS screens yet.
           </p>
         ) : (
           <div className="buyback-pass-table-wrap">

@@ -8,7 +8,7 @@ import {
   pickUniqueListing,
   rankListingQuery,
 } from "@/lib/listing-name-match";
-import { loadNapkinResearch, type NapkinLoadDebug } from "@/lib/napkin/client";
+import { loadNapkinResearch } from "@/lib/napkin/client";
 import {
   napkinMetric,
   napkinPeDisplay,
@@ -45,7 +45,6 @@ export function NapkinPanel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<NapkinResearch | null>(null);
-  const [debug, setDebug] = useState<NapkinLoadDebug | null>(null);
   const tickRef = useRef<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
@@ -97,7 +96,6 @@ export function NapkinPanel() {
     setQ(ticker);
     setLoading(true);
     setError(null);
-    setDebug(null);
     setElapsed(0);
     const t0 = Date.now();
     if (tickRef.current) window.clearInterval(tickRef.current);
@@ -114,9 +112,8 @@ export function NapkinPanel() {
       window.history.replaceState(window.history.state, "", url);
     }
     try {
-      const { research, debug: yahooDebug } = await loadNapkinResearch(ticker);
+      const { research } = await loadNapkinResearch(ticker);
       setData(research);
-      setDebug(yahooDebug);
     } catch (e) {
       setData(null);
       setError(e instanceof Error ? e.message : String(e));
@@ -227,7 +224,7 @@ export function NapkinPanel() {
 
         {loading ? (
           <p className="napkin-debug" aria-live="polite">
-            Fetching Yahoo Finance and Screener… {elapsed}s
+            Loading… {elapsed}s
           </p>
         ) : null}
         {error ? <p className="napkin-error">{error}</p> : null}
@@ -318,12 +315,7 @@ export function NapkinPanel() {
                 {statusLine}
               </p>
               <p className="napkin-data-src">
-                Sources:{" "}
-                {(data.sources || ["Yahoo Finance", "Screener"]).join(" · ")}
-              </p>
-              <p className="napkin-data-src">
                 Updated: {fmtUpdated(data.fetched_at)}
-                {debug?.yahoo_ms != null ? ` · ${debug.yahoo_ms}ms` : ""}
               </p>
               {!dq?.fiveYearCagrAvailable ? (
                 <p className="napkin-missing">

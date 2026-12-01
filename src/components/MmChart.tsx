@@ -255,7 +255,7 @@ export function MmChart({
         <p className="mmc-listing">
           Listed {day(data.listing_date)}
           {data.issue_price != null ? ` · issue ${inr(data.issue_price)}` : ""}
-          {data.listing_gain_pct != null ? ` · day 1 ${data.listing_gain_pct > 0 ? "+" : ""}${data.listing_gain_pct}%` : ""} · IPO rules
+          {data.listing_gain_pct != null ? ` · day 1 ${data.listing_gain_pct > 0 ? "+" : ""}${data.listing_gain_pct}%` : ""}
         </p>
       ) : null}
       {data.verdict || (mode !== "ipo2" && data.momentum.length) ? (
@@ -464,13 +464,10 @@ export function MmChart({
           <p className="vx-hint mmc-foot">No IPO2 entries for this stock.</p>
         )
       ) : !data.study ? (
-        <p className="vx-hint mmc-foot">No lockout rally (6/8 green weeks with a 50%+ move) after the 52-week low.</p>
+        <p className="vx-hint mmc-foot">No lockout rally after the 52-week low.</p>
       ) : null}
       <p className="vx-hint mmc-foot">
         {daily ? "Daily" : "Weekly"} {data.candles ? "candles" : "closes"}, log scale. Hover a zone or dot for its numbers.
-        {tab === "ipo2"
-          ? ` IPO2 entries from daily closes${data.ipo2_listed ? " (IPO rules: listed in the last 4 years)" : ""}: the three that worked best across all stocks in 2023–25 — listing-range breakout, pivot breakout, E1B / E2B add. Dashed accent line is the current base pivot. No sell marks.`
-          : ""}
       </p>
     </div>
   );

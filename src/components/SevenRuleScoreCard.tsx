@@ -3,6 +3,9 @@
 import { useState } from "react";
 import type { SevenRuleResult, SevenRuleRule } from "@/lib/seven-rule-score";
 
+/** "ROCE > 15%" → "ROCE": thresholds are not shown. */
+const ruleName = (label: string) => label.replace(/\s*[<>≥≤].*$/, "");
+
 function ratingClass(rating: SevenRuleResult["rating"]): string {
   if (rating === "strong_buy" || rating === "buy")
     return "seven-rule-rating--buy";
@@ -73,7 +76,7 @@ export function SevenRuleScoreCard({
           {result.rules.map((rule) => (
             <span
               key={rule.id}
-              title={`${rule.label}: ${verdictLabel(rule.verdict)}`}
+              title={`${ruleName(rule.label)}: ${verdictLabel(rule.verdict)}`}
               className={`seven-rule-seg seven-rule-seg--${rule.verdict}`}
             />
           ))}
@@ -91,13 +94,9 @@ export function SevenRuleScoreCard({
               key={rule.id}
               className={`seven-rule-rule ${ruleClass(rule.verdict)}`}
             >
-              <span className="seven-rule-rule-label">{rule.label}</span>
+              <span className="seven-rule-rule-label">{ruleName(rule.label)}</span>
               <span className="seven-rule-rule-val">
                 {rule.value ?? "—"}
-                <span className="seven-rule-rule-thresh">
-                  {" "}
-                  ({rule.threshold})
-                </span>
               </span>
               <span className="seven-rule-rule-verdict">
                 {verdictLabel(rule.verdict)}

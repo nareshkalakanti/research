@@ -239,7 +239,7 @@ export function QuoteTapeCard({
             ) : (
               <span
                 className="wl-tape-stat"
-                title="Stock price CAGR from Yahoo history — not revenue/EPS CAGR"
+                title="Stock price CAGR"
               >
                 <span className="wl-tape-stat-label">
                   {tape.cagr_years

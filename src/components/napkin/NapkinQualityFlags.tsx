@@ -75,7 +75,7 @@ export function NapkinQualityFlags({ ticker }: { ticker: string }) {
                   ? { label: "Mixed", cls: "seven-rule-rating--hold" }
                   : { label: "Weak", cls: "seven-rule-rating--sell" }
             }
-            sub={`Book value, EPS & sales ≥ 10% CAGR · ROCE ≥ 10% avg · promoter steady${q.as_of ? ` · to FY${q.as_of.slice(0, 4)}` : ""}`}
+            sub={q.as_of ? `To FY${q.as_of.slice(0, 4)}` : ""}
           />
         )}
       </div>
@@ -104,7 +104,6 @@ export function NapkinQualityFlags({ ticker }: { ticker: string }) {
               </>
             }
             rating={q.red_flags ? { label: "Watch", cls: "seven-rule-rating--sell" } : { label: "Clean", cls: "seven-rule-rating--buy" }}
-            sub="Pledge < 1% · promoter ≥ 20% · other income < 10% of revenue · interest cover > 5×"
           />
         </div>
       ) : null}
@@ -125,7 +124,6 @@ export function NapkinQualityFlags({ ticker }: { ticker: string }) {
                 ? { label: q.special.filter((c) => c.verdict === "pass").map((c) => c.label).join(" · "), cls: "seven-rule-rating--buy" }
                 : { label: "None", cls: "seven-rule-rating--hold" }
             }
-            sub="Capex story: net block > 2× last year · promoter > 40% · mcap > ₹150 Cr  |  Cash rich: cash − debt > mcap · promoter > 45% · pledge 0"
           />
         </div>
       ) : null}
@@ -146,7 +144,7 @@ export function QfCard({
   kind: "quality" | "flag" | "special";
   headline: React.ReactNode;
   rating: { label: string; cls: string };
-  sub: string;
+  sub?: string;
   startOpen?: boolean;
 }) {
   const [open, setOpen] = useState(!!startOpen);
@@ -164,7 +162,7 @@ export function QfCard({
             <span key={c.id} title={`${c.label}: ${c.value}`} className={`seven-rule-seg seven-rule-seg--${seg(c)}`} />
           ))}
         </div>
-        <p className="seven-rule-sub">{sub}</p>
+        {sub ? <p className="seven-rule-sub">{sub}</p> : null}
       </div>
       {open ? (
         <ul className="seven-rule-rules">
@@ -197,14 +195,12 @@ export function QfRow({ c, kind }: { c: QfCheck; kind: "quality" | "flag" | "spe
             : "Fail";
   const cls = c.verdict === "pass" ? "seven-rule-rule--pass" : c.verdict === "fail" ? "seven-rule-rule--fail" : "seven-rule-rule--unknown";
   return (
-    <li className={`seven-rule-rule ${cls}`} title={c.note}>
+    <li className={`seven-rule-rule ${cls}`}>
       <span className="seven-rule-rule-label">
         {c.label}
-        {c.note ? <span className="qf-note">{c.note}</span> : null}
       </span>
       <span className="seven-rule-rule-val">
         {c.value}
-        <span className="seven-rule-rule-thresh"> ({c.rule})</span>
       </span>
       <span className="seven-rule-rule-verdict">{label}</span>
     </li>

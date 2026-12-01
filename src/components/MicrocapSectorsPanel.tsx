@@ -86,7 +86,7 @@ function emptyReason(d: MicrocapSectorBoard): string {
   if (main === "no_prices") return "No stored prices for these companies — press Update prices.";
   if (main === "end_stale") return "Stored prices are out of date — press Update prices.";
   if (main) return "No company in this band has a usable 12-month return (price history or exchange checks).";
-  return counts.size ? "No company in this band has a StockScans sector." : "No companies in this market-cap band.";
+  return counts.size ? "No company in this band has a sector." : "No companies in this market-cap band.";
 }
 
 /** Sectors as a plain table; a sector row opens its industries, an industry row its companies. */
@@ -536,18 +536,11 @@ export function MicrocapSectorsPanel() {
       <header className="vx-head mcs-head">
         <div>
           <span className="vx-eyebrow">
-            StockScans · {board} · equal-weight 12M · {mcapHint}
+            {board} · {mcapHint}
           </span>
           <h2 className="vx-title mcs-title">
             Micro <span>Monopolies</span>
           </h2>
-          <p className="vx-hint mcs-lede">
-            {panelTab === "top"
-              ? "High leaf of each positive sector, ordered by sector 12M. Click a row for the list."
-              : panelTab === "portfolio"
-                ? "Your portfolio — the same list as the Portfolio page. Search to add a stock, ✕ to remove it."
-                : "Sectors ranked by 12M average. Open a sector for its industries; click an industry for the companies."}
-          </p>
         </div>
       </header>
 
@@ -665,8 +658,7 @@ export function MicrocapSectorsPanel() {
           Update prices
         </button>
         <span className="vx-hint mcs-meta">
-          Sector / industry = simple average of 12M returns · High / Low within each sector
-          {data?.ok ? ` · ${mcapHint} · ${data.stocks_with_return.toLocaleString("en-IN")} names` : ""}
+          {data?.ok ? `${mcapHint} · ${data.stocks_with_return.toLocaleString("en-IN")} names` : ""}
           {data?.ok
             ? data.as_of
               ? ` · prices to ${data.as_of}`

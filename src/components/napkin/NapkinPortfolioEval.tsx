@@ -43,31 +43,27 @@ type DrawerKind = "fundamental" | "management" | "quality" | "valuation";
 /** Same labels / max as Portfolio review (drawer uses /6; cell shows −4…+6). */
 const DRAWER: Record<
   DrawerKind,
-  { title: string; label: string; max: number; src: string }
+  { title: string; label: string; max: number; }
 > = {
   fundamental: {
     title: "Fundamental parameters",
     label: "Fundamental score",
     max: 6,
-    src: "Screener annual results (standalone when consolidated is stale)",
   },
   management: {
     title: "Management parameters",
     label: "Management score",
     max: 5,
-    src: "Screener shareholding pattern (last 12 quarters)",
   },
   quality: {
     title: "Quality parameters",
     label: "Quality score",
     max: 11,
-    src: "Fundamental (Screener annual results) + management (shareholding pattern)",
   },
   valuation: {
     title: "Valuation parameters",
     label: "Valuation score",
     max: 6,
-    src: "Peers = same industry (3+ with data) · cash: Yahoo",
   },
 };
 
@@ -198,9 +194,9 @@ export function NapkinPortfolioEval({
                   ) : null}
                   <th className="num" title="Click a score for the checklist">Fundamental score</th>
                   <th className="num" title="Click a score for the checklist">Management score</th>
-                  <th className="num" title="Fundamental + management">Quality score</th>
-                  <th className="num" title="Valuation checklist · range −4…+6">Valuation score</th>
-                  <th className="num" title="Quality + valuation">Total score</th>
+                  <th className="num">Quality score</th>
+                  <th className="num">Valuation score</th>
+                  <th className="num">Total score</th>
                   <th>Final rating</th>
                 </tr>
               </thead>
@@ -278,7 +274,7 @@ export function NapkinPortfolioEval({
                           title={
                             row.rating === "Incomplete"
                               ? "A section has no data yet (Fundamental, Management or Valuation): not rated"
-                              : "Excellent 13+ · Good 9+ · Average 5+"
+                              : undefined
                           }
                         >
                           {row.rating}
@@ -321,9 +317,8 @@ export function NapkinPortfolioEval({
                   <div>
                     <strong>{c.label}</strong>
                     <span className="vx-hint">
-                      {c.rule} · <b>{c.value}</b>
-                    </span>
-                    {c.note ? <span className="vx-hint">{c.note}</span> : null}
+                          <b>{c.value}</b>
+                        </span>
                   </div>
                   <span className={`vx-pt vx-pt--${checkBubbleTone(c.points)}`}>
                     {c.points == null ? "n/a" : c.points > 0 ? `+${c.points}` : String(c.points)}
@@ -331,10 +326,6 @@ export function NapkinPortfolioEval({
                 </li>
               ))}
             </ul>
-            <p className="vx-hint">
-              {DRAWER[drawer].src} · points as shown per check
-              {drawer === "valuation" ? " · range −4…+6" : ""}
-            </p>
           </aside>
         </div>
       ) : null}

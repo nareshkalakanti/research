@@ -48,11 +48,11 @@ type ReviewRow = {
   rating: "Excellent" | "Good" | "Average" | "Poor" | "Incomplete" | "No data";
 };
 type DrawerKind = "fundamental" | "management" | "quality" | "valuation";
-const DRAWER: Record<DrawerKind, { title: string; label: string; max: number; src: string }> = {
-  fundamental: { title: "Fundamental parameters", label: "Fundamental score", max: 6, src: "Screener annual results (consolidated)" },
-  management: { title: "Management parameters", label: "Management score", max: 5, src: "Screener shareholding pattern (last 12 quarters)" },
-  quality: { title: "Quality parameters", label: "Quality score", max: 11, src: "Fundamental (Screener annual results) + management (shareholding pattern)" },
-  valuation: { title: "Valuation parameters", label: "Valuation score", max: 6, src: "Peers = same industry (3+ with data) · cash: Yahoo" },
+const DRAWER: Record<DrawerKind, { title: string; label: string; max: number; }> = {
+  fundamental: { title: "Fundamental parameters", label: "Fundamental score", max: 6 },
+  management: { title: "Management parameters", label: "Management score", max: 5 },
+  quality: { title: "Quality parameters", label: "Quality score", max: 11 },
+  valuation: { title: "Valuation parameters", label: "Valuation score", max: 6 },
 };
 
 
@@ -73,7 +73,6 @@ export function PortfolioReviewPanel({
   const [drawer, setDrawer] = useState<{ row: ReviewRow; kind: DrawerKind } | null>(null);
   /** Screener rate-limit: stocks without data cannot be scored until then. */
   const [pausedUntil, setPausedUntil] = useState<string | null>(null);
-  const [peerColsMissing, setPeerColsMissing] = useState(false);
   /** Background "Score now" job running, and saved scores past their refresh time. */
   const [scoring, setScoring] = useState(false);
   const [stale, setStale] = useState(0);
@@ -99,7 +98,6 @@ export function PortfolioReviewPanel({
       setStale(j.stale ?? 0);
       setRows(j.rows ?? []);
       setPausedUntil(j.screener_paused_until ?? null);
-      setPeerColsMissing(!!j.peer_columns_missing);
       return j.pending ?? (j.rows ?? []).filter((r) => r.scored < 0).length;
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -345,15 +343,9 @@ export function PortfolioReviewPanel({
           </button>
         </form>
         {msg ? <p className="vx-hint vx-add-msg">{msg}</p> : null}
-        {peerColsMissing ? (
-          <p className="vx-hint vx-add-msg">
-            Screener&apos;s peer table has no “Price to book value” / “Price to Sales” columns, so P/B and P/S use our
-            industry medians. Add both columns on Screener (any company → Peer comparison → edit columns).
-          </p>
-        ) : null}
         {pausedUntil && rows?.some((r) => r.rating === "No data") ? (
           <p className="vx-hint vx-add-msg">
-            Screener is rate-limiting until{" "}
+            Paused until{" "}
             {new Date(pausedUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} — stocks showing
             “No data” are scored after that (use Refresh at the top).
           </p>
@@ -380,7 +372,7 @@ export function PortfolioReviewPanel({
               type="button"
               className="vx-btn"
               disabled={busy || scoring || !rows?.length}
-              title="Re-queue unscored or stale scores in the background (also starts automatically when you open this page)"
+              title="Score again"
               onClick={async () => {
                 setBusy(true);
                 try {
@@ -425,13 +417,13 @@ export function PortfolioReviewPanel({
                 <th className="num" title="Click a score for the checklist">
                   Management score
                 </th>
-                <th className="num" title="Fundamental + management">
+                <th className="num">
                   Quality score
                 </th>
-                <th className="num" title="Valuation checklist · range −4…+6">
+                <th className="num">
                   Valuation score
                 </th>
-                <th className="num" title="Quality + valuation">
+                <th className="num">
                   Total score
                 </th>
                 <th>Final rating</th>
@@ -591,9 +583,8 @@ export function PortfolioReviewPanel({
                     <div>
                       <strong>{c.label}</strong>
                       <span className="vx-hint">
-                        {c.rule} · <b>{c.value}</b>
-                      </span>
-                      {c.note ? <span className="vx-hint">{c.note}</span> : null}
+                          <b>{c.value}</b>
+                        </span>
                     </div>
                     <span className={`vx-pt vx-pt--${checkBubbleTone(c.points)}`}>
                       {c.points == null ? "n/a" : c.points > 0 ? `+${c.points}` : String(c.points)}
@@ -601,9 +592,6 @@ export function PortfolioReviewPanel({
                   </li>
                 ))}
               </ul>
-              <p className="vx-hint">
-                {DRAWER[drawer.kind].src} · points as shown per check
-              </p>
             </aside>
           </div>
         </PortfolioDrawerPortal>

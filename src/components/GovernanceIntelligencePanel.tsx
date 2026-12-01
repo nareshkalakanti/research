@@ -247,7 +247,7 @@ export function GovernanceIntelligencePanel() {
               Board score /4
               <span className="vx-hint">
                 {" "}· {rows.length.toLocaleString("en-IN")} companies · ID exit tracked
-                {since ? ` since ${since}` : ""}, reason unknown
+                {since ? ` since ${since}` : ""}
               </span>
             </span>
           </div>
@@ -261,7 +261,7 @@ export function GovernanceIntelligencePanel() {
                     <th className="govi-sort" onClick={() => sortBy("company")}>Company{arrow("company")}</th>
                     <th>Industry</th>
                     <th className="num govi-sort" onClick={() => sortBy("ltp")} title="Last traded price">LTP{arrow("ltp")}</th>
-                    <th className="num govi-sort" onClick={() => sortBy("score")} title="Board structure (0–2) + outside listed-board seats (0–2)">Board /4{arrow("score")}</th>
+                    <th className="num govi-sort" onClick={() => sortBy("score")}>Board /4{arrow("score")}</th>
                     <th className="num govi-sort" onClick={() => sortBy("independent")} title="Independent directors of total directors on record">
                       Independent{arrow("independent")}
                     </th>
@@ -294,7 +294,7 @@ export function GovernanceIntelligencePanel() {
                       <td className="num">{r.ltp != null ? `₹${r.ltp.toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "—"}</td>
                       <td className="num">
                         {r.board_score_4 != null ? (
-                          <strong title={`Structure ${r.structure_score}/2 + Outside ${r.outside_score}/2`}>{r.board_score_4}</strong>
+                          <strong>{r.board_score_4}</strong>
                         ) : (
                           <span title={`Incomplete, not zero${r.data_note ? ` — ${r.data_note}` : ""}`}>–</span>
                         )}

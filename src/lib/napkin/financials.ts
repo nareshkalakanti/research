@@ -160,7 +160,7 @@ function isYahooEquityQuote(qs: Awaited<ReturnType<typeof yf.quoteSummary>> | nu
 }
 
 export const OFFLINE_MESSAGE =
-  "No internet connection. Napkin needs Yahoo Finance or Screener — reconnect and retry.";
+  "No internet connection. Reconnect and retry.";
 
 const PROBE_URLS = ["https://query1.finance.yahoo.com", "https://www.screener.in"];
 

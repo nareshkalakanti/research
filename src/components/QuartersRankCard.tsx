@@ -119,12 +119,6 @@ export function QuartersRankCard({
                 <span className="seven-rule-rule-label">{m.label}</span>
                 <span className="seven-rule-rule-val">
                   {m.value}
-                  {Number.isFinite(m.points) && Number.isFinite(m.weight) ? (
-                    <span className="quarters-rank-pts">
-                      {" "}
-                      {m.points.toFixed(1)} pts × {Math.round(m.weight * 100)}%
-                    </span>
-                  ) : null}
                 </span>
                 <span className="seven-rule-rule-verdict">
                   {m.tone === "good"
@@ -136,11 +130,6 @@ export function QuartersRankCard({
               </li>
             ))}
           </ul>
-          <p className="quarters-rank-how">
-            Each growth % maps to 0–10 (−25% → 0, flat → 5, +25% → 10), then a
-            weighted average: YoY 30% each, QoQ 20% each. 7+ Strong · 5.5+
-            Growing · 4+ Mixed · below 4 Weak.
-          </p>
         </>
       ) : null}
 

@@ -181,7 +181,7 @@ export function StockscansSectorBoard({
 
   return (
     <>
-      <div className="mcs-board" role="list" aria-label="StockScans sector columns">
+      <div className="mcs-board" role="list" aria-label="Sector columns">
         {shown.map((s) => (
           <div key={s.sector} role="listitem">
             <Column s={s} sel={sel} onPick={onPick} band={band} />

@@ -353,7 +353,6 @@ export function WatchlistDashboard({
                           {r.crossed_200dma ? (
                             <span
                               className="result-tag tag-dash-dma200"
-                              title="Daily close ≥1% above 200 DMA after 5 closes below"
                             >
                               200 DMA ↑
                             </span>

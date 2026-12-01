@@ -66,7 +66,7 @@ export function ExpandMetricsStrip({
     return (
       <div className="expand-metrics expand-metrics--empty">
         <span className="expand-metrics-muted">
-          Quarter metrics unavailable — no quarterly data from source
+          Quarter metrics unavailable — no quarterly data
         </span>
       </div>
     );
@@ -82,7 +82,7 @@ export function ExpandMetricsStrip({
       <div className="expand-metrics-group expand-metrics-group--stats">
         <Stat
           label="Fwd PE"
-          title="Price ÷ latest quarter EPS × 4 (TTM if latest is a loss). N/M = loss-making"
+          
         >
           {forwardPe != null ? (
             <strong className={forwardPeClass(forwardPe)}>
@@ -93,7 +93,7 @@ export function ExpandMetricsStrip({
           )}
         </Stat>
         {cf != null ? (
-          <Stat label="CF/P" title="Operating cash flow ÷ net profit (≥1.2 good)">
+          <Stat label="CF/P">
             <strong className={cfProfitClass(cf)}>{cf.toFixed(2)}</strong>
           </Stat>
         ) : null}

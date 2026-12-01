@@ -188,7 +188,7 @@ export function MicrocapPanel() {
           <div className="vx-card mc-card">
             <DistChart lines={lines} />
             <p className="vx-hint mc-foot">
-              Cumulative counts from saved market caps · <SeriesNote s={data.main} /> · <SeriesNote s={data.sme} /> · as of{" "}
+              <SeriesNote s={data.main} /> · <SeriesNote s={data.sme} /> · as of{" "}
               {fmtAsOf(data.as_of)}
             </p>
           </div>
@@ -229,7 +229,7 @@ export function MicrocapPanel() {
                 </table>
               </div>
               <p className="vx-hint mc-foot">
-                Exclusive bands from saved market caps (Main + SME) · universe{" "}
+                Main + SME · universe{" "}
                 {data.all.universe.toLocaleString("en-IN")} · as of {fmtAsOf(data.as_of)}
               </p>
             </div>

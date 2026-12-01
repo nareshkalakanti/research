@@ -62,14 +62,14 @@ export function StockscansBar({ onDone }: { onDone: () => void }) {
       <span>
         <strong>Stock master:</strong>{" "}
         {master
-          ? `${master.total.toLocaleString("en-IN")} stocks · ${(master.by_source.stockscans ?? 0).toLocaleString("en-IN")} with StockScans sector › industry`
+          ? `${master.total.toLocaleString("en-IN")} stocks · ${(master.by_source.stockscans ?? 0).toLocaleString("en-IN")} with sector › industry`
           : `${st.mapped.toLocaleString("en-IN")} StockScans stocks`}
         <span className="sl-sub-inline">
           {master?.last_sync
             ? ` · synced ${new Date(master.last_sync.at).toLocaleString("en-IN")} (+${master.last_sync.added} new, ${master.last_sync.changed} changed)`
             : ""}
           {st.last ? ` · last scrape ${new Date(st.last).toLocaleString("en-IN")}` : " · not scraped yet"}
-          {st.blocked_at && !running ? ` · StockScans refused at ${new Date(st.blocked_at).toLocaleString("en-IN")}` : ""}
+          {st.blocked_at && !running ? ` · Source refused at ${new Date(st.blocked_at).toLocaleString("en-IN")}` : ""}
         </span>
       </span>
       {running ? (
@@ -87,9 +87,9 @@ export function StockscansBar({ onDone }: { onDone: () => void }) {
             className="btn-ghost"
             disabled={!!job?.running}
             onClick={() => void post({})}
-            title="Incremental: only companies new on StockScans or last read over 30 days ago, one page every 3–5 s (each page also gives ~6 peers)"
+            title="Update sector data"
           >
-            {st.mapped ? "Get latest from StockScans" : "Get data from StockScans"}
+            {st.mapped ? "Get latest data" : "Get data"}
           </button>
         </span>
       )}

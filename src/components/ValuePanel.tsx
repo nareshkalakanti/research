@@ -42,8 +42,8 @@ type Stock = {
 const NA_LABEL: Record<NonNullable<Stock["na"]>, { short: string; title: string }> = {
   no_revenue: { short: "No revenue", title: "No or tiny sales (under ₹1 Cr) in the 3-year window: growth has no meaning" },
   short_history: { short: "Under 4 yrs", title: "Fewer than 4 years of annual results: no 3-year growth yet" },
-  erratic: { short: "Erratic revenue", title: "Sales moved more than 20× over 3 years: growth would mislead" },
-  negative_equity: { short: "Negative equity", title: "Book value is zero or negative: no P/B (ranked last on P/B)" },
+  erratic: { short: "Erratic revenue", title: "Erratic revenue" },
+  negative_equity: { short: "Negative equity", title: "Negative equity" },
 };
 
 function NaChip({ na }: { na: NonNullable<Stock["na"]> }) {
@@ -184,8 +184,8 @@ function AutoFillStatus() {
       {running ? `running now · ${st.job!.done} of ${st.job!.total}` : `last run ${hm(st.last_run)} · next ≈ ${hm(st.next_run)}`} ·{" "}
       {st.filled_24h} filled of {st.tried_24h} tried in 24 h ·{" "}
       {st.screener_paused_until
-        ? `Screener paused until ${hm(st.screener_paused_until)}`
-        : `Screener OK · ${st.pages_left_this_hour} pages left this hour`}
+        ? `Paused until ${hm(st.screener_paused_until)}`
+        : `${st.pages_left_this_hour} pages left this hour`}
     </p>
   );
 }
@@ -229,7 +229,7 @@ function FillBar({ missing, fetchable, onDone }: { missing: number; fetchable: n
         <>
           <span className="vx-fill-dot" aria-hidden />
           <span>
-            Fetching Sales growth / ROCE / P/B (Yahoo, then Screener for the rest) · {job!.done.toLocaleString("en-IN")} of{" "}
+            Fetching missing data · {job!.done.toLocaleString("en-IN")} of{" "}
             {job!.total.toLocaleString("en-IN")} · {job!.filled.toLocaleString("en-IN")} found
           </span>
           <button type="button" className="vx-btn" onClick={() => void post({ stop: true })}>
@@ -244,12 +244,12 @@ function FillBar({ missing, fetchable, onDone }: { missing: number; fetchable: n
               <>
                 {fetchable.toLocaleString("en-IN")} still need their data fetched
                 {missing - fetchable > 0
-                  ? `; ${(missing - fetchable).toLocaleString("en-IN")} have no usable data (new listing, sales of zero, negative book value or not on Screener)`
+                  ? `; ${(missing - fetchable).toLocaleString("en-IN")} have no usable data`
                   : ""}
                 .
               </>
             ) : (
-              <>All have been checked — they have no usable data (new listing, sales of zero, negative book value or not on Screener).</>
+              <>All have been checked — they have no usable data.</>
             )}
           </span>
           {fetchable > 0 ? (
@@ -260,7 +260,7 @@ function FillBar({ missing, fetchable, onDone }: { missing: number; fetchable: n
               title={
                 job?.running
                   ? "Another background job is running — try again shortly"
-                  : "Sales/ROCE first (never-fetched → gaps → failed), then P/B · Screener → Upstox → Yahoo · paced; stops if Screener pushes back"
+                  : "Fetch missing data"
               }
               onClick={() => void post({})}
             >
@@ -494,7 +494,6 @@ export function ValuePanel() {
 
   const pages = Math.max(1, Math.ceil(ranked.length / PAGE));
   const shown = ranked.slice(page * PAGE, page * PAGE + PAGE);
-  const nInd = new Set(ranked.map((r) => r.industry)).size;
 
   /** Typeahead: companies + industries from the loaded universe (respects Board). */
   const searchSuggest = useMemo(() => {
@@ -521,7 +520,6 @@ export function ValuePanel() {
               <h1 className="pcd-title">
                 Intrinsic Value <em>Ranking</em>
               </h1>
-              <p className="pcd-sub">Sales 3Y · ROCE 3Y · P/B · ranks summed · missing not scored</p>
             </>
           ) : (
             <>
@@ -574,7 +572,7 @@ export function ValuePanel() {
           <PageScanButton
             busy={scanning}
             onScanned={reload}
-            title="Rebuild Value tables from Screener / Upstox caches"
+            title="Rebuild Value tables"
           />
         </div>
       </header>
@@ -757,21 +755,6 @@ export function ValuePanel() {
 
           {rows ? <FillBar missing={missingAll} fetchable={fetchable} onDone={reload} /> : null}
 
-          <div className="vx-kpis">
-            <div className="vx-card vx-kpi">
-              <span className="vx-label">Companies shown</span>
-              <strong>{rows ? ranked.length.toLocaleString("en-IN") : "…"}</strong>
-            </div>
-            <div className="vx-card vx-kpi">
-              <span className="vx-label">Industries</span>
-              <strong>{rows ? nInd : "…"}</strong>
-            </div>
-            <div className="vx-card vx-kpi vx-kpi--best">
-              <span className="vx-label">Best ranked</span>
-              <strong>{ranked[0]?.rank ? ranked[0].name : "—"}</strong>
-            </div>
-          </div>
-
           <div className="pcd-meta">
             <span>Ranked companies</span>
             <span>
@@ -851,11 +834,11 @@ export function ValuePanel() {
                             <span
                               title={
                                 r.src === "yahoo"
-                                  ? "From Yahoo (no Screener annual data cached yet)"
+                                  ? undefined
                                   : r.src === "upstox"
-                                    ? "From Upstox Fundamentals (free Analytics Token)"
+                                    ? undefined
                                     : r.src === "screener"
-                                      ? "Screener: 3-year sales CAGR"
+                                      ? undefined
                                       : undefined
                               }
                             >
@@ -863,7 +846,7 @@ export function ValuePanel() {
                               {r.sales_recovery ? (
                                 <>
                                   {" "}
-                                  <span className="vx-na" title="The 3-year window starts in a trough (below 60% of an earlier year's sales): this is a recovery, not growth. Ranked last on growth.">
+                                  <span className="vx-na" >
                                     Recovery
                                   </span>
                                 </>
@@ -1177,11 +1160,7 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
             .sort((a, b) => a.label.localeCompare(b.label))}
           searchable
         />
-        <span className="vx-hint vx-push">
-          Favor from 3Y/5Y industry cycle · score Neutral at 1.0 (breadth vs 50-day average) · signal vs 1.02 / 0.98
-          {asOf ? ` · prices to ${asOf}` : ""}
-          {" · click Full Market for score history"}
-        </span>
+        {asOf ? <span className="vx-hint vx-push">prices to {asOf}</span> : null}
       </div>
 
       <div className="vx-card vx-winds">
@@ -1250,7 +1229,7 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
                         }
                       />
                     </span>
-                    <span className="vx-wind-score" title={`Breadth ${(r.score > 0 ? "+" : "") + r.score.toFixed(4)} · ${r.above} above / ${r.below} below 50-day`}>
+                    <span className="vx-wind-score" >
                       {fmtWindScore(r.score)}
                     </span>
                   </div>
@@ -1418,10 +1397,7 @@ function CycleView({
           searchable
         />
       </div>
-      <p className="vx-hint vx-cycle-rule">
-        Median company return per year · Deep out of favour: 5Y &lt; 2% · Out of favour: 3Y &lt; 0% · Extremely hot: 5Y &gt; 35% · Hot: 3Y
-        &gt; 25% · Neutral: rest · “—” = too few companies with that much price history{asOf ? ` · prices to ${asOf}` : ""}
-      </p>
+      {asOf ? <p className="vx-hint vx-cycle-rule">prices to {asOf}</p> : null}
 
       {err ? (
         <p className="vx-msg vx-msg--err">Could not load: {err}</p>
@@ -1434,7 +1410,7 @@ function CycleView({
               Top {PICKS_PER_INDUSTRY} from each out-of-favour industry · ₹{PICKS_MIN_CAP} Cr+
             </span>
             <span className="vx-hint">
-              {pickCount} companies from {picks.length} industries · ranked on Sales growth 3Y, ROCE 3Y and P/B inside each industry
+              {pickCount} companies from {picks.length} industries
             </span>
           </div>
           <div className="vx-scroll">
@@ -1604,12 +1580,8 @@ function ValuationGraphs({
           <div className="vx-vdist">
             <div className="vx-vdist-head">
               <h3 className="vx-vdist-title">Valuation Distribution</h3>
-              <span
-                className="vx-vdist-badge"
-                title="Only companies with ≥3 years of own year-end P/E (price ÷ EPS) in cache — not the full market list"
-              >
+              <span className="vx-vdist-badge">
                 Scored: {(dist?.analyzed ?? 0).toLocaleString("en-IN")}
-                <span className="vx-vdist-badge-note"> · ≥3Y own P/E</span>
               </span>
             </div>
             {!dist ? (
@@ -1718,10 +1690,7 @@ function ValuationView() {
 
   return (
     <>
-      <p className="vx-hint">
-        P/E vs each company&apos;s own 5-year median · under = &gt;15% below · over = &gt;15% above · extreme = 30%+
-        {asOf ? ` · prices to ${asOf}` : ""}
-      </p>
+      {asOf ? <p className="vx-hint">prices to {asOf}</p> : null}
       {err ? <p className="vx-msg vx-msg--err">Could not load: {err}</p> : null}
       {!ready && !err ? <p className="vx-empty">Working out 5 years of P/E for every company…</p> : null}
       {ready ? <ValuationGraphs dist={dist} segments={segments} /> : null}

@@ -44,7 +44,6 @@ export function NapkinFundHolders({ ticker }: { ticker: string }) {
     <div className="napkin-sheet-section napkin-holders">
       <div className="napkin-holders-head">
         <h2 className="napkin-block-title">Who&rsquo;s holding it</h2>
-        <span className="napkin-holders-note">Followed funds · shareholding filings list stakes of 1% or more</span>
       </div>
       <div className="napkin-holders-wrap">
         <table className="napkin-holders-table">
@@ -66,7 +65,7 @@ export function NapkinFundHolders({ ticker }: { ticker: string }) {
               return (
                 <tr key={h.url}>
                   <td>
-                    <a href={h.url} target="_blank" rel="noopener noreferrer" title="Open on Screener">
+                    <a href={h.url} target="_blank" rel="noopener noreferrer" title="Open">
                       {h.fund}
                     </a>
                     {h.investor && !h.fund.toLowerCase().includes(h.investor.toLowerCase()) ? <small>{h.investor}</small> : null}

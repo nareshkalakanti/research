@@ -1333,7 +1333,7 @@ export function ConcallResearchPanel() {
           className={`chip tag-chip ${discovering ? "busy on" : ""}`}
           disabled={busy || textBusy || discovering || !tickerInput.trim()}
           onClick={() => void findLatest()}
-          title="Discover latest Transcript + PPT on BSE/NSE/Screener"
+          title="Find latest Transcript + PPT"
         >
           {discovering ? "Finding…" : "Find latest"}
         </button>

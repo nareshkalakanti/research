@@ -498,7 +498,7 @@ export function CompanyTable({
                               : h.key === "rsi_rank"
                                 ? "1 = highest monthly RSI in this list"
                                 : h.key === "rsi_m"
-                                  ? "Monthly RSI(14). Green = 70–90 momentum zone; red = ≥90 stretched. Filter RSI M = new cross above 70"
+                                  ? "Monthly RSI(14)"
                                   : h.key === "fund_count"
                                     ? "How many fund lists hold this stock"
                                   : h.key === "price_1y"
@@ -853,7 +853,7 @@ function RsiMTag({ value }: { value: number | null | undefined }) {
           : "flat";
   const title =
     value >= 90
-      ? "Monthly RSI ≥ 90 — extended / overbought"
+      ? "Monthly RSI — overbought"
       : value >= 85
         ? "Monthly RSI 85–90 — excellent momentum window"
         : value >= 70

@@ -70,12 +70,6 @@ export function HoldingsMvPanel() {
       <header className="holdings-mv-head">
         <div>
           <h1>Holdings · mean variance</h1>
-          <p>
-            Investment tilt on your holdings, not a 100% bet. Trailing α is
-            shrunk so one spike cannot take the book. P* is long-only, sums to
-            1, and no name can exceed the max weight. Equal weight is “now”
-            because holdings have no quantities. Click a ticker for TradingView.
-          </p>
         </div>
         <label className="holdings-mv-lambda">
           <span>λ {lambda}</span>

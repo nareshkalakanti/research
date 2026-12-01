@@ -513,7 +513,7 @@ function WlKpis({
           {qtr.forward_pe != null ? formatPeDisplay(qtr.forward_pe) : "—"}
         </strong>
       </div>
-      <div className="wl-kpi" title="Operating cash flow ÷ net profit">
+      <div className="wl-kpi">
         <span>CF/P</span>
         <strong className={cfProfitClass(cf)}>
           {cf != null ? cf.toFixed(2) : "—"}
@@ -1478,11 +1478,6 @@ export function WatchlistPanel() {
       <header className="wl-simple-head">
         <div>
           <h1 className="wl-simple-title">Watchlist</h1>
-          <p className="wl-simple-sub">
-            {list === "dashboard"
-              ? "200 DMA ↑, BB W, and TQ W on Holdings and named lists. From shows which list. Name opens TradingView."
-              : "Search a ticker to add it. Industry sits under the name. Expand (+) for tape and quarters."}
-          </p>
         </div>
         <span className="wl-simple-count" role="status">
           {list === "dashboard"
@@ -1735,7 +1730,7 @@ export function WatchlistPanel() {
                     </span>
                     <span className="wl-score-progress-note">
                       {holdScores.paused
-                        ? `Screener paused until ${new Date(holdScores.paused).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}: resumes after`
+                        ? `Paused until ${new Date(holdScores.paused).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}: resumes after`
                         : running
                           ? `${left} left · about 2 a minute (~${left >= 120 ? `${Math.round(left / 120)} h` : `${Math.max(1, Math.round(left / 2))} min`})`
                           : `${left} not scored yet`}

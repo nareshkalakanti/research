@@ -116,11 +116,6 @@ export function GovernanceChangesPanel({
       <div className="gov-changes-head">
         <div>
           <h3 className="gov-changes-title">Recent board changes</h3>
-          <p className="gov-changes-sub">
-            {corpPushes
-              ? "DINs newly pushed from PDF extract (corporate_pdf + boardroomiq_pdf)."
-              : "Detected when NSE boards are refreshed (join / exit / role change)."}
-          </p>
         </div>
         <div className="gov-changes-toggles">
           <label className="gov-changes-toggle">
@@ -217,7 +212,7 @@ export function GovernanceChangesPanel({
                   {e.source === "boardroomiq_pdf" ? (
                     <span
                       className="gov-badge boardroom"
-                      title="Pushed from BoardRoomIQ"
+                      
                     >
                       boardroom
                     </span>

@@ -67,7 +67,6 @@ function SpecialPanel({ checks }: { checks: QualityFlags["special"] }) {
           )}
         </section>
       ))}
-      <p className="nsc-sp-foot">All conditions must hold. Capex story: growth from new capacity. Cash rich: market values the business below its net cash.</p>
     </div>
   );
 }
@@ -164,7 +163,7 @@ export function NapkinScorecard({
 
   const drawer: Record<Kind, { title: string; body: ReactNode }> = {
     quality: {
-      title: "Quality checks · 10 / 5 / 3 years",
+      title: "Quality checks",
       body: quality ? (
         <QfCard
           checks={quality.quality}
@@ -177,11 +176,10 @@ export function NapkinScorecard({
             </>
           }
           rating={{ label: `${qPts ?? 0} / 6 pts`, cls: "seven-rule-rating--hold" }}
-          sub="Book value, EPS & sales ≥ 10% CAGR · ROCE ≥ 10% avg · promoter steady"
         />
       ) : null,
     },
-    momentum: { title: "Momentum · 7 rules", body: sevenRule ? <SevenRuleScoreCard result={sevenRule} /> : null },
+    momentum: { title: "Momentum", body: sevenRule ? <SevenRuleScoreCard result={sevenRule} /> : null },
     quarters: { title: "Quarters · growth score", body: <QuartersRankCard data={qtr} price={price} defaultExpanded /> },
     flags: {
       title: "Red flags",
@@ -197,7 +195,6 @@ export function NapkinScorecard({
             </>
           }
           rating={raised ? { label: "Watch", cls: "seven-rule-rating--sell" } : { label: "Clean", cls: "seven-rule-rating--buy" }}
-          sub="Pledge < 1% · promoter ≥ 20% · other income < 10% of revenue · interest cover > 5×"
         />
       ) : null,
     },
@@ -220,11 +217,11 @@ export function NapkinScorecard({
           <thead>
             <tr>
               <th className="num" title="10 / 5 / 3-yr growth, ROCE, promoter · click for checks">Quality</th>
-              <th className="num" title="7 rules on earnings and returns · click for rules">Momentum</th>
-              <th className="num" title="Quarterly growth score · click for detail">Quarters</th>
+              <th className="num" title="Click for detail">Momentum</th>
+              <th className="num" title="Click for detail">Quarters</th>
               <th className="num" title="4 minus penalties · click for flags">Red flags</th>
               <th className="num" title="Capex story / cash rich (bonus)">Special</th>
-              <th className="num" title="Price above moving averages · not in the total">Tech</th>
+              <th className="num">Tech</th>
               <th className="num">Total</th>
               <th>Final rating</th>
             </tr>
@@ -283,7 +280,7 @@ export function NapkinScorecard({
               <td>
                 <span
                   className={`vx-rating vx-rating--${pending ? "na" : rCls}`}
-                  title={caps.length ? `capped: ${caps.join(", ")}` : "Excellent 15+ · Good 11+ · Average 7+"}
+                  title={caps.length ? `capped: ${caps.join(", ")}` : undefined}
                 >
                   {pending ? "…" : rating}
                 </span>

@@ -130,14 +130,14 @@ function Rockets({ r }: { r: Row }) {
   return (
     <td className="pa-rockets">
       {r.rocket_price ? (
-        <span className="pa-rocket" title="Closed at a 52-week high in the last 10 trading days">
+        <span className="pa-rocket" title="52-week high">
           🚀 52wk High
         </span>
       ) : null}
       {r.rocket_rpi ? (
         <span
           className="pa-rocket pa-rocket--rpi"
-          title={`Weighted RPI at a 52-week high in the last 10 trading days${r.wrpi != null ? ` (now ${r.wrpi.toFixed(1)})` : ""}. Estimate: equal weights.`}
+          title="W.RPI at a 52-week high"
         >
           🚀 W.RPI
         </span>
@@ -287,7 +287,6 @@ export function PriceActionPanel() {
       {sort === key ? " ↓" : ""}
     </th>
   );
-  const r = data?.rules;
 
   return (
     <section className="vx pa">
@@ -297,17 +296,15 @@ export function PriceActionPanel() {
           <h2 className="vx-title">
             Price Action <span>Screen</span>
           </h2>
-          <p className="vx-hint pa-data-path">
-            New data: Yahoo daily bars → <code>rotation_bars</code> cache → this screen. Scan rebuilds from that cache;
-            missing/stale series refresh in the background (page reloads every minute while updating).
-            {data?.refreshing ? ` · ${data.refreshing.toLocaleString("en-IN")} series updating now` : ""}
-          </p>
+          {data?.refreshing ? (
+            <p className="vx-hint pa-data-path">{data.refreshing.toLocaleString("en-IN")} series updating now</p>
+          ) : null}
         </div>
         <div className="vx-actions">
           <PageScanButton
             busy={loading}
             onScanned={() => void load()}
-            title="Clear screen cache and rescan from saved daily bars"
+            title="Rescan"
           />
           <div className="vx-tabs" role="tablist" aria-label="Price action views">
             {(
@@ -428,17 +425,6 @@ export function PriceActionPanel() {
               </label>
             </div>
         ) : null}
-        {r ? (
-          <p className="vx-hint pa-rules">
-            Green day = any screen passes. <b>S4</b> day up ≥ {r.s4DayPct}% · <b>S3</b> day up ≥ {r.s3DayPct}%, volume ≥ {r.s3VolX}× the
-            previous 5-day average and 3M return ≥ {r.s3Ret3mPct}% · <b>S1</b> both S3 and S4 · <b>S2</b> 1M return ≥ {r.s2Ret1mPct}%.
-            Thresholds are inferred from the original screen; its S2 has one more condition we can&apos;t see, so S2 here passes more stocks.
-            <br />
-            🚀 <b>52wk High</b>: closed at a 52-week high in the last {data?.rockets.recentDays ?? 10} trading days. 🚀 <b>W.RPI</b>: relative
-            strength vs Nifty 50 (2W, 3M, 6M, 1Y RPI, equal weights) at a 52-week high in the same window. Their W.RPI weights aren&apos;t
-            public, so this rocket is an estimate.
-          </p>
-        ) : null}
       </div>
 
       {err ? <p className="vx-msg vx-msg--err">Could not load: {err}</p> : null}
@@ -469,7 +455,7 @@ export function PriceActionPanel() {
                   {th("name", "Company")}
                   <th>Rockets</th>
                   <th>Screens</th>
-                  <th className="num" title="Estimate: equal weights of 2W, 3M, 6M, 1Y RPI vs Nifty 50">W.RPI</th>
+                  <th className="num">W.RPI</th>
                   {th("day", "Today", "num")}
                   <th className="num">Volume × 5D</th>
                   <th className="num">1M</th>

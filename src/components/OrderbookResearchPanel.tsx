@@ -1045,7 +1045,7 @@ export function OrderbookResearchPanel() {
           className={`chip tag-chip ${useLlm ? "on" : ""}`}
           disabled={busy || batchBusy}
           onClick={() => setUseLlm((v) => !v)}
-          title="Off = lexical rules only. On = OCR extract (glm-ocr) then Mistral analyse (LLM_MODEL_HIGHLIGHTS / LLM_MODEL_ORDERBOOK)"
+          
         >
           Mistral
         </button>
@@ -1304,7 +1304,6 @@ export function OrderbookResearchPanel() {
                 })}
               </ul>
               <p className="buyback-progress-hint">
-                Extract uses the OCR model (glm-ocr); Analyse uses Mistral.
                 Ticker from Symbol, BSE scrip, or company name in DB.
               </p>
             </div>
@@ -1633,7 +1632,7 @@ export function OrderbookResearchPanel() {
           <p className="buyback-history-empty">
             {holdOn
               ? "No PASS rows in your holdings yet — Run holdings."
-              : "No PASS screens yet (need Order/Sales ≥ 50%)."}
+              : "No PASS screens yet."}
           </p>
         ) : (
           <div className="buyback-pass-table-wrap">

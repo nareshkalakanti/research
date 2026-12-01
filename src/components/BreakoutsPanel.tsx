@@ -42,36 +42,30 @@ type Data = {
 };
 
 type Group = Screen | "lockout";
-const SCREENS: { id: Group; label: string; hint: string }[] = [
+const SCREENS: { id: Group; label: string }[] = [
   {
     id: "multi",
     label: "Multi-year breakout",
-    hint: "52+ week base, above the 200-day, RS 60+, within 20% of the pivot — a year-plus coil releasing",
   },
   {
     id: "ipo",
     label: "IPO base",
-    hint: "Listed under 50 weeks: any qualifying 3+ week base (≤35% deep). Holds the 50-day once it exists; RS / 200-day waived. Fresh = last 3 sessions",
   },
   {
     id: "vcp",
     label: "VCP",
-    hint: "RS 70+, 3+ week base ≤35% deep, 2+ shallower pullbacks (last ≤10%), ATR% and volume ≤0.9× the first half",
   },
   {
     id: "blue",
     label: "Blue sky",
-    hint: "All-time high pivot with 2+ years of history, RS 70+, basing within 20% of the high — open sky above",
   },
   {
     id: "none",
     label: "No named screen",
-    hint: "Qualifying breakout (3+ week base ≤35%, coiling, liquidity / RS / MAs) that isn’t Multi-year, IPO, VCP, or Blue sky",
   },
   {
     id: "lockout",
     label: "Lockout rallies",
-    hint: "Concentrated green bars with range expansion: 6 of the last 8 weekly bars green, each green week 1.5× the base's usual weekly move, out of a 7+ week base, starting near the 30-week average: end of stage 1 / start of stage 2 (Davinder Khurana's Lockout Rallies). Liquidity floor only.",
   },
 ];
 const inGroup = (r: Row, g: Group) =>
@@ -270,7 +264,7 @@ export function BreakoutsPanel() {
           <PageScanButton
             busy={loading}
             onScanned={rescan}
-            title="Rebuild breakouts from saved daily bars (stale Yahoo series refresh in the background)"
+            title="Rescan"
           />
           <label className="vx-field">
             <span className="vx-label">Min market cap</span>
@@ -311,7 +305,6 @@ export function BreakoutsPanel() {
             key={s.id}
             type="button"
             className={`bo-tab--${s.id}${only === s.id ? " on" : ""}`}
-            title={s.hint}
             onClick={() => setOnly(s.id)}
           >
             {s.label} <span>{rows.filter((r) => inGroup(r, s.id)).length}</span>
@@ -326,7 +319,7 @@ export function BreakoutsPanel() {
         return (
           <section key={s.id} className="bo-group" style={{ "--n": Math.min(list.length, 6) } as CSSProperties}>
             <div className="bo-group-head">
-              <span className="bo-group-title" title={s.hint}>
+              <span className="bo-group-title">
                 {s.label}
               </span>
               <span className="bo-count">{list.length}</span>

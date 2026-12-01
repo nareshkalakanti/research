@@ -33,11 +33,11 @@ export type ReviewScoreRow = {
 };
 export type ReviewDrawerKind = "fundamental" | "management" | "quality" | "valuation";
 
-const DRAWER: Record<ReviewDrawerKind, { title: string; label: string; max: number; src: string }> = {
-  fundamental: { title: "Fundamental parameters", label: "Fundamental score", max: 6, src: "Screener annual results (consolidated)" },
-  management: { title: "Management parameters", label: "Management score", max: 5, src: "Screener shareholding pattern (last 12 quarters)" },
-  quality: { title: "Quality parameters", label: "Quality score", max: 11, src: "Fundamental (Screener annual results) + management (shareholding pattern)" },
-  valuation: { title: "Valuation parameters", label: "Valuation score", max: 6, src: "Peers = same industry (3+ with data) · cash: Yahoo" },
+const DRAWER: Record<ReviewDrawerKind, { title: string; label: string; max: number; }> = {
+  fundamental: { title: "Fundamental parameters", label: "Fundamental score", max: 6 },
+  management: { title: "Management parameters", label: "Management score", max: 5 },
+  quality: { title: "Quality parameters", label: "Quality score", max: 11 },
+  valuation: { title: "Valuation parameters", label: "Valuation score", max: 6 },
 };
 
 const FUND_MAX = 6;
@@ -45,12 +45,12 @@ const MGMT_MAX = 5;
 const QUALITY_MAX = 11;
 
 export const REVIEW_SCORE_HEADERS: Array<{ label: string; title: string; num: boolean }> = [
-  { label: "Fundamental score", title: "Out of 6: book value, sales, ROCE, interest cover, capex, other income", num: true },
-  { label: "Management score", title: "Out of 5: shareholding checks", num: true },
-  { label: "Quality score", title: "Fundamental + management, out of 11", num: true },
-  { label: "Valuation score", title: "−4 to +6", num: true },
-  { label: "Total score", title: "Quality + valuation, out of 17", num: true },
-  { label: "Final rating", title: "Excellent 13+ · Good 9–12 · Average 5–8 · Poor ≤ 4", num: false },
+  { label: "Fundamental score", title: "", num: true },
+  { label: "Management score", title: "", num: true },
+  { label: "Quality score", title: "", num: true },
+  { label: "Valuation score", title: "", num: true },
+  { label: "Total score", title: "", num: true },
+  { label: "Final rating", title: "", num: false },
 ];
 
 /** Six <td>s. `r` missing = not scored yet (`pending` text in the first cell). */
@@ -176,9 +176,8 @@ export function ReviewScoreDrawer({
               <div>
                 <strong>{c.label}</strong>
                 <span className="vx-hint">
-                  {c.rule} · <b>{c.value}</b>
-                </span>
-                {c.note ? <span className="vx-hint">{c.note}</span> : null}
+                          <b>{c.value}</b>
+                        </span>
               </div>
               <span className={`vx-pt vx-pt--${checkBubbleTone(c.points)}`}>
                 {c.points == null ? "n/a" : c.points > 0 ? `+${c.points}` : String(c.points)}
@@ -186,7 +185,6 @@ export function ReviewScoreDrawer({
             </li>
           ))}
         </ul>
-        <p className="vx-hint">{DRAWER[kind].src} · points as shown per check</p>
       </aside>
     </div>
   );
