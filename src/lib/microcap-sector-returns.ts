@@ -4,7 +4,6 @@ import {
   independentDirectorCountsForTickers,
   listedVcGovForTickers,
 } from "./company-network";
-import { HIGH_MIN_N } from "./microcap-high";
 import { companyBoardScoresForTickers } from "./governance-map";
 import { BRIDGE_TINY_MAX_CR } from "./gov-score";
 import { loadHoldings } from "./holdings";
@@ -55,23 +54,17 @@ export type MicrocapValueRanks = {
 export type MicrocapIndustryReturn = {
   industry: string;
   n: number;
-  /** Equal-weight average 12-month return (%) — skewed by single big winners; shown on hover only. */
+  /** Equal-weight average 12-month return (%). */
   avg_ret_1y: number;
-  /** Median 12-month return (%) — used for ranking, High / Low and the positive-sector test. */
-  med_ret_1y: number;
-  /** Names with a positive 12-month return. */
-  n_up: number;
 } & MicrocapValueRanks;
 
 export type MicrocapSectorReturn = {
   sector: string;
   n: number;
   avg_ret_1y: number;
-  med_ret_1y: number;
-  n_up: number;
-  /** Named leaf with the worst median 12M return in this sector. */
+  /** Named leaf with the worst equal-weight 12M return in this sector. */
   low: MicrocapIndustryReturn | null;
-  /** Named leaf (≥ HIGH_MIN_N names) with the best median 12M return in this sector. */
+  /** Named leaf with the best equal-weight 12M return in this sector. */
   high: MicrocapIndustryReturn | null;
   industries: MicrocapIndustryReturn[];
 } & MicrocapValueRanks;
@@ -109,16 +102,6 @@ function boardMatch(board: MicrocapBoardFilter, market: string | null | undefine
   if (board === "sme") return sme;
   return (market || "NSE").trim().toUpperCase() === board;
 }
-
-
-function median(xs: number[]): number | null {
-  if (!xs.length) return null;
-  const v = [...xs].sort((a, b) => a - b);
-  const m = v.length >> 1;
-  return v.length % 2 ? v[m]! : (v[m - 1]! + v[m]!) / 2;
-}
-
-const upCount = (xs: number[]) => xs.filter((x) => x > 0).length;
 
 function mean(xs: number[]): number | null {
   if (!xs.length) return null;
@@ -379,8 +362,6 @@ export function buildMicrocapSectorReturns(opts?: {
         industry,
         n: a.rets.length,
         avg_ret_1y: mean(a.rets)!,
-        med_ret_1y: median(a.rets)!,
-        n_up: upCount(a.rets),
         agg: a,
       }));
       const pluralityN = raw.reduce((m, x) => Math.max(m, x.n), 0);
@@ -413,8 +394,6 @@ export function buildMicrocapSectorReturns(opts?: {
           industry: x.industry,
           n: x.n,
           avg_ret_1y: x.avg_ret_1y,
-          med_ret_1y: x.med_ret_1y,
-          n_up: x.n_up,
           ...vr,
         };
         row._recovery = x.agg.sales.length > 0 && x.agg.recovery_n > x.agg.sales.length / 2;
@@ -428,8 +407,6 @@ export function buildMicrocapSectorReturns(opts?: {
           industry: "Other",
           n: otherAgg.rets.length,
           avg_ret_1y: mean(otherAgg.rets)!,
-          med_ret_1y: median(otherAgg.rets)!,
-          n_up: upCount(otherAgg.rets),
           ...vr,
         };
         row._recovery = otherAgg.sales.length > 0 && otherAgg.recovery_n > otherAgg.sales.length / 2;
@@ -442,8 +419,6 @@ export function buildMicrocapSectorReturns(opts?: {
         sector,
         n: agg.rets.length,
         avg_ret_1y: avg,
-        med_ret_1y: median(agg.rets)!,
-        n_up: upCount(agg.rets),
         low: null,
         high: null,
         industries: kept,
@@ -485,22 +460,31 @@ export function buildMicrocapSectorReturns(opts?: {
     for (const ind of s.industries) {
       delete (ind as { _recovery?: boolean })._recovery;
     }
-    // Board lists: best → worst median 12M (matches the % shown on each row).
-    const byMed = (a: MicrocapIndustryReturn, b: MicrocapIndustryReturn) =>
-      b.med_ret_1y - a.med_ret_1y || b.n_up / b.n - a.n_up / a.n || a.industry.localeCompare(b.industry);
-    s.industries.sort(byMed);
-    // High = best named leaf with ≥ HIGH_MIN_N names. Low = worst named leaf, only when it is
-    // not the High row. Residual "Other" never poles.
+    // Board lists: best → worst 12M return (matches the % shown on each row).
+    s.industries.sort(
+      (a, b) =>
+        b.avg_ret_1y - a.avg_ret_1y ||
+        a.industry.localeCompare(b.industry),
+    );
+    // High = best named leaf whenever one exists. Low only when ≥2 named
+    // (else High/Low would be the same row). Residual "Other" never poles.
     const named = s.industries.filter((x) => x.industry !== "Other");
-    s.high = named.filter((x) => x.n >= HIGH_MIN_N).sort(byMed)[0] ?? null;
-    const worst = named.length >= 2 ? [...named].sort(byMed).at(-1)! : null;
-    s.low = worst && worst !== s.high ? worst : null;
+    const byRet = [...named].sort(
+      (a, b) => b.avg_ret_1y - a.avg_ret_1y || a.industry.localeCompare(b.industry),
+    );
+    if (byRet.length >= 1) {
+      s.high = byRet[0]!;
+      s.low = byRet.length >= 2 ? byRet[byRet.length - 1]! : null;
+    } else {
+      s.high = null;
+      s.low = null;
+    }
   }
 
-  // Columns ordered by the median 12M printed on the header (best first).
+  // Columns ordered by the 12M return printed on the header (best first).
   sectors.sort(
     (a, b) =>
-      b.med_ret_1y - a.med_ret_1y ||
+      b.avg_ret_1y - a.avg_ret_1y ||
       a.sector.localeCompare(b.sector),
   );
 

@@ -27170,7 +27170,7 @@ html[data-theme] .topbar .tab .tab-caret { margin-left: -2px; }
 }
 .mcs-top-head {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 88px 60px;
+  grid-template-columns: 48px minmax(0, 1fr) 72px 44px;
   gap: 10px 14px;
   padding: 10px 16px;
   font-size: 10.5px;
@@ -27188,7 +27188,7 @@ html[data-theme] .topbar .tab .tab-caret { margin-left: -2px; }
 }
 .mcs-top-row {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 88px 60px;
+  grid-template-columns: 48px minmax(0, 1fr) 72px 44px;
   gap: 10px 14px;
   align-items: center;
   width: 100%;
@@ -27247,7 +27247,8 @@ html[data-theme] .topbar .tab .tab-caret { margin-left: -2px; }
   letter-spacing: -0.02em;
   text-align: right;
 }
-.mcs-top-pct.down { color: var(--mcs-down, #b91c1c); }
+.mcs-top-pct.down,
+.mcs-top-main em .down { color: var(--mcs-down, #b91c1c); }
 .mcs-top-n {
   font-variant-numeric: tabular-nums;
   font-size: 12px;

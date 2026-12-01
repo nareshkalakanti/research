@@ -12,7 +12,6 @@ import type {
   MicrocapStockList,
   MicrocapStockRow,
 } from "@/lib/microcap-sector-returns";
-import { HIGH_MIN_N } from "@/lib/microcap-high";
 
 type Data = (MicrocapSectorBoard & { ok: true }) | { ok: false; error: string };
 type StocksData = (MicrocapStockList & { ok: true }) | { ok: false; error: string };
@@ -76,22 +75,17 @@ function sameSel(a: Sel | null, b: Sel | null): boolean {
   return selKey(a) === selKey(b);
 }
 
-/** Hover text: median, how many rose, and the (outlier-prone) average for reference. */
-function retTitle(x: { n: number; n_up: number; med_ret_1y: number; avg_ret_1y: number }): string {
-  return `Median ${pct(x.med_ret_1y)} · ${x.n_up} of ${x.n} up · average ${pct(x.avg_ret_1y)}`;
-}
-
-/** Best named industry (≥ HIGH_MIN_N names) inside a sector — never the residual Other bucket. */
+/** Best named industry inside a sector — never the residual Other bucket. */
 function pickHigh(
   s: MicrocapSectorReturn,
 ): MicrocapSectorReturn["high"] {
   if (s.high && s.high.industry !== "Other") return s.high;
-  const named = s.industries.filter((x) => x.industry && x.industry !== "Other" && x.n >= HIGH_MIN_N);
+  const named = s.industries.filter((x) => x.industry && x.industry !== "Other");
   if (!named.length) return null;
   return (
     [...named].sort(
       (a, b) =>
-        b.med_ret_1y - a.med_ret_1y || a.industry.localeCompare(b.industry),
+        b.avg_ret_1y - a.avg_ret_1y || a.industry.localeCompare(b.industry),
     )[0] ?? null
   );
 }
@@ -109,7 +103,8 @@ function SectorRail({
   const low =
     s.low &&
     s.low.industry !== "Other" &&
-    s.low.industry !== high?.industry
+    high &&
+    (s.low.industry !== high.industry || s.low.avg_ret_1y !== high.avg_ret_1y)
       ? s.low
       : null;
   const showHigh = !!high;
@@ -126,12 +121,10 @@ function SectorRail({
           onClick={() => onPick({ sector: s.sector, industry: null, side: "top" })}
         >
           <h3>{s.sector}</h3>
-          <span>
-            {s.n.toLocaleString("en-IN")} names · {s.n_up} up
-          </span>
+          <span>{s.n.toLocaleString("en-IN")} names</span>
         </button>
-        <div className="mcs-rail-metric" title={retTitle(s)}>
-          <b className={s.med_ret_1y >= 0 ? "up" : "down"}>{pct(s.med_ret_1y)}</b>
+        <div className="mcs-rail-metric">
+          <b className={s.avg_ret_1y >= 0 ? "up" : "down"}>{pct(s.avg_ret_1y)}</b>
         </div>
       </div>
 
@@ -141,24 +134,24 @@ function SectorRail({
             <button
               type="button"
               className={`mcs-pole high${sameSel(sel, { sector: s.sector, industry: high.industry, side: "top" }) ? " on" : ""}`}
-              title={`${retTitle(high)} · click for list`}
+              title={`${high.n} stocks · click for list`}
               onClick={() => onPick({ sector: s.sector, industry: high.industry, side: "top" })}
             >
               <em>High</em>
               <strong>{high.industry}</strong>
-              <Ret n={high.med_ret_1y} />
+              <Ret n={high.avg_ret_1y} />
             </button>
           ) : null}
           {showLow && low ? (
             <button
               type="button"
               className={`mcs-pole low${sameSel(sel, { sector: s.sector, industry: low.industry, side: "bot" }) ? " on" : ""}`}
-              title={`${retTitle(low)} · click for list`}
+              title={`${low.n} stocks · click for list`}
               onClick={() => onPick({ sector: s.sector, industry: low.industry, side: "bot" })}
             >
               <em>Low</em>
               <strong>{low.industry}</strong>
-              <Ret n={low.med_ret_1y} />
+              <Ret n={low.avg_ret_1y} />
             </button>
           ) : null}
         </div>
@@ -174,15 +167,13 @@ function SectorRail({
                 type="button"
                 role="listitem"
                 className={`mcs-leaf${on ? " on" : ""}`}
-                title={`${retTitle(i)} · click for list`}
+                title={`${i.n} stocks · click for list`}
                 onClick={() => onPick({ sector: s.sector, industry: i.industry, side: "top" })}
               >
                 <span className="mcs-leaf-name">{i.industry}</span>
                 <span className="mcs-leaf-meta">
-                  <Ret n={i.med_ret_1y} />
-                  <small>
-                    {i.n_up}/{i.n}
-                  </small>
+                  <Ret n={i.avg_ret_1y} />
+                  <small>{i.n}</small>
                 </span>
               </button>
             );
@@ -335,7 +326,7 @@ function PortfolioHits({
   topHighRows: {
     sector: string;
     industry: string;
-    med_ret_1y: number;
+    avg_ret_1y: number;
     n: number;
   }[];
   board: MicrocapBoardFilter;
@@ -687,23 +678,19 @@ export function MicrocapSectorsPanel() {
       sector: string;
       sector_ret: number;
       industry: string;
-      med_ret_1y: number;
       avg_ret_1y: number;
       n: number;
-      n_up: number;
     }[] = [];
     for (const s of sectors) {
-      if (s.med_ret_1y <= 0) continue;
+      if (s.avg_ret_1y <= 0) continue;
       const h = pickHigh(s);
       if (!h) continue;
       rows.push({
         sector: s.sector,
-        sector_ret: s.med_ret_1y,
+        sector_ret: s.avg_ret_1y,
         industry: h.industry,
-        med_ret_1y: h.med_ret_1y,
         avg_ret_1y: h.avg_ret_1y,
         n: h.n,
-        n_up: h.n_up,
       });
     }
     return rows;
@@ -720,16 +707,16 @@ export function MicrocapSectorsPanel() {
     <section className="vx mcs">
       <header className="vx-head mcs-head">
         <div>
-          <span className="vx-eyebrow">Screener.in · median 12M · {mcapHint}</span>
+          <span className="vx-eyebrow">Screener.in · equal-weight 12M · {mcapHint}</span>
           <h2 className="vx-title mcs-title">
             Micro <span>Monopolies</span>
           </h2>
           <p className="vx-hint mcs-lede">
             {panelTab === "top"
-              ? `Best industry (${HIGH_MIN_N}+ names) of each sector with a positive median 12M, ordered by sector median. Click a row for the list.`
+              ? "High leaf of each positive sector, ordered by sector 12M. Click a row for the list."
               : panelTab === "portfolio"
                 ? "Excellent, Good, and Average names from saved scores — sorted by rating, then total score."
-                : "One rail per sector — median 12M, High / Low, then every leaf. Click any name for the list."}
+                : "One rail per sector — 12M, High / Low, then every leaf. Click any name for the list."}
           </p>
         </div>
       </header>
@@ -847,7 +834,7 @@ export function MicrocapSectorsPanel() {
           </select>
         </label>
         <span className="vx-hint mcs-meta">
-          Sector / leaf = median 12M · up = names with a positive 12M · High needs {HIGH_MIN_N}+ names
+          Sector / leaf avg = equal-weight raw 12M · High / Low = named leaves
           {data?.ok ? ` · ${mcapHint} · ${data.stocks_with_return.toLocaleString("en-IN")} names` : ""}
           {boardLoading ? (data ? " · updating…" : " · computing…") : ""}
         </span>
@@ -867,15 +854,15 @@ export function MicrocapSectorsPanel() {
         />
       ) : panelTab === "top" ? (
         !topHighRows.length ? (
-          <div className="vx-card vx-empty">No sectors with a positive median and a {HIGH_MIN_N}+ name industry in this band.</div>
+          <div className="vx-card vx-empty">No positive sectors with a High industry in this band.</div>
         ) : (
           <>
             <div className={`mcs-top${boardLoading ? " is-updating" : ""}`} aria-label="Top High industries by sector 12M">
               <div className="mcs-top-head">
                 <span>Rank</span>
                 <span>High leaf · sector</span>
-                <span>Median 12M</span>
-                <span>Up</span>
+                <span>12M</span>
+                <span>n</span>
               </div>
               <ol className="mcs-top-list">
                 {topHighRows.map((r, i) => {
@@ -891,19 +878,18 @@ export function MicrocapSectorsPanel() {
                         type="button"
                         className={`mcs-top-row${on ? " on" : ""}`}
                         onClick={() => pick(next)}
-                        title={`${r.industry} · High in ${r.sector} · ${retTitle(r)} · sector median ${pct(r.sector_ret)}`}
+                        title={`${r.industry} · High in ${r.sector} · ${pct(r.avg_ret_1y)} · sector ${pct(r.sector_ret)}`}
                       >
                         <span className="mcs-top-rank">{i + 1}</span>
                         <span className="mcs-top-main">
                           <strong title={r.industry}>{r.industry}</strong>
                           <em>
-                            {r.sector} · sector median {pct(r.sector_ret)}
+                            {r.sector} · sector{" "}
+                            <span className={r.sector_ret < 0 ? "down" : undefined}>{pct(r.sector_ret)}</span>
                           </em>
                         </span>
-                        <span className={`mcs-top-pct${r.med_ret_1y < 0 ? " down" : ""}`}>{pct(r.med_ret_1y)}</span>
-                        <span className="mcs-top-n">
-                          {r.n_up}/{r.n}
-                        </span>
+                        <span className={`mcs-top-pct${r.avg_ret_1y < 0 ? " down" : ""}`}>{pct(r.avg_ret_1y)}</span>
+                        <span className="mcs-top-n">{r.n}</span>
                       </button>
                       {on ? (
                         <StocksBelow
