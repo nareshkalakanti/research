@@ -1,5 +1,6 @@
 "use client";
 
+import { StockLinks } from "@/components/StockLinks";
 import { useCallback, useEffect, useState } from "react";
 import { tradingviewUrl } from "@/lib/links";
 
@@ -136,7 +137,17 @@ export function HoldingsMvPanel() {
                       {r.ticker}
                     </a>
                   </td>
-                  <td>{r.name}</td>
+                  <td>
+                    <a
+                      className="holdings-mv-tv"
+                      href={r.tv_url || tradingviewUrl(r.ticker)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {r.name}
+                    </a>{" "}
+                    <StockLinks ticker={r.ticker} />
+                  </td>
                   <td>{pct(r.current_w)}</td>
                   <td>{pct(r.suggested_w)}</td>
                   <td className={r.delta_w >= 0 ? "is-up" : "is-down"}>

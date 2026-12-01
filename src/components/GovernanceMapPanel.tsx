@@ -1,5 +1,6 @@
 "use client";
 
+import { StockLinks } from "@/components/StockLinks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -1071,8 +1072,16 @@ export function GovernanceMapPanel() {
                         <div className="gov-co-top">
                           <div>
                             <div className="gov-co-name">
-                              {c.name}{" "}
+                              <a
+                                href={tradingviewUrl(c.ticker)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {c.name}
+                              </a>{" "}
                               <span className="mono">({c.ticker})</span>
+                              <StockLinks ticker={c.ticker} />
                               {c.cap_code ? (
                                 <span
                                   className={`result-tag tag-cap-${c.cap_code.toLowerCase()}`}
@@ -1176,8 +1185,16 @@ export function GovernanceMapPanel() {
                           #{c.rank}
                         </span>
                       ) : null}
-                      {c.name}{" "}
+                      <a
+                        href={tradingviewUrl(c.ticker)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {c.name}
+                      </a>{" "}
                       <span className="mono">({c.ticker})</span>
+                      <StockLinks ticker={c.ticker} />
                       {c.cap_code ? (
                         <span
                           className={`result-tag tag-cap-${c.cap_code.toLowerCase()}`}

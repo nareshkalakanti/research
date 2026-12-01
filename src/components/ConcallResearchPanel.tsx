@@ -1,5 +1,6 @@
 "use client";
 
+import { StockLinks } from "@/components/StockLinks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { tradingviewUrl } from "@/lib/links";
 import { TickerSuggest } from "@/components/TickerSuggest";
@@ -2141,7 +2142,9 @@ export function ConcallResearchPanel() {
                         </span>
                       )}
                       {h.ticker ? (
-                        <span className="buyback-pass-co">{h.ticker}</span>
+                        <span className="buyback-pass-co">
+                          {h.ticker} <StockLinks ticker={h.ticker} />
+                        </span>
                       ) : null}
                       {[h.sector, h.industry].filter(Boolean).length ? (
                         <span

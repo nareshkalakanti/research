@@ -81,7 +81,7 @@ function noteNewest(bars: Close[]): void {
 const lacksVolume = (bars: Close[]) => bars.length >= 2 && bars[bars.length - 1]!.volume === undefined;
 
 /** Last NSE close (15:30 IST on a weekday) at or before now, in ms. */
-function lastCloseMs(now = Date.now()): number {
+export function lastCloseMs(now = Date.now()): number {
   const ist = new Date(now + IST_MS);
   const d = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate(), 15, 30));
   let t = d.getTime() - IST_MS;

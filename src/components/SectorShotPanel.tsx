@@ -1,5 +1,7 @@
 "use client";
 
+import { tradingviewUrl } from "@/lib/links";
+import { StockLinks } from "@/components/StockLinks";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { TickerSuggest, type TickerSuggestHit } from "@/components/TickerSuggest";
 
@@ -831,7 +833,17 @@ export function SectorShotPanel() {
                         {members.map((m, mi) => (
                           <tr key={m.ticker}>
                             <td>{mi + 1}</td>
-                            <td>{m.name}</td>
+                            <td>
+                              <a
+                                href={tradingviewUrl(m.ticker)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {m.name}
+                              </a>{" "}
+                              <StockLinks ticker={m.ticker} />
+                            </td>
                             <td className="mono">{m.ticker}</td>
                             <td>
                               <button

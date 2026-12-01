@@ -1,5 +1,6 @@
 "use client";
 
+import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageScanButton } from "@/components/PageScanButton";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
@@ -53,6 +54,7 @@ function Sym({ r }: { r: MmRow }) {
         {r.ticker}
       </a>
       {r.market !== "NSE" ? <span className="mm-exch">{r.market}</span> : null}
+      <ReviewPlusButton ticker={r.ticker} />
       <a className="np-chip" href={napkinUrl(r.ticker)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
         NP
       </a>

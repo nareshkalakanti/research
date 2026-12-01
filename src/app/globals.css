@@ -28366,3 +28366,22 @@ html[data-theme="dark"] .rot-bar {
 /* Gov Intelligence — sortable board score /4 table */
 .govi-table th.govi-sort { cursor: pointer; user-select: none; white-space: nowrap; }
 .govi-table th.govi-sort:hover { color: var(--ink, inherit); text-decoration: underline; }
+
+/* Micro Monopolies — sector table */
+.mcs-tbl-wrap.is-updating { opacity: 0.55; pointer-events: none; transition: opacity 0.15s ease; }
+/* Only the table's own links — the company list inside keeps its button styles. */
+.mcs-tbl :is(.mcs-tbl-sector, .mcs-tbl-link) { margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.mcs-tbl :is(.mcs-tbl-sector, .mcs-tbl-link):hover { text-decoration: underline; }
+.mcs-tbl :is(.mcs-tbl-sector, .mcs-tbl-link):focus-visible { outline: 2px solid var(--mcs-accent); outline-offset: 2px; }
+.mcs-tbl .mcs-tbl-sector { font-weight: 650; }
+.mcs-tbl-link .mcs-ret { margin-left: 6px; }
+.mcs-tbl tr.mcs-tbl-sub td:first-child { padding-left: 38px; }
+.mcs-tbl tr.mcs-tbl-sub.on td { background: color-mix(in srgb, var(--mcs-accent) 16%, transparent); }
+.mcs-tbl tr.mcs-tbl-list > td { padding: 8px 12px 14px; }
+.mcs-tbl tr.mcs-tbl-list:hover > td { background: none; }
+
+/* Portfolio panel embedded in Micro Monopolies: the page already has the gutter. */
+.mcs .portfolio-page { margin: 0; padding: 0; background: none; border: 0; }
+
+/* Light theme sets --vx-bg2 to transparent; a dropdown must hide what is under it. */
+html[data-theme="light"] .vx-suggest { background: var(--surface, #fff); box-shadow: 0 12px 28px rgba(16, 24, 40, 0.16); }

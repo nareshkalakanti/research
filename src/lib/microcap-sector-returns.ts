@@ -8,17 +8,24 @@ import { companyBoardScoresForTickers } from "./governance-map";
 import { BRIDGE_TINY_MAX_CR } from "./gov-score";
 import { loadHoldings } from "./holdings";
 import { loadMetricsMap } from "./metrics";
-import { idxOnOrBefore } from "./price-action-rules";
-import { cachedRotationCloses } from "./rotation-bars";
+import { adjustedKey, loadAdjustedSeries } from "./adjusted-bars";
+import { loadExchangeHistory } from "./exchange-bars";
 import {
-  barsCoverWindow,
-  rebaseCloses,
-  rotationFetchYears,
-  rotationRangeDays,
-  rotationWindowStart,
-  windowReturnPct,
-} from "./sector-rotation-series";
-import { loadScreenerIndustryMap } from "./screener-industries";
+  byReturn,
+  DEFAULT_AGGREGATION,
+  groupStats,
+  mean,
+  poles,
+  checkedReturn12m,
+  PRICE_TOLERANCE_DAYS,
+  twelveMonthsBefore,
+  type Aggregation,
+  type CompanyReturn,
+  type ExclusionReason,
+  type GroupStats,
+  type Return12m,
+} from "./sector-divergence";
+import { loadStockscansIndustry } from "./stockscans";
 import { loadStockMaster } from "./stock-master";
 import { runConcurrent } from "./scrape-pool";
 import {
@@ -32,10 +39,16 @@ import { valueLegsForTickers, type ValueNa } from "./value-tools";
 /** Microcap board for the sector-return table (≤ this market cap). */
 export const MICROCAP_SECTOR_MAX_CR = 1000;
 
-export type MicrocapBoardFilter = "all" | "main" | "sme" | "NSE" | "NSE SME" | "BSE" | "BSE SME";
+/** Main = NSE + BSE, SME = NSE SME + BSE SME. SME names are never mixed into Main. */
+export const MICROCAP_BOARDS = ["Main", "SME"] as const;
+export type MicrocapBoardFilter = (typeof MICROCAP_BOARDS)[number];
 
-/** Exchange boards the Micro Monopolies filter can pick exactly. */
-export const MICROCAP_EXCHANGES = ["NSE", "NSE SME", "BSE", "BSE SME"] as const;
+const BOARD_EXCHANGES: Record<MicrocapBoardFilter, readonly string[]> = {
+  Main: ["NSE", "BSE"],
+  SME: ["NSE SME", "BSE SME"],
+};
+
+const boardOf = (market: string) => MICROCAP_BOARDS.find((b) => BOARD_EXCHANGES[b].includes(market)) ?? null;
 
 /** Value-style ranks inside the Top/Bot pocket or sector set (lower total = better). */
 export type MicrocapValueRanks = {
@@ -51,126 +64,175 @@ export type MicrocapValueRanks = {
   total: number | null;
 };
 
+/** Groups with no valid return are left off the board, so the average always exists. */
+type Averaged = GroupStats & { avg_ret_1y: number };
+
 export type MicrocapIndustryReturn = {
   industry: string;
-  n: number;
-  /** Equal-weight average 12-month return (%). */
-  avg_ret_1y: number;
-} & MicrocapValueRanks;
+} & Averaged &
+  MicrocapValueRanks;
 
 export type MicrocapSectorReturn = {
   sector: string;
-  n: number;
-  avg_ret_1y: number;
-  /** Named leaf with the worst equal-weight 12M return in this sector. */
+  /** Best / worst sub-sector with enough valid names. */
   low: MicrocapIndustryReturn | null;
-  /** Named leaf with the best equal-weight 12M return in this sector. */
   high: MicrocapIndustryReturn | null;
+  /** High minus Low, percentage points. */
+  divergence: number | null;
   industries: MicrocapIndustryReturn[];
-} & MicrocapValueRanks;
+} & Averaged &
+  MicrocapValueRanks;
+
+export type MicrocapExcluded = {
+  ticker: string;
+  name: string;
+  reason: ExclusionReason;
+  sector: string | null;
+  industry: string | null;
+};
+
+export type MicrocapPole = { sector: string; industry: string; ret_1y: number };
 
 export type MicrocapSectorBoard = {
   min_mcap_cr: number;
   max_mcap_cr: number;
   board: MicrocapBoardFilter;
-  /** Min names with a 1Y return for a sector / industry to appear. */
+  /** Min names with a valid return before a sub-sector can rank High / Low. */
   min_industry_n: number;
-  /** Calendar span used for the 1Y window (approx). */
-  lookback_days: number;
+  aggregation: Aggregation;
   sectors: MicrocapSectorReturn[];
+  /** Best and worst sub-sector across every sector on this exchange board. */
+  board_high: MicrocapPole | null;
+  board_low: MicrocapPole | null;
+  board_divergence: number | null;
   stocks_with_return: number;
+  /** Names with a StockScans sector in the band on this board. */
   stocks_in_universe: number;
-  /** Names placed via Screener.in sector › leaf (same map as Screener.in tab). */
-  screener_n: number;
-  /** In-band names with a sector, per exchange (before the board filter). */
-  board_counts: Record<string, number>;
-  /** Screener.in industries of personal holdings. */
-  holdings_industries: string[];
+  excluded: MicrocapExcluded[];
+  /** First day in the window whose exchange files are missing (nothing can be checked). */
+  exchange_gap: string | null;
+  /** Calculation date (latest close held for this board) and its 12-months-earlier target. */
   as_of: string | null;
+  start_target: string | null;
+  /** Included names whose end close is older than the calculation date. */
+  lagging_end_n: number;
+  /** Classified in-band names per exchange. */
+  board_counts: Record<string, number>;
+  /** StockScans industries of personal holdings. */
+  holdings_industries: string[];
 };
 
-function isSmeMarket(market: string | null | undefined): boolean {
-  const m = (market || "").toUpperCase();
-  return m.includes("SME") || m.includes("EMERGE");
-}
+const marketOf = (market: string | null | undefined) => (market || "NSE").trim().toUpperCase();
 
-/** all · main / sme (legacy) · exact NSE / NSE SME / BSE / BSE SME. */
-function boardMatch(board: MicrocapBoardFilter, market: string | null | undefined): boolean {
-  if (board === "all") return true;
-  const sme = isSmeMarket(market);
-  if (board === "main") return !sme;
-  if (board === "sme") return sme;
-  return (market || "NSE").trim().toUpperCase() === board;
-}
+type Taxonomy = ReturnType<typeof loadStockscansIndustry>;
 
-function mean(xs: number[]): number | null {
-  if (!xs.length) return null;
-  return xs.reduce((a, b) => a + b, 0) / xs.length;
-}
-
-/**
- * Last trade may lag the board tip by a few sessions (SME / halt).
- * Beyond this, the name is dropped from the 12M average.
- */
-const RET_1Y_STALE_TIP_DAYS = 10;
-
-/** Newest bar date among close series (YYYY-MM-DD). */
-function tipFromCloseSets(
-  sets: Array<Array<{ date: string; close: number }>>,
-): string | null {
-  let tip = "";
-  for (const closes of sets) {
-    const last = closes[closes.length - 1]?.date?.slice(0, 10) || "";
-    if (last > tip) tip = last;
-  }
-  return tip || null;
-}
-
-/**
- * Equal-weight 12M / 1Y % — same window as Trend (`rotationWindowStart(..., "1Y")`,
- * currently 370 calendar days), not a per-stock 365-day anniversary.
- *
- * `tipDate` is the board's common as-of. Each name uses its last close on or
- * before that tip; stale tips are rejected.
- */
-export function microcapRet1yPct(
-  closes: Array<{ date: string; close: number }>,
-  tipDate: string,
-): number | null {
-  const tip = (tipDate || "").slice(0, 10);
-  if (!tip || closes.length < 2) return null;
-  const tipIdx = idxOnOrBefore(closes, tip);
-  if (tipIdx < 0) return null;
-  const end = closes[tipIdx]!;
-  if (!(end.close > 0)) return null;
-  const tipGap =
-    (Date.parse(`${tip}T12:00:00Z`) - Date.parse(`${end.date}T12:00:00Z`)) /
-    86_400_000;
-  if (tipGap > RET_1Y_STALE_TIP_DAYS) return null;
-  const start = rotationWindowStart(tip, "1Y");
-  const sliced = closes.slice(0, tipIdx + 1);
-  if (!barsCoverWindow(sliced, start, "1Y")) return null;
-  return windowReturnPct(rebaseCloses(sliced, "1970-01-01"), start, "1Y");
-}
-
-/**
- * Micro Monopolies taxonomy = Screener.in market tree only.
- * Pocket (industry) = leaf `sub_sector`, falling back to the industry crumb.
- */
-function resolveSectorIndustry(
-  ticker: string,
-  screener: ReturnType<typeof loadScreenerIndustryMap>,
-): { sector: string; industry: string } | null {
-  const row = screener.get(ticker.toUpperCase());
-  if (!row) return null;
-  const sector = (row.sector || "").trim();
+/** Micro Monopolies taxonomy = StockScans: sector on top, industry under it. */
+function resolveSectorIndustry(ticker: string, taxonomy: Taxonomy): { sector: string; industry: string } | null {
+  const row = taxonomy.get(ticker.toUpperCase());
+  const sector = (row?.sector || "").trim();
   if (!sector) return null;
-  const leaf = (row.sub_sector || "").trim() || (row.industry || "").trim();
-  return { sector, industry: leaf };
+  return { sector, industry: (row!.industry || "").trim() || "Unlabelled" };
+}
+
+const daysBefore = (date: string, n: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+
+type Universe = {
+  asOf: string | null;
+  /** Classified names in the band on this board, each with its 12M result. */
+  names: Array<{
+    ticker: string;
+    market: string;
+    mcap_cr: number;
+    sector: string;
+    industry: string;
+    result: Return12m;
+  }>;
+  unclassified: string[];
+  boardCounts: Record<string, number>;
+  /** First day in the window whose exchange files are missing. */
+  exchangeGap: string | null;
+};
+
+/**
+ * One board's universe and returns — shared by every Micro Monopolies view, so
+ * they all use the same calculation date. The date is the latest close held for
+ * any classified name on the board, whatever the market-cap band.
+ */
+function microcapUniverse(
+  board: MicrocapBoardFilter,
+  minMcap: number,
+  maxMcap: number,
+  taxonomy: Taxonomy,
+): Universe {
+  const series = loadAdjustedSeries();
+  const metrics = loadMetricsMap();
+  let asOf = "";
+  const boardCounts: Record<string, number> = {};
+  const unclassified: string[] = [];
+  const inBand: Array<Omit<Universe["names"][number], "result">> = [];
+  for (const [ticker, row] of metrics) {
+    const market = marketOf(row.market);
+    const t = ticker.toUpperCase();
+    const own = boardOf(market);
+    const resolved = resolveSectorIndustry(t, taxonomy);
+    if (own === board && resolved) {
+      const last = series.get(adjustedKey(t, market))?.bars.at(-1)?.date ?? "";
+      if (last > asOf) asOf = last;
+    }
+    const mcap = row.market_cap_cr;
+    if (!own || mcap == null || !inMcapBand(mcap, minMcap, maxMcap)) continue;
+    if (resolved) boardCounts[own] = (boardCounts[own] ?? 0) + 1;
+    if (own !== board) continue;
+    if (!resolved) unclassified.push(t);
+    else inBand.push({ ticker: t, market, mcap_cr: mcap, ...resolved });
+  }
+  const exchangeOf = (market: string) => (market.startsWith("BSE") ? "BSE" : "NSE") as "NSE" | "BSE";
+  const histories = new Map(
+    [...new Set(BOARD_EXCHANGES[board].map(exchangeOf))].map((ex) => [ex, loadExchangeHistory(ex)] as const),
+  );
+  // One date for both exchanges, never past either one's last file (those closes couldn't be checked).
+  for (const h of histories.values()) if (h.lastDay && h.lastDay < asOf) asOf = h.lastDay;
+  const windowStart = asOf ? daysBefore(twelveMonthsBefore(asOf), PRICE_TOLERANCE_DAYS) : "";
+  const downloaded = [...histories.values()].every((h) => h.lastDay);
+  const exchangeGap =
+    asOf && downloaded
+      ? ([...histories.values()]
+          .map((h) => h.firstGap(windowStart, asOf))
+          .filter((d): d is string => !!d)
+          .sort()[0] ?? null)
+      : null;
+  const checked = !!asOf && downloaded && !exchangeGap;
+  const names = inBand.map((c) => {
+    const s = series.get(adjustedKey(c.ticker, c.market));
+    const result: Return12m =
+      !s || !asOf
+        ? { ok: false, reason: "no_prices" }
+        : !checked
+          ? { ok: false, reason: "unchecked" }
+          : checkedReturn12m(s.bars, histories.get(exchangeOf(c.market))!.trades(c.ticker), asOf, s.corrected);
+    return { ...c, result };
+  });
+  return { asOf: asOf || null, names, unclassified, boardCounts, exchangeGap };
+}
+
+/** Names the price update covers for this board and band. */
+export function microcapPriceTargets(opts: {
+  board: MicrocapBoardFilter;
+  minMcapCr?: number;
+  maxMcapCr?: number;
+}): Array<{ ticker: string; market: string }> {
+  return microcapUniverse(
+    opts.board,
+    Math.max(0, opts.minMcapCr ?? 0),
+    opts.maxMcapCr ?? MICROCAP_SECTOR_MAX_CR,
+    loadStockscansIndustry(),
+  ).names.map(({ ticker, market }) => ({ ticker, market }));
 }
 
 type ValueAgg = {
-  rets: number[];
+  total: number;
+  valid: CompanyReturn[];
   sales: number[];
   roce: number[];
   pb: number[];
@@ -179,7 +241,7 @@ type ValueAgg = {
 };
 
 function emptyAgg(): ValueAgg {
-  return { rets: [], sales: [], roce: [], pb: [], recovery_n: 0 };
+  return { total: 0, valid: [], sales: [], roce: [], pb: [], recovery_n: 0 };
 }
 
 function valueRanksFromAgg(a: ValueAgg): MicrocapValueRanks {
@@ -246,91 +308,50 @@ function inMcapBand(mcap: number, minMcap: number, maxMcap: number): boolean {
 }
 
 /**
- * For names in the mcap band: equal-weight avg 12-month return by sector › industry,
- * plus Value-style Sales / ROCE / P/B ranks (same legs as the ranking tool).
- * Taxonomy: Screener.in sector › leaf (sub_sector).
- * Pocket/sector means and stock rows use the same raw 12M returns.
+ * One board, names in the mcap band: 12M return by StockScans sector ›
+ * industry on adjusted closes, plus Value-style Sales / ROCE / P/B ranks.
+ * Every sub-sector is listed; only those with `minIndustryN` valid names rank.
  */
-export function buildMicrocapSectorReturns(opts?: {
+export function buildMicrocapSectorReturns(opts: {
+  board: MicrocapBoardFilter;
   maxMcapCr?: number;
   /** Inclusive floor in ₹ Cr (0 = no floor). */
   minMcapCr?: number;
-  board?: MicrocapBoardFilter;
-  /** Min names with a 1Y return before an industry is ranked. */
   minIndustryN?: number;
+  aggregation?: Aggregation;
 }): MicrocapSectorBoard {
-  const maxMcap = opts?.maxMcapCr ?? MICROCAP_SECTOR_MAX_CR;
-  const minMcap = Math.max(0, opts?.minMcapCr ?? 0);
-  const board = opts?.board ?? "all";
-  const minInd = Math.max(1, opts?.minIndustryN ?? 2);
-  const years = rotationFetchYears();
-  const screener = loadScreenerIndustryMap();
-  const metrics = loadMetricsMap();
+  const maxMcap = opts.maxMcapCr ?? MICROCAP_SECTOR_MAX_CR;
+  const minMcap = Math.max(0, opts.minMcapCr ?? 0);
+  const { board } = opts;
+  const minInd = Math.max(1, opts.minIndustryN ?? 2);
+  const aggregation = opts.aggregation ?? DEFAULT_AGGREGATION;
+  const taxonomy = loadStockscansIndustry();
+  const master = loadStockMaster();
+  const uni = microcapUniverse(board, minMcap, maxMcap, taxonomy);
+  const nameOf = (t: string) => master.get(t)?.name?.trim() || t;
 
-  type Cand = {
-    ticker: string;
-    sector: string;
-    industry: string;
-    mcap_cr: number;
-    closes: Array<{ date: string; close: number }>;
-  };
-  const cands: Cand[] = [];
-  const boardCounts: Record<string, number> = {};
-  for (const [ticker, row] of metrics) {
-    const mcap = row.market_cap_cr;
-    if (mcap == null || !inMcapBand(mcap, minMcap, maxMcap)) continue;
-    const resolved = resolveSectorIndustry(ticker, screener);
-    if (!resolved) continue;
-    const mk = (row.market || "NSE").trim().toUpperCase();
-    boardCounts[mk] = (boardCounts[mk] ?? 0) + 1;
-    if (!boardMatch(board, row.market)) continue;
-    cands.push({
-      ticker: ticker.toUpperCase(),
-      sector: resolved.sector,
-      industry: resolved.industry,
-      mcap_cr: mcap,
-      closes: cachedRotationCloses(ticker, row.market, years),
-    });
-  }
-
-  const tip = tipFromCloseSets(cands.map((c) => c.closes));
-  type Hit = {
-    ticker: string;
-    sector: string;
-    industry: string;
-    mcap_cr: number;
-    ret_1y: number;
-  };
-  const hits: Hit[] = [];
-  for (const c of cands) {
-    if (!tip) continue;
-    const ret = microcapRet1yPct(c.closes, tip);
-    if (ret == null || !Number.isFinite(ret)) continue;
-    hits.push({
-      ticker: c.ticker,
-      sector: c.sector,
-      industry: c.industry,
-      mcap_cr: c.mcap_cr,
-      ret_1y: ret,
-    });
-  }
-  const withRet = hits.length;
-  const universe = cands.length;
-  const asOf = tip;
-
+  const hits = uni.names.filter((c) => c.result.ok);
   const legs = valueLegsForTickers(
     hits.map((h) => h.ticker),
     new Map(hits.map((h) => [h.ticker, h.mcap_cr] as const)),
   );
 
   const bySector = new Map<string, ValueAgg>();
-  /** Industry key "" = labeled sector but blank industry. */
   const byInd = new Map<string, Map<string, ValueAgg>>();
+  const excluded: MicrocapExcluded[] = uni.unclassified.map((ticker) => ({
+    ticker,
+    name: nameOf(ticker),
+    reason: "no_sector",
+    sector: null,
+    industry: null,
+  }));
 
-  for (const h of hits) {
+  for (const c of uni.names) {
     const push = (a: ValueAgg) => {
-      a.rets.push(h.ret_1y);
-      const leg = legs.get(h.ticker);
+      a.total += 1;
+      if (!c.result.ok) return;
+      a.valid.push({ ticker: c.ticker, name: nameOf(c.ticker), ret: c.result.ret });
+      const leg = legs.get(c.ticker);
       // Pocket/sector Value avg needs a real P/B (skip negative-equity names here).
       if (!leg || leg.sales3y == null || leg.roce3y == null || leg.pb == null || !(leg.pb > 0)) return;
       a.sales.push(leg.sales3y);
@@ -339,177 +360,111 @@ export function buildMicrocapSectorReturns(opts?: {
       if (leg.sales_recovery) a.recovery_n += 1;
     };
 
-    const s = bySector.get(h.sector) ?? emptyAgg();
-    push(s);
-    bySector.set(h.sector, s);
+    const sec = bySector.get(c.sector) ?? emptyAgg();
+    push(sec);
+    bySector.set(c.sector, sec);
 
-    const indMap = byInd.get(h.sector) ?? new Map<string, ValueAgg>();
-    const i = indMap.get(h.industry) ?? emptyAgg();
-    push(i);
-    indMap.set(h.industry, i);
-    byInd.set(h.sector, indMap);
+    const indMap = byInd.get(c.sector) ?? new Map<string, ValueAgg>();
+    const ind = indMap.get(c.industry) ?? emptyAgg();
+    push(ind);
+    indMap.set(c.industry, ind);
+    byInd.set(c.sector, indMap);
+
+    if (!c.result.ok)
+      excluded.push({
+        ticker: c.ticker,
+        name: nameOf(c.ticker),
+        reason: c.result.reason,
+        sector: c.sector,
+        industry: c.industry,
+      });
   }
 
-  // Industry name that is another sector on this board (e.g. Trading under Plastics) —
-  // keep when it is the plurality tag here; otherwise fold into Other.
-  const sectorNames = new Set([...bySector.keys()].map((s) => s.toLowerCase()));
-
-  const sectors: MicrocapSectorReturn[] = [...bySector.entries()]
-    .map(([sector, agg]) => {
-      const avg = mean(agg.rets)!;
-      const sectorKey = sector.toLowerCase();
-      const raw = [...(byInd.get(sector)?.entries() ?? [])].map(([industry, a]) => ({
+  type Recovering = { _recovery?: boolean };
+  const recovering = (a: ValueAgg) => a.sales.length > 0 && a.recovery_n > a.sales.length / 2;
+  const averaged = <T extends GroupStats>(g: T) => g as T & Averaged;
+  const withReturn = [...bySector.entries()].filter(([, a]) => a.valid.length);
+  const sectors: Array<MicrocapSectorReturn & Recovering> = withReturn.map(([sector, agg]) => {
+    const industries: Array<MicrocapIndustryReturn & Recovering> = [...byInd.get(sector)!.entries()]
+      .filter(([, a]) => a.valid.length)
+      .map(([industry, a]) => ({
         industry,
-        n: a.rets.length,
-        avg_ret_1y: mean(a.rets)!,
-        agg: a,
-      }));
-      const pluralityN = raw.reduce((m, x) => Math.max(m, x.n), 0);
-
-      const kept: MicrocapIndustryReturn[] = [];
-      const otherAgg = emptyAgg();
-
-      const foldIntoOther = (a: ValueAgg) => {
-        otherAgg.rets.push(...a.rets);
-        otherAgg.sales.push(...a.sales);
-        otherAgg.roce.push(...a.roce);
-        otherAgg.pb.push(...a.pb);
-        otherAgg.recovery_n += a.recovery_n;
-      };
-
-      for (const x of raw) {
-        if (!x.industry) {
-          foldIntoOther(x.agg);
-          continue;
-        }
-        const ik = x.industry.toLowerCase();
-        const crossTag = ik !== sectorKey && sectorNames.has(ik) && x.n < pluralityN;
-        if (crossTag || x.n < minInd) {
-          foldIntoOther(x.agg);
-          continue;
-        }
-        const vr = valueRanksFromAgg(x.agg);
-        vr.n_value = x.agg.sales.length;
-        const row: MicrocapIndustryReturn & { _recovery?: boolean } = {
-          industry: x.industry,
-          n: x.n,
-          avg_ret_1y: x.avg_ret_1y,
-          ...vr,
-        };
-        row._recovery = x.agg.sales.length > 0 && x.agg.recovery_n > x.agg.sales.length / 2;
-        kept.push(row);
-      }
-
-      if (otherAgg.rets.length) {
-        const vr = valueRanksFromAgg(otherAgg);
-        vr.n_value = otherAgg.sales.length;
-        const row: MicrocapIndustryReturn & { _recovery?: boolean } = {
-          industry: "Other",
-          n: otherAgg.rets.length,
-          avg_ret_1y: mean(otherAgg.rets)!,
-          ...vr,
-        };
-        row._recovery = otherAgg.sales.length > 0 && otherAgg.recovery_n > otherAgg.sales.length / 2;
-        kept.push(row);
-      }
-
-      const secVr = valueRanksFromAgg(agg);
-      secVr.n_value = agg.sales.length;
-      const secRow: MicrocapSectorReturn & { _recovery?: boolean } = {
-        sector,
-        n: agg.rets.length,
-        avg_ret_1y: avg,
-        low: null,
-        high: null,
-        industries: kept,
-        ...secVr,
-      };
-      secRow._recovery = agg.sales.length > 0 && agg.recovery_n > agg.sales.length / 2;
-      return secRow;
-    })
-    .filter((s) => s.n >= minInd);
-
-  // Value-rank named pockets across the board (mutate industry objects in place).
-  type PocketRef = MicrocapIndustryReturn & { _recovery?: boolean };
-  const allPockets: PocketRef[] = [];
-  for (const s of sectors) {
-    for (const ind of s.industries) {
-      if (ind.industry === "Other") continue;
-      if (ind.n_value < minInd) continue;
-      allPockets.push(ind as PocketRef);
-    }
-  }
-  applyValueRanks(allPockets, {
-    sales: (r) => r.avg_sales3y!,
-    roce: (r) => r.avg_roce3y!,
-    pb: (r) => r.avg_pb!,
-    recovery: (r) => !!r._recovery,
+        ...averaged(groupStats(a.total, a.valid, aggregation)),
+        ...valueRanksFromAgg(a),
+        _recovery: recovering(a),
+      }))
+      .sort(byReturn("desc", (x) => x.industry));
+    const { high, low, divergence } = poles(industries, minInd);
+    return {
+      sector,
+      ...averaged(groupStats(agg.total, agg.valid, aggregation)),
+      ...valueRanksFromAgg(agg),
+      low,
+      high,
+      divergence,
+      industries,
+      _recovery: recovering(agg),
+    };
   });
+  sectors.sort(byReturn("desc", (x) => x.sector));
 
-  type SectorRef = MicrocapSectorReturn & { _recovery?: boolean };
-  const rankableSectors = (sectors as SectorRef[]).filter((s) => s.n_value >= minInd);
-  applyValueRanks(rankableSectors, {
-    sales: (r) => r.avg_sales3y!,
-    roce: (r) => r.avg_roce3y!,
-    pb: (r) => r.avg_pb!,
-    recovery: (r) => !!r._recovery,
-  });
-
-  for (const s of sectors) {
-    delete (s as { _recovery?: boolean })._recovery;
-    for (const ind of s.industries) {
-      delete (ind as { _recovery?: boolean })._recovery;
-    }
-    // Board lists: best → worst 12M return (matches the % shown on each row).
-    s.industries.sort(
-      (a, b) =>
-        b.avg_ret_1y - a.avg_ret_1y ||
-        a.industry.localeCompare(b.industry),
-    );
-    // High = best named leaf whenever one exists. Low only when ≥2 named
-    // (else High/Low would be the same row). Residual "Other" never poles.
-    const named = s.industries.filter((x) => x.industry !== "Other");
-    const byRet = [...named].sort(
-      (a, b) => b.avg_ret_1y - a.avg_ret_1y || a.industry.localeCompare(b.industry),
-    );
-    if (byRet.length >= 1) {
-      s.high = byRet[0]!;
-      s.low = byRet.length >= 2 ? byRet[byRet.length - 1]! : null;
-    } else {
-      s.high = null;
-      s.low = null;
-    }
-  }
-
-  // Columns ordered by the 12M return printed on the header (best first).
-  sectors.sort(
-    (a, b) =>
-      b.avg_ret_1y - a.avg_ret_1y ||
-      a.sector.localeCompare(b.sector),
+  // Value-rank pockets across the board (mutate industry objects in place).
+  const valueLegsOf = {
+    sales: (r: MicrocapValueRanks) => r.avg_sales3y!,
+    roce: (r: MicrocapValueRanks) => r.avg_roce3y!,
+    pb: (r: MicrocapValueRanks) => r.avg_pb!,
+    recovery: (r: MicrocapValueRanks & Recovering) => !!r._recovery,
+  };
+  applyValueRanks(
+    sectors.flatMap((s) => s.industries as Array<MicrocapIndustryReturn & Recovering>).filter((i) => i.n_value >= minInd),
+    valueLegsOf,
   );
+  applyValueRanks(
+    sectors.filter((s) => s.n_value >= minInd),
+    valueLegsOf,
+  );
+  for (const s of sectors) {
+    delete s._recovery;
+    for (const ind of s.industries) delete (ind as Recovering)._recovery;
+  }
+
+  const across = poles(
+    sectors.flatMap((s) => s.industries.map((i) => ({ sector: s.sector, industry: i.industry, n: i.n, ret_1y: i.ret_1y }))),
+    minInd,
+  );
+  const pole = (p: (typeof across)["high"]): MicrocapPole | null =>
+    p ? { sector: p.sector, industry: p.industry, ret_1y: p.ret_1y! } : null;
+
+  excluded.sort((a, b) => a.reason.localeCompare(b.reason) || a.name.localeCompare(b.name));
 
   return {
     min_mcap_cr: minMcap,
     max_mcap_cr: maxMcap,
     board,
     min_industry_n: minInd,
-    lookback_days: rotationRangeDays("1Y"),
+    aggregation,
     sectors,
-    stocks_with_return: withRet,
-    stocks_in_universe: universe,
-    screener_n: universe,
-    as_of: asOf,
-    board_counts: boardCounts,
-    holdings_industries: holdingsIndustries(screener),
+    board_high: pole(across.high),
+    board_low: pole(across.low),
+    board_divergence: across.divergence,
+    stocks_with_return: hits.length,
+    stocks_in_universe: uni.names.length,
+    excluded,
+    exchange_gap: uni.exchangeGap,
+    as_of: uni.asOf,
+    start_target: uni.asOf ? twelveMonthsBefore(uni.asOf) : null,
+    lagging_end_n: hits.filter((h) => h.result.ok && h.result.end_date !== uni.asOf).length,
+    board_counts: uni.boardCounts,
+    holdings_industries: holdingsIndustries(taxonomy),
   };
 }
 
-/** Screener.in leaves of personal holdings (Micro Monopolies taxonomy). */
-function holdingsIndustries(screener: ReturnType<typeof loadScreenerIndustryMap>): string[] {
+/** StockScans industries of personal holdings. */
+function holdingsIndustries(taxonomy: Taxonomy): string[] {
   const out = new Set<string>();
   try {
     for (const h of loadHoldings()) {
-      const r = resolveSectorIndustry(h.ticker.toUpperCase(), screener);
+      const r = resolveSectorIndustry(h.ticker.toUpperCase(), taxonomy);
       if (r?.industry) out.add(r.industry);
     }
   } catch {
@@ -524,8 +479,12 @@ export type MicrocapStockRow = {
   market: string | null;
   mcap_cr: number | null;
   ret_1y: number;
+  /** Closes the return was measured between. */
+  start_date: string;
+  start_close: number;
+  end_date: string;
+  end_close: number;
   sector: string;
-  /** Resolved leaf before Other folding. */
   industry: string;
   /** Dividend yield in percent points when cached (Tickertape). */
   div_yield_pct: number | null;
@@ -565,7 +524,7 @@ export type MicrocapStockRow = {
 
 export type MicrocapStockList = {
   sector: string;
-  /** null = whole sector; "Other" = residual bucket. */
+  /** null = whole sector. */
   industry: string | null;
   max_mcap_cr: number;
   board: MicrocapBoardFilter;
@@ -580,112 +539,56 @@ function divYieldPct(raw: number | null | undefined): number | null {
 }
 
 
-/**
- * Stocks behind a sector or pocket (same universe / label rules as the board).
- * `industry: "Other"` returns names folded into the residual bucket.
- */
+type Hit = {
+  ticker: string;
+  market: string;
+  mcap_cr: number;
+  sector: string;
+  industry: string;
+  ret_1y: number;
+  start_date: string;
+  start_close: number;
+  end_date: string;
+  end_close: number;
+};
+
+/** Names with a valid 12M return. */
+function hitsOf(uni: Universe): Hit[] {
+  return uni.names.flatMap(({ result, ...c }) =>
+    result.ok
+      ? [
+          {
+            ...c,
+            ret_1y: result.ret,
+            start_date: result.start_date,
+            start_close: result.start_close,
+            end_date: result.end_date,
+            end_close: result.end_close,
+          },
+        ]
+      : [],
+  );
+}
+
+/** Stocks behind a sector or sub-sector (same universe and calculation as the board). */
 export function listMicrocapStocks(opts: {
   sector: string;
+  board: MicrocapBoardFilter;
   industry?: string | null;
   maxMcapCr?: number;
   /** Inclusive floor in ₹ Cr (0 = no floor). */
   minMcapCr?: number;
-  board?: MicrocapBoardFilter;
-  minIndustryN?: number;
 }): MicrocapStockList {
   const maxMcap = opts.maxMcapCr ?? MICROCAP_SECTOR_MAX_CR;
   const minMcap = Math.min(Math.max(0, opts.minMcapCr ?? 0), maxMcap);
-  const board = opts.board ?? "all";
-  const minInd = Math.max(1, opts.minIndustryN ?? 2);
+  const { board } = opts;
   const wantSector = opts.sector.trim();
   const wantInd = opts.industry == null || opts.industry === "" ? null : opts.industry.trim();
-  const years = rotationFetchYears();
-  const screener = loadScreenerIndustryMap();
-  const metrics = loadMetricsMap();
   const master = loadStockMaster();
   const tape = loadTickertapeRatiosMap();
-
-  type Cand = {
-    ticker: string;
-    market: string | null;
-    mcap_cr: number;
-    sector: string;
-    industry: string;
-    closes: Array<{ date: string; close: number }>;
-  };
-  const cands: Cand[] = [];
-  for (const [ticker, row] of metrics) {
-    const mcap = row.market_cap_cr;
-    if (mcap == null || !inMcapBand(mcap, minMcap, maxMcap)) continue;
-    if (!boardMatch(board, row.market)) continue;
-    const resolved = resolveSectorIndustry(ticker, screener);
-    if (!resolved) continue;
-    cands.push({
-      ticker: ticker.toUpperCase(),
-      market: row.market,
-      mcap_cr: mcap,
-      sector: resolved.sector,
-      industry: resolved.industry,
-      closes: cachedRotationCloses(ticker, row.market, years),
-    });
-  }
-  const tip = tipFromCloseSets(cands.map((c) => c.closes));
-
-  type Hit = {
-    ticker: string;
-    market: string | null;
-    mcap_cr: number | null;
-    ret_1y: number;
-    sector: string;
-    industry: string;
-  };
-  const hits: Hit[] = [];
-  const bySectorInd = new Map<string, Map<string, number>>();
-
-  for (const c of cands) {
-    if (!tip) continue;
-    const ret = microcapRet1yPct(c.closes, tip);
-    if (ret == null || !Number.isFinite(ret)) continue;
-
-    const secMap = bySectorInd.get(c.sector) ?? new Map<string, number>();
-    secMap.set(c.industry, (secMap.get(c.industry) ?? 0) + 1);
-    bySectorInd.set(c.sector, secMap);
-
-    if (c.sector !== wantSector) continue;
-    hits.push({
-      ticker: c.ticker,
-      market: c.market,
-      mcap_cr: c.mcap_cr,
-      ret_1y: ret,
-      sector: c.sector,
-      industry: c.industry,
-    });
-  }
-
-  const sectorNames = new Set([...bySectorInd.keys()].map((s) => s.toLowerCase()));
-  const raw = [...(bySectorInd.get(wantSector)?.entries() ?? [])].map(([industry, n]) => ({ industry, n }));
-  const pluralityN = raw.reduce((m, x) => Math.max(m, x.n), 0);
-  const sectorKey = wantSector.toLowerCase();
-  const otherIndustries = new Set<string>();
-  for (const x of raw) {
-    if (!x.industry) {
-      otherIndustries.add("");
-      continue;
-    }
-    const ik = x.industry.toLowerCase();
-    const crossTag = ik !== sectorKey && sectorNames.has(ik) && x.n < pluralityN;
-    if (crossTag || x.n < minInd) otherIndustries.add(x.industry);
-  }
-
-  const filtered =
-    wantInd == null
-      ? hits
-      : wantInd === "Other"
-        ? hits.filter((h) => otherIndustries.has(h.industry))
-        : // Folded thin / cross-tag leaves are only reachable via Other.
-          otherIndustries.has(wantInd)
-          ? []
-          : hits.filter((h) => h.industry === wantInd);
+  const filtered = hitsOf(microcapUniverse(board, minMcap, maxMcap, loadStockscansIndustry())).filter(
+    (h) => h.sector === wantSector && (wantInd == null || h.industry === wantInd),
+  );
 
   const tickers = filtered.map((h) => h.ticker);
   const linkCounts = boardLinkedCountsForTickers(tickers);
@@ -704,8 +607,12 @@ export function listMicrocapStocks(opts: {
       market: h.market,
       mcap_cr: h.mcap_cr,
       ret_1y: h.ret_1y,
+      start_date: h.start_date,
+      start_close: h.start_close,
+      end_date: h.end_date,
+      end_close: h.end_close,
       sector: h.sector,
-      industry: h.industry || "—",
+      industry: h.industry,
       div_yield_pct: divYieldPct(tape.get(h.ticker)?.div_yield ?? null),
       board_links: linkCounts.get(h.ticker) ?? 0,
       larger_connected_companies: board?.larger_connected_companies ?? 0,
@@ -833,11 +740,11 @@ function pickPocketCohort<T extends { key: string; total: number }>(
  * Value-style company ranking (Sales ↑ · ROCE ↑ · P/B ↓ → total, lower better).
  * Default: names in the Top 20 Value pockets; `pocketSide` switches Mid / Bot / All.
  */
-export function listMicrocapRanking(opts?: {
+export function listMicrocapRanking(opts: {
+  board: MicrocapBoardFilter;
   maxMcapCr?: number;
   /** Inclusive floor in ₹ Cr (0 = no floor). */
   minMcapCr?: number;
-  board?: MicrocapBoardFilter;
   minIndustryN?: number;
   /** Top / Mid / Bot Value-pocket cohort, or all pockets on the board. */
   pocketSide?: MicrocapPocketSide;
@@ -846,70 +753,19 @@ export function listMicrocapRanking(opts?: {
   /** When set, keep only these industry / sub_sector names (exact match). */
   industries?: string[];
 }): MicrocapRanking {
-  const maxMcap = opts?.maxMcapCr ?? MICROCAP_SECTOR_MAX_CR;
-  const minMcapRaw = Math.max(0, opts?.minMcapCr ?? 0);
+  const maxMcap = opts.maxMcapCr ?? MICROCAP_SECTOR_MAX_CR;
+  const minMcapRaw = Math.max(0, opts.minMcapCr ?? 0);
   const minMcap = Math.min(minMcapRaw, maxMcap);
-  const board = opts?.board ?? "all";
-  const minInd = Math.max(1, opts?.minIndustryN ?? 2);
-  const pocketSide: MicrocapPocketSide = opts?.pocketSide ?? "top";
-  const pocketN = Math.max(0, opts?.pocketN ?? RANK_POCKET_N);
+  const { board } = opts;
+  const minInd = Math.max(1, opts.minIndustryN ?? 2);
+  const pocketSide: MicrocapPocketSide = opts.pocketSide ?? "top";
+  const pocketN = Math.max(0, opts.pocketN ?? RANK_POCKET_N);
   const industryWant = new Set(
-    (opts?.industries ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean),
+    (opts.industries ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean),
   );
-  const years = rotationFetchYears();
-  const screener = loadScreenerIndustryMap();
-  const metrics = loadMetricsMap();
   const master = loadStockMaster();
   const tape = loadTickertapeRatiosMap();
-
-  type Cand = {
-    ticker: string;
-    market: string | null;
-    mcap_cr: number;
-    sector: string;
-    industry: string;
-    closes: Array<{ date: string; close: number }>;
-  };
-  const cands: Cand[] = [];
-  for (const [ticker, row] of metrics) {
-    const mcap = row.market_cap_cr;
-    if (mcap == null || !inMcapBand(mcap, minMcap, maxMcap)) continue;
-    if (!boardMatch(board, row.market)) continue;
-    const resolved = resolveSectorIndustry(ticker, screener);
-    if (!resolved) continue;
-    cands.push({
-      ticker: ticker.toUpperCase(),
-      market: row.market,
-      mcap_cr: mcap,
-      sector: resolved.sector,
-      industry: resolved.industry || "—",
-      closes: cachedRotationCloses(ticker, row.market, years),
-    });
-  }
-  const tip = tipFromCloseSets(cands.map((c) => c.closes));
-
-  type Hit = {
-    ticker: string;
-    market: string | null;
-    mcap_cr: number | null;
-    ret_1y: number;
-    sector: string;
-    industry: string;
-  };
-  const hits: Hit[] = [];
-  for (const c of cands) {
-    if (!tip) continue;
-    const ret = microcapRet1yPct(c.closes, tip);
-    if (ret == null || !Number.isFinite(ret)) continue;
-    hits.push({
-      ticker: c.ticker,
-      market: c.market,
-      mcap_cr: c.mcap_cr,
-      ret_1y: ret,
-      sector: c.sector,
-      industry: c.industry,
-    });
-  }
+  const hits = hitsOf(microcapUniverse(board, minMcap, maxMcap, loadStockscansIndustry()));
 
   let pocketKeys: string[] = [];
   let pool = hits;
@@ -967,6 +823,10 @@ export function listMicrocapRanking(opts?: {
       market: h.market,
       mcap_cr: h.mcap_cr,
       ret_1y: h.ret_1y,
+      start_date: h.start_date,
+      start_close: h.start_close,
+      end_date: h.end_date,
+      end_close: h.end_close,
       sector: h.sector,
       industry: h.industry,
       div_yield_pct: divYieldPct(tape.get(h.ticker)?.div_yield ?? null),
@@ -1090,58 +950,30 @@ export type MicrocapMissingDivList = {
 };
 
 /**
- * Board-wide names (same mcap / board / 1Y filter as Micro Monopolies) still missing
+ * Board-wide names (same mcap / board / 12M filter as Micro Monopolies) still missing
  * a cached Tickertape dividend yield.
  */
-export function listMicrocapMissingDivYields(opts?: {
+export function listMicrocapMissingDivYields(opts: {
+  board: MicrocapBoardFilter;
   maxMcapCr?: number;
   minMcapCr?: number;
-  board?: MicrocapBoardFilter;
 }): MicrocapMissingDivList {
-  const maxMcap = opts?.maxMcapCr ?? MICROCAP_SECTOR_MAX_CR;
-  const minMcap = Math.min(Math.max(0, opts?.minMcapCr ?? 0), maxMcap);
-  const board = opts?.board ?? "all";
-  const years = rotationFetchYears();
-  const screener = loadScreenerIndustryMap();
-  const metrics = loadMetricsMap();
+  const maxMcap = opts.maxMcapCr ?? MICROCAP_SECTOR_MAX_CR;
+  const minMcap = Math.min(Math.max(0, opts.minMcapCr ?? 0), maxMcap);
+  const { board } = opts;
   const master = loadStockMaster();
   const tape = loadTickertapeRatiosMap();
-
-  type Cand = {
-    ticker: string;
-    name: string;
-    closes: Array<{ date: string; close: number }>;
-  };
-  const cands: Cand[] = [];
-  for (const [ticker, row] of metrics) {
-    const mcap = row.market_cap_cr;
-    if (mcap == null || !inMcapBand(mcap, minMcap, maxMcap)) continue;
-    if (!boardMatch(board, row.market)) continue;
-    const resolved = resolveSectorIndustry(ticker, screener);
-    if (!resolved) continue;
-    const t = ticker.toUpperCase();
-    cands.push({
-      ticker: t,
-      name: master.get(t)?.name?.trim() || t,
-      closes: cachedRotationCloses(ticker, row.market, years),
-    });
-  }
-  const tip = tipFromCloseSets(cands.map((c) => c.closes));
+  const hits = hitsOf(microcapUniverse(board, minMcap, maxMcap, loadStockscansIndustry()));
 
   const missing: MicrocapMissingDivRow[] = [];
-  let universe_with_ret = 0;
-
-  for (const c of cands) {
-    if (!tip) continue;
-    const ret = microcapRet1yPct(c.closes, tip);
-    if (ret == null || !Number.isFinite(ret)) continue;
-    universe_with_ret += 1;
+  const universe_with_ret = hits.length;
+  for (const c of hits) {
     const tapeRow = tape.get(c.ticker);
     const y = divYieldPct(tapeRow?.div_yield ?? null);
     if (y != null) continue;
     // Already asked Tickertape for yield (blank is a real answer) — don't keep re-filling.
     if (tickertapeDivChecked(tapeRow)) continue;
-    missing.push({ ticker: c.ticker, name: c.name });
+    missing.push({ ticker: c.ticker, name: master.get(c.ticker)?.name?.trim() || c.ticker });
   }
 
   missing.sort((a, b) => a.ticker.localeCompare(b.ticker));

@@ -1,5 +1,6 @@
 "use client";
 
+import { StockLinks } from "@/components/StockLinks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type Extract = {
@@ -702,7 +703,9 @@ export function BuybackResearchPanel() {
                         {h.company || h.ticker || "—"}
                       </button>
                       {h.ticker ? (
-                        <span className="buyback-pass-co">{h.ticker}</span>
+                        <span className="buyback-pass-co">
+                          {h.ticker} <StockLinks ticker={h.ticker} />
+                        </span>
                       ) : null}
                     </td>
                     <td>{h.record_date || "—"}</td>

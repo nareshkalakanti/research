@@ -165,32 +165,27 @@ export function StrategyConcallDriftRow({
         <td className="pcd-td-co">
           <div className="pcd-co-cell">
             {compactMeta ? null : <WatchButton ticker={r.ticker} />}
+            <span className="pcd-co-name">
+              <a href={r.tv} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
+                {r.name}
+              </a>
+              {/\bSME\b/i.test(r.market) ? <span className="pcd-badge"> SME</span> : null}
+            </span>
             {expandable ? (
               <button
                 type="button"
                 className="pcd-co-btn"
+                aria-expanded={open}
                 onClick={(e) => {
                   e.stopPropagation();
                   onToggle();
                 }}
               >
-                <span className="pcd-co-name">{r.name}</span>
-                {/\bSME\b/i.test(r.market) ? (
-                  <span className="pcd-badge">SME</span>
-                ) : null}
-                {r.has_hold ? (
-                  <span className="pcd-badge pcd-badge-hold">Hold</span>
-                ) : null}
+                {r.has_hold ? <span className="pcd-badge pcd-badge-hold">Hold</span> : null}
                 <FundWatchlistTags tags={r.fund_tags} />
+                {open ? "▾" : "▸"}
               </button>
-            ) : (
-              <span className="pcd-co-name">
-                {r.name}
-                {/\bSME\b/i.test(r.market) ? (
-                  <span className="pcd-badge"> SME</span>
-                ) : null}
-              </span>
-            )}
+            ) : null}
           </div>
         </td>
         <td className="pcd-td-sec" title={sec.title}>

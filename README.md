@@ -64,7 +64,7 @@ You need Node, `git`, `curl` and `sqlite3` (macOS has the last two). [Ollama](ht
 - `metrics.db` — market caps, prices helpers, Tickertape ratios / div-yield cache  
 - `classifications.db` — sector / industry / sub_sector fallback  
 - `governance.db` — board seats, company network / Board column links  
-- `rotation_bars.db` (or whatever feeds 12M returns) — Micro Monopolies pocket returns  
+- `adjusted_bars.db` + `exchange_bars.db` — Micro Monopolies 12M returns and their exchange check (rebuild with `npx tsx scripts/fill-adjusted-bars.ts`, or **Update prices** on the tab)  
 - `company_about.db` — hydrated from `data/seeds/company_about.db` in git if missing  
 
 **Do not** copy `*.db-wal` / `*.db-shm` between machines. Prefer R2 restore over AirDrop of live DB files.

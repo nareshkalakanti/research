@@ -1,5 +1,6 @@
 "use client";
 
+import { StockLinks } from "@/components/StockLinks";
 import { Loading } from "@/components/Loading";
 import { useCallback, useEffect, useState } from "react";
 import { FamilyGraph } from "@/components/FamilyGraph";
@@ -155,7 +156,12 @@ export function StockNetworkSearch({
           <header className="gov-family-head">
             <div className="gov-family-head-row">
               <div className="gov-family-title-text">
-                <span className="gov-family-name">{row.name}</span>
+                <span className="gov-family-name">
+                  <a href={tradingviewUrl(row.ticker)} target="_blank" rel="noopener noreferrer">
+                    {row.name}
+                  </a>{" "}
+                  <StockLinks ticker={row.ticker} />
+                </span>
                 <span className="gov-family-sub">
                   {row.ticker}
                   {row.group_name ? ` · ${row.group_name}` : ""}

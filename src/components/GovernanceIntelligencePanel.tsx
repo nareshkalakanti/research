@@ -277,7 +277,7 @@ export function GovernanceIntelligencePanel() {
                   {rows.map((r) => (
                     <tr key={r.ticker}>
                       <td className="mcs-co-cell">
-                        <a className="vx-co" href={napkinUrl(r.ticker)} target="_blank" rel="noopener noreferrer">
+                        <a className="vx-co" href={tradingviewUrl(r.ticker, r.market)} target="_blank" rel="noopener noreferrer">
                           {r.name}
                         </a>
                         <span className="vx-sub">
@@ -287,9 +287,6 @@ export function GovernanceIntelligencePanel() {
                           <ReviewPlusButton ticker={r.ticker} />
                           <a className="np-chip" href={napkinUrl(r.ticker)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
                             NP
-                          </a>
-                          <a className="np-chip" href={tradingviewUrl(r.ticker, r.market)} target="_blank" rel="noopener noreferrer" title="Open in TradingView">
-                            TV
                           </a>
                         </span>
                       </td>

@@ -17,6 +17,7 @@ Live `data/*.db` files are **gitignored**. Git only ships seeds under `data/seed
 | Watchlist lists + saved scores | watchlist DBs + `portfolio_review.db` |
 | Trend lite (cards / mcap) | `sector_rotation.db`, `metrics.db` |
 | Trend charts / Breakouts / IPO2 / M&M | warm `rotation_bars.db` (+ `strategy.db` for IPO/drift) |
+| Micro Monopolies | `adjusted_bars.db` + `exchange_bars.db` (`npx tsx scripts/fill-adjusted-bars.ts`) |
 | Price Action | stock bars in `rotation_bars.db` **and** `data/nifty500-daily-cache.json` |
 | Concall Drift (read) | `strategy.db` |
 
@@ -34,6 +35,8 @@ Live `data/*.db` files are **gitignored**. Git only ships seeds under `data/seed
 |---|---|---|
 | Metrics + Screener caches | `data/metrics.db` | fill-metrics, fill:mcap-web, fill:value-legs, baskets |
 | OHLC bars | `data/rotation_bars.db` | **not** in R2 backup — copy by hand |
+| Adjusted closes | `data/adjusted_bars.db` | Micro Monopolies; rebuildable with the fill script |
+| Exchange price files | `data/exchange_bars.db` | Micro Monopolies check; rebuildable with the same script |
 | Nifty 500 calendar | `data/nifty500-daily-cache.json` | written when Price Action / Nifty 500 fetch succeeds |
 | About (live) | `data/company_about.db` | hydrate from `data/seeds/company_about.db` |
 | Stock master / StockScans | `stock_master.db`, `stockscans.db` | sectors / industries |

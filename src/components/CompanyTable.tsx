@@ -1,5 +1,6 @@
 "use client";
 
+import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { Loading } from "@/components/Loading";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -1053,14 +1054,23 @@ function CompanyRows({
             >
               NP
             </a>
+            <ReviewPlusButton ticker={r.ticker} />
           </span>
         </td>
         <td className="col-name">
           <div className="company-watch-row">
             <WatchButton ticker={r.ticker} />
             <div className="company-cell-stack">
+              <a
+                className="company-name wl-tv-name"
+                href={r.tv}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`${r.ticker} — TradingView`}
+              >
+                {r.name}
+              </a>
               <button type="button" className="company-cell" onClick={onToggleAbout}>
-                <span className="company-name">{r.name}</span>
                 {!open && r.headquarters ? (
                   <span className="company-meta">
                     <span className="hq-line" title="Headquarters">

@@ -1,5 +1,6 @@
 "use client";
 
+import { StockLinks } from "@/components/StockLinks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { tradingviewUrl } from "@/lib/links";
 
@@ -1559,7 +1560,9 @@ export function OrderbookResearchPanel() {
                           >
                             {h.company || h.ticker}
                           </button>
-                          <span className="buyback-pass-co">{h.ticker}</span>
+                          <span className="buyback-pass-co">
+                            {h.ticker} <StockLinks ticker={h.ticker} />
+                          </span>
                         </td>
                         <td>{h.title}</td>
                         <td>{h.provider.replace(/_/g, " ")}</td>
@@ -1675,7 +1678,9 @@ export function OrderbookResearchPanel() {
                         </span>
                       )}
                       {h.ticker ? (
-                        <span className="buyback-pass-co">{h.ticker}</span>
+                        <span className="buyback-pass-co">
+                          {h.ticker} <StockLinks ticker={h.ticker} />
+                        </span>
                       ) : null}
                     </td>
                     <td>{fmtAnnouncement(h.order_date)}</td>

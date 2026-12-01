@@ -1,5 +1,6 @@
 "use client";
 
+import { StockLinks } from "@/components/StockLinks";
 import {
   bseScripCodeFromTicker,
   tradingviewUrl,
@@ -59,6 +60,7 @@ export function CompanyWatchCell({
         >
           {exchange}
         </span>
+        <StockLinks ticker={sym} />
       </div>
     </div>
   );

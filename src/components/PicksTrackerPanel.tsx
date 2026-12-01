@@ -1,5 +1,6 @@
 "use client";
 
+import { StockLinks } from "@/components/StockLinks";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { TickerSuggest, type TickerSuggestHit } from "@/components/TickerSuggest";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
@@ -743,20 +744,21 @@ export function PicksTrackerPanel() {
                     {shownRows.map(({ p, qs, status }) => (
                       <tr key={p.ticker}>
                         <td className="pt-col-stock">
-                          <a href={napkinUrl(p.ticker)} target="_blank" rel="noopener noreferrer">
+                          <a href={tradingviewUrl(p.ticker, p.market)} target="_blank" rel="noopener noreferrer">
                             {p.ticker}
                           </a>
-                          {p.name ? <small>{p.name}</small> : null}
+                          {p.name ? (
+                            <small>
+                              <a href={tradingviewUrl(p.ticker, p.market)} target="_blank" rel="noopener noreferrer">
+                                {p.name}
+                              </a>
+                            </small>
+                          ) : null}
                           <span className="pt-links">
                             <span className={`np-chip pt-exch${/SME/i.test(p.market) ? " sme" : ""}`} title="Exchange">
                               {p.market || "NSE"}
                             </span>
-                            <a className="np-chip" href={napkinUrl(p.ticker)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
-                              NP
-                            </a>
-                            <a className="np-chip" href={tradingviewUrl(p.ticker, p.market)} target="_blank" rel="noopener noreferrer" title="Open in TradingView">
-                              TV
-                            </a>
+                            <StockLinks ticker={p.ticker} />
                             {p.web ? (
                               <a className="np-chip" href={p.web} target="_blank" rel="noopener noreferrer" title={p.web}>
                                 Web
@@ -1204,10 +1206,19 @@ function FundHoldingView({ picks, range, fund, source }: { picks: Pick[]; range:
               {shown.map(({ p, picked, j }) => (
                 <tr key={p.ticker}>
                   <td className="pt-col-stock">
-                    <a href={napkinUrl(p.ticker)} target="_blank" rel="noopener noreferrer">
+                    <a href={tradingviewUrl(p.ticker, p.market)} target="_blank" rel="noopener noreferrer">
                       {p.ticker}
                     </a>
-                    {p.name ? <small>{p.name}</small> : null}
+                    {p.name ? (
+                      <small>
+                        <a href={tradingviewUrl(p.ticker, p.market)} target="_blank" rel="noopener noreferrer">
+                          {p.name}
+                        </a>
+                      </small>
+                    ) : null}
+                    <span className="pt-links">
+                      <StockLinks ticker={p.ticker} />
+                    </span>
                   </td>
                   <td className="pt-fund-picked">{picked.map((q) => qLabel(q)).join(", ")}</td>
                   <td>

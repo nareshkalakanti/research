@@ -35,7 +35,7 @@ MAX_SET_BYTES=$((3 * 1024 * 1024 * 1024))    # 3 GB compressed
 MIN_LOOP_SECONDS=1800
 STATE=logs/r2-state; mkdir -p "$STATE"
 # Rebuildable caches / leftovers that are not worth the space.
-SKIP_RE='^(rotation_bars)\.db$'
+SKIP_RE='^(rotation_bars|adjusted_bars|exchange_bars)\.db$'
 
 # Environment first (e.g. R2_MACHINE=laptop npm run db:backup), then .env.local.
 envval() { if [[ -n "${!1:-}" ]]; then printf %s "${!1}"; else grep -E "^$1=" .env.local 2>/dev/null | head -1 | cut -d= -f2- | tr -d "\"' \r"; fi; }

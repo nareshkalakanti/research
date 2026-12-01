@@ -1,5 +1,6 @@
 "use client";
 
+import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import {
   REVIEW_SCORE_HEADERS,
   ReviewScoreCells,
@@ -600,6 +601,7 @@ function WatchlistRow({
               ) : null}
               <span className="company-meta">
                 <span className="ticker">{r.ticker}</span>
+                <ReviewPlusButton ticker={r.ticker} />
                 <a
                   className="np-chip"
                   href={napkinUrl(r.ticker)}

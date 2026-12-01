@@ -1,5 +1,6 @@
 "use client";
 
+import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FilterBar,
@@ -292,6 +293,7 @@ export function ScannerPanel() {
                   <span className="nano-meta">
                     {r.t}
                     {r.market !== "NSE" ? <span>· {r.market}</span> : null}
+                    <ReviewPlusButton ticker={r.t} />
                     <a className="np-chip" href={napkinUrl(r.t)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
                       NP
                     </a>

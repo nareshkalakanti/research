@@ -1,8 +1,9 @@
 "use client";
 
+import { StockLinks } from "@/components/StockLinks";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { PageScanButton } from "@/components/PageScanButton";
-import { napkinUrl, tradingviewSymbol, tradingviewUrl, websiteUrl } from "@/lib/links";
+import { tradingviewSymbol, tradingviewUrl, websiteUrl } from "@/lib/links";
 
 type Screen = "multi" | "ipo" | "vcp" | "blue" | "none";
 
@@ -145,9 +146,9 @@ function Card({ r, asOf }: { r: Row; asOf: string | null }) {
         </span>
       </div>
       <div className="bo-l2">
-        <span className="bo-name" title={r.name}>
+        <a className="bo-name" title={r.name} href={tv} target="_blank" rel="noopener noreferrer">
           {r.name}
-        </span>
+        </a>
         {r.rel_vol != null ? (
           <span className="bo-rv">Rel vol {r.rel_vol >= 10 ? Math.round(r.rel_vol) : r.rel_vol.toFixed(1)}× so far</span>
         ) : null}
@@ -178,9 +179,7 @@ function Card({ r, asOf }: { r: Row; asOf: string | null }) {
           {r.sector && r.sector !== r.industry ? <small className="ind-sector">{r.sector}</small> : null}
           {r.market !== "NSE" ? ` · ${r.market}` : ""}
         </span>
-        <a className="np-chip" href={napkinUrl(r.ticker)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
-          NP
-        </a>
+        <StockLinks ticker={r.ticker} />
         {web ? (
           <a className="np-chip" href={web} target="_blank" rel="noopener noreferrer" title={r.website ?? ""}>
             Web
