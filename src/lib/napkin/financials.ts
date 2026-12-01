@@ -159,6 +159,25 @@ function isYahooEquityQuote(qs: Awaited<ReturnType<typeof yf.quoteSummary>> | nu
   return qt === "EQUITY";
 }
 
+export const OFFLINE_MESSAGE =
+  "No internet connection. Napkin needs Yahoo Finance or Screener — reconnect and retry.";
+
+const PROBE_URLS = ["https://query1.finance.yahoo.com", "https://www.screener.in"];
+
+/** True when any source answers at all (any HTTP status counts). */
+async function sourcesReachable(): Promise<boolean> {
+  try {
+    await Promise.any(
+      PROBE_URLS.map((url) =>
+        fetch(url, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(4_000) }),
+      ),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Try NSE / NSE SME / BSE Yahoo symbols until quoteSummary succeeds. */
 async function quoteSummaryForTicker(ticker: string): Promise<QuoteSummaryResult> {
   const bare = resolveBareTicker(ticker);
@@ -181,6 +200,10 @@ async function quoteSummaryForTicker(ticker: string): Promise<QuoteSummaryResult
       return { symbol, qs, bare, yahooLimited: false };
     } catch (e) {
       lastErr = e instanceof Error ? e : new Error(String(e));
+      // Offline: stop here rather than wait on every fallback source.
+      if (/fetch failed|ENOTFOUND|EAI_AGAIN|ENETUNREACH|timed? ?out|aborted/i.test(lastErr.message) && !(await sourcesReachable())) {
+        throw new StockDataError("offline", OFFLINE_MESSAGE);
+      }
       // Rate limits multiply if we keep hammering .NS / .BO / SME variants.
       if (isYahooRateLimited(lastErr)) {
         return {

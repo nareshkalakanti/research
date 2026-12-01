@@ -1057,10 +1057,10 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
   const [asOf, setAsOf] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [marketSignal, setMarketSignal] = useState<WindSignal | null>(null);
-  /** Reference keeps Glass (n=1) — min stocks = 1; default out-of-favor list. */
+  /** Default: out-of-favor list, industries with 2+ stocks (1+ stays selectable). */
   const [show, setShow] = useState<"all" | "outlist" | "upcycle" | "downcycle">("outlist");
   const [picked, setPicked] = useState<string[]>([]);
-  const [minN, setMinN] = useState(1);
+  const [minN, setMinN] = useState(2);
   /** Market Score history — Full Market only; expands under that row. */
   const [marketScoreOpen, setMarketScoreOpen] = useState(false);
 
