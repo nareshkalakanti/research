@@ -46,12 +46,11 @@ export function loadLlmConfig(): LlmConfig {
 
   const runtime = readLlmRuntime();
 
-  // Prefer 7B for extraction quality; set LLM_MODEL=qwen2.5:3b-instruct for cost.
   const cheapText =
     runtime.llmModel ||
     envStr("QWEN_MODEL") ||
     envStr("LLM_MODEL") ||
-    "qwen2.5:7b-instruct";
+    "qwen3:8b-16k";
   const cheapVision =
     runtime.ocrModel ||
     envStr("LLM_MODEL_OCR") ||

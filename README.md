@@ -45,7 +45,13 @@ You need Node, `git`, `curl` and `sqlite3` (macOS has the last two). [Ollama](ht
    # or: npm run dev   # foreground, no automatic backup
    ```
 
-6. Optional, for LLM features: `ollama pull qwen2.5:3b-instruct` and `ollama pull glm-ocr`.
+6. Optional, for LLM features: `ollama pull qwen3:8b`, then create the 16k-context model the app uses (`qwen3:8b-16k`):
+
+   ```bash
+   printf 'FROM qwen3:8b\nPARAMETER num_ctx 16384\n' > /tmp/Modelfile && ollama create qwen3:8b-16k -f /tmp/Modelfile
+   ```
+
+   For OCR, also `ollama pull glm-ocr`.
 
 ## What to do for data on a new machine
 

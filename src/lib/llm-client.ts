@@ -434,9 +434,9 @@ async function callOllama(
       const alt = twin.replace(/-instruct-instruct$/i, "-instruct");
       if (alt && modelMatches(tags.models, alt)) model = alt;
       else if (
-        tags.models.some((n) => /qwen2\.5:7b-instruct/i.test(n))
+        tags.models.some((n) => /qwen3:8b-16k/i.test(n))
       ) {
-        model = tags.models.find((n) => /qwen2\.5:7b-instruct/i.test(n))!;
+        model = tags.models.find((n) => /qwen3:8b-16k/i.test(n))!;
       }
     } catch {
       /* keep cfg.llmModel */
