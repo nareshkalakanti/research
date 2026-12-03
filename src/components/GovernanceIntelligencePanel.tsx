@@ -36,7 +36,7 @@ type ApiResponse = {
   window_days: number;
 };
 
-type SortKey = "company" | "ltp" | "score" | "independent" | "seats" | "warning";
+type SortKey = "company" | "mcap" | "ltp" | "score" | "independent" | "seats" | "warning";
 
 /** Hover text for one score: its two halves in words. */
 function scoreTitle(r: Row): string {
@@ -57,7 +57,7 @@ function IndustryCell({ sector, industry }: { sector: string | null | undefined;
   );
 }
 
-const DEFAULT_MIN_CAP = 200;
+const DEFAULT_MIN_CAP = 0;
 const DEFAULT_MAX_CAP = 1000;
 
 function parseCap(raw: string): number | null {
@@ -144,6 +144,7 @@ export function GovernanceIntelligencePanel() {
     const val = (r: Row): number | string => {
       switch (sort.key) {
         case "company": return r.name.toLowerCase();
+        case "mcap": return r.market_cap_cr ?? -1;
         case "ltp": return r.ltp ?? -1;
         case "seats": return r.outside_listed_seats;
         case "score": return r.board_score_4 ?? -1;
@@ -258,6 +259,7 @@ export function GovernanceIntelligencePanel() {
                   <tr>
                     <th className="govi-sort" onClick={() => sortBy("company")}>Company{arrow("company")}</th>
                     <th>Industry</th>
+                    <th className="num govi-sort" onClick={() => sortBy("mcap")} title="Market cap">Mcap{arrow("mcap")}</th>
                     <th className="num govi-sort" onClick={() => sortBy("ltp")} title="Last traded price">LTP{arrow("ltp")}</th>
                     <th className="num govi-sort" onClick={() => sortBy("score")} title="Outside board experience (0–2) + board structure (0–2)">Board /4{arrow("score")}</th>
                     <th className="num govi-sort" onClick={() => sortBy("independent")} title="Independent directors of total directors on record">
@@ -281,7 +283,6 @@ export function GovernanceIntelligencePanel() {
                         <span className="vx-sub">
                           {r.ticker}
                           {r.market && r.market !== "NSE" ? <em>{r.market}</em> : null}
-                          {r.market_cap_cr != null ? <span>₹{formatMcap(r.market_cap_cr)}</span> : null}
                           <ReviewPlusButton ticker={r.ticker} />
                           <a className="np-chip" href={napkinUrl(r.ticker)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
                             NP
@@ -289,6 +290,7 @@ export function GovernanceIntelligencePanel() {
                         </span>
                       </td>
                       <IndustryCell sector={r.sector} industry={r.industry} />
+                      <td className="num">{r.market_cap_cr != null ? `₹${formatMcap(r.market_cap_cr)}` : "—"}</td>
                       <td className="num">{r.ltp != null ? `₹${r.ltp.toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "—"}</td>
                       <td className="num">
                         {r.board_score_4 != null ? (
