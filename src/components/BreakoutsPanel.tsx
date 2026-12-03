@@ -192,7 +192,29 @@ function download(label: string, rows: Row[], date: string | null) {
   a.href = URL.createObjectURL(blob);
   a.download = `${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${date ?? "today"}.txt`;
   a.click();
-  URL.revokeObjectURL(a.href);
+  // Revoking in the same tick can cancel the download in Safari/Firefox.
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/** Indeterminate scan bar: the API is one request with no progress events, so show motion + elapsed time. */
+function ScanProgress({ label = "Scanning for breakouts…" }: { label?: string }) {
+  const [secs, setSecs] = useState(0);
+  useEffect(() => {
+    const t0 = Date.now();
+    const id = setInterval(() => setSecs(Math.floor((Date.now() - t0) / 1000)), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <div className="vx-card bo-scan" role="status" aria-live="polite">
+      <div className="bo-scan-meta">
+        <span className="bo-scan-label">{label}</span>
+        <span className="bo-scan-time">{secs}s</span>
+      </div>
+      <div className="bo-scan-track" role="progressbar" aria-label="Scanning for breakouts" aria-busy="true">
+        <span />
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -201,7 +223,7 @@ function download(label: string, rows: Row[], date: string | null) {
  */
 export function BreakoutsPanel() {
   const [data, setData] = useState<Data | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   /** Free-text ₹ Cr bounds, same as Value ("" = no limit). No hard mcap floor in the scan. */
   const [minCap, setMinCap] = useState("");
@@ -209,18 +231,38 @@ export function BreakoutsPanel() {
   const [exch, setExch] = useState<Exch>("all");
   const [only, setOnly] = useState<Group | "all">("all");
 
-  const rescan = useCallback(() => setReloadKey((k) => k + 1), []);
+  /** A failed rescan: keep the last good results on screen and say so above them. */
+  const [rescanError, setRescanError] = useState<string | null>(null);
+
+  const startScan = useCallback(() => {
+    setLoading(true);
+    setRescanError(null);
+  }, []);
+  const rescan = useCallback(() => {
+    setLoading(true);
+    setReloadKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
     let live = true;
-    setLoading(true);
     void fetch("/api/breakouts", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j: Data) => {
-        if (live) setData(j);
+      .then(async (r) => {
+        const j = (await r.json().catch(() => null)) as Data | null;
+        if (!j) throw new Error(`Server returned ${r.status}`);
+        if (!j.ok) throw new Error(j.error || `Server returned ${r.status}`);
+        return j;
       })
-      .catch((e) => {
-        if (live) setData({ ok: false, error: String(e), date: null, rows: [], universe: 0, refreshing: 0 });
+      .then((j) => {
+        if (!live) return;
+        setData(j);
+        setRescanError(null);
+      })
+      .catch((e: unknown) => {
+        if (!live) return;
+        const msg = e instanceof Error ? e.message : String(e);
+        // First load failed: show the error page. Rescan failed: keep what we had.
+        setData((prev) => (prev?.ok ? prev : { ok: false, error: msg, date: null, rows: [], universe: 0, refreshing: 0 }));
+        setRescanError(msg);
       })
       .finally(() => {
         if (live) setLoading(false);
@@ -241,8 +283,16 @@ export function BreakoutsPanel() {
     });
   }, [data, minCap, maxCap, exch]);
 
-  if (!data) return <div className="vx-card vx-empty">Scanning for breakouts…</div>;
-  if (!data.ok) return <div className="vx-card vx-empty vx-msg--err">Could not load: {data.error}</div>;
+  if (!data || (!data.ok && loading)) return <ScanProgress />;
+  if (!data.ok)
+    return (
+      <div className="vx-card vx-empty vx-msg--err bo-err">
+        <span>Could not load: {data.error}</span>
+        <button type="button" className="vx-btn" onClick={rescan}>
+          Try again
+        </button>
+      </div>
+    );
 
   const date = data.date
     ? new Date(`${data.date}T12:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
@@ -263,6 +313,7 @@ export function BreakoutsPanel() {
         <div className="bo-filters">
           <PageScanButton
             busy={loading}
+            onStart={startScan}
             onScanned={rescan}
             title="Rescan"
           />
@@ -295,6 +346,11 @@ export function BreakoutsPanel() {
           </div>
         </div>
       </div>
+
+      {loading ? <ScanProgress label="Rescanning for breakouts…" /> : null}
+      {!loading && rescanError ? (
+        <div className="vx-card vx-empty vx-msg--err">Rescan failed: {rescanError} · showing the previous results.</div>
+      ) : null}
 
       <nav className="bo-tabs" aria-label="Screens">
         <button type="button" className={only === "all" ? "on" : undefined} onClick={() => setOnly("all")}>
@@ -344,7 +400,10 @@ export function BreakoutsPanel() {
         );
       })}
       </div>
-      {!rows.length ? <div className="vx-card vx-empty">No breakouts today with these filters.</div> : null}
+      {/* Also covers a selected tab whose group is empty (it used to render nothing). */}
+      {!rows.some((r) => SCREENS.some((s) => (only === "all" || only === s.id) && inGroup(r, s.id))) ? (
+        <div className="vx-card vx-empty">No breakouts today with these filters.</div>
+      ) : null}
     </div>
   );
 }

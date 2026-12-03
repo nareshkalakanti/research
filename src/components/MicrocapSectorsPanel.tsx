@@ -45,6 +45,14 @@ const BOARD_OPTS: Array<{ id: MicrocapBoardFilter; label: string }> = [
   { id: "SME", label: "SME" },
 ];
 
+/** fetch → JSON; a non-JSON error page reads as "Server returned 500", not a SyntaxError. */
+async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(url, init);
+  const j = (await r.json().catch(() => null)) as T | null;
+  if (j == null) throw new Error(`Server returned ${r.status}`);
+  return j;
+}
+
 function cr(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return "—";
   return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })} Cr`;
@@ -147,9 +155,16 @@ function SectorTable({
                 <Fragment key={s.sector}>
                   <tr>
                     <td>
-                      <button type="button" className="mcs-tbl-sector" aria-expanded={isOpen} onClick={() => toggle(s.sector)}>
-                        <span aria-hidden>{isOpen ? "▾" : "▸"}</span> {s.sector}
-                      </button>
+                      {s.industries.length ? (
+                        <button type="button" className="mcs-tbl-sector" aria-expanded={isOpen} onClick={() => toggle(s.sector)}>
+                          <span aria-hidden>{isOpen ? "▾" : "▸"}</span> {s.sector}
+                        </button>
+                      ) : (
+                        // No industry clears Min companies: nothing to expand (the count still lists every company).
+                        <span className="mcs-tbl-sector" title="No industry has enough companies — click the count to see them">
+                          <span aria-hidden style={{ visibility: "hidden" }}>▸</span> {s.sector}
+                        </span>
+                      )}
                     </td>
                     <td className="num">
                       <button
@@ -173,11 +188,18 @@ function SectorTable({
                   {isOpen
                     ? s.industries.map((i) => {
                         const side: RankSide = i.industry === s.low?.industry ? "bot" : "top";
-                        const on = sameSel(sel, { sector: s.sector, industry: i.industry, side });
+                        // Match on sector + industry only: a High-pole pick (side "top") must still light up
+                        // an industry that is also the sector's Low.
+                        const on = sel?.sector === s.sector && sel.industry === i.industry;
                         return (
                           <tr key={i.industry} className={`mcs-tbl-sub${on ? " on" : ""}`}>
                             <td>
-                              <button type="button" className="mcs-tbl-link" aria-pressed={on} onClick={() => onPick({ sector: s.sector, industry: i.industry, side })}>
+                              <button
+                                type="button"
+                                className="mcs-tbl-link"
+                                aria-pressed={on}
+                                onClick={() => onPick(on && sel ? sel : { sector: s.sector, industry: i.industry, side })}
+                              >
                                 {i.industry}
                               </button>
                             </td>
@@ -211,6 +233,7 @@ function StocksBelow({
   minN,
   minMcap,
   maxMcap,
+  industries,
   onClose,
 }: {
   sel: Sel;
@@ -218,13 +241,11 @@ function StocksBelow({
   minN: number;
   minMcap: number;
   maxMcap: number;
+  /** Industry filter: a whole-sector list ("Show all") keeps only these. Empty = no filter. */
+  industries: string[];
   onClose: () => void;
 }) {
-  const [data, setData] = useState<StocksData | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    setData(null);
+  const query = useMemo(() => {
     const sp = new URLSearchParams({
       view: "stocks",
       sector: sel.sector,
@@ -234,9 +255,25 @@ function StocksBelow({
       maxMcap: String(maxMcap),
     });
     if (sel.industry != null) sp.set("industry", sel.industry);
-    void fetch(`/api/microcap?${sp}`, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j: StocksData) => {
+    return sp.toString();
+  }, [sel.sector, sel.industry, board, minN, minMcap, maxMcap]);
+  const reqKey = `${query}&side=${sel.side}`;
+  /** Result tagged with the request it answers: a stale one reads as "loading" without a reset in the effect. */
+  const [loaded, setLoaded] = useState<{ key: string; data: StocksData } | null>(null);
+  const loadedData = loaded?.key === reqKey ? loaded.data : null;
+  // Filter on the client so changing the industry pick does not refetch the sector.
+  const data = useMemo((): StocksData | null => {
+    if (!loadedData?.ok || sel.industry != null || !industries.length) return loadedData;
+    const keep = new Set(industries);
+    return { ...loadedData, stocks: loadedData.stocks.filter((s) => s.industry != null && keep.has(s.industry)) };
+  }, [loadedData, sel.industry, industries]);
+
+  useEffect(() => {
+    let live = true;
+    const key = reqKey;
+    const setData = (d: StocksData) => setLoaded({ key, data: d });
+    void getJson<StocksData>(`/api/microcap?${query}`, { cache: "no-store" })
+      .then((j) => {
         if (!live) return;
         // Board High / leaf → best 12M first; Low → worst first (Value total is a separate tool).
         if (j.ok && Array.isArray(j.stocks)) {
@@ -248,12 +285,12 @@ function StocksBelow({
         setData(j);
       })
       .catch((e) => {
-        if (live) setData({ ok: false, error: String(e) });
+        if (live) setData({ ok: false, error: e instanceof Error ? e.message : String(e) });
       });
     return () => {
       live = false;
     };
-  }, [sel.sector, sel.industry, sel.side, board, minN, minMcap, maxMcap]);
+  }, [query, reqKey, sel.side]);
 
   const title =
     sel.industry == null
@@ -336,10 +373,13 @@ export function MicrocapSectorsPanel() {
   const [minMcapClamped, setMinMcapClamped] = useState(0);
   const [maxMcap, setMaxMcap] = useState(1000);
   const [data, setData] = useState<Data | null>(null);
-  const [boardLoading, setBoardLoading] = useState(true);
-  const [sel, setSel] = useState<Sel | null>(null);
+  /** Request key of the board now on screen; loading = it differs from the one wanted. */
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [rawSel, setSel] = useState<Sel | null>(null);
+  /** Last board load error, shown beside the board it failed to replace. */
+  const [boardError, setBoardError] = useState<string | null>(null);
   /** Board · Top High leaves · Portfolio = the app’s Portfolio. */
-  const [panelTab, setPanelTab] = useState<"board" | "top" | "portfolio">("top");
+  const [panelTab, setPanelTab] = useState<"board" | "top" | "portfolio">("board");
 
   /** Bumped after a price update so the board reloads. */
   const [reload, setReload] = useState(0);
@@ -352,11 +392,7 @@ export function MicrocapSectorsPanel() {
     let daysDone = 0;
     try {
       for (;;) {
-        const j = (await fetch("/api/microcap", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "refresh-prices", board, minMcap: minMcapClamped, maxMcap, daysDone }),
-        }).then((r) => r.json())) as
+        const j = await getJson<
           | {
               ok: true;
               phase: "exchange" | "stocks";
@@ -366,7 +402,12 @@ export function MicrocapSectorsPanel() {
               remaining: number;
               daysDone?: number;
             }
-          | { ok: false; error: string };
+          | { ok: false; error: string }
+        >("/api/microcap", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "refresh-prices", board, minMcap: minMcapClamped, maxMcap, daysDone }),
+        });
         if (!j.ok) throw new Error(j.error);
         if (j.phase === "exchange") {
           daysDone = j.daysDone ?? 0;
@@ -375,7 +416,8 @@ export function MicrocapSectorsPanel() {
         }
         updated += j.updated;
         failed += j.failed;
-        if (!j.remaining || !j.tried) break;
+        // The server re-sends the same stale names each call: a batch that updates none would loop forever.
+        if (!j.remaining || !j.tried || !j.updated) break;
         setPriceStatus({ busy: true, text: `Updating prices… ${j.remaining.toLocaleString("en-IN")} left` });
       }
       setPriceStatus({ busy: false, text: `${board}: ${updated} updated${failed ? ` · ${failed} failed` : ""}` });
@@ -398,59 +440,59 @@ export function MicrocapSectorsPanel() {
     return () => window.clearTimeout(id);
   }, [commitCaps]);
 
+  const boardUrl = `/api/microcap?view=sectors&board=${encodeURIComponent(board)}&minN=${minN}&minMcap=${minMcapClamped}&maxMcap=${maxMcap}`;
+  const boardKey = `${boardUrl}#${reload}`;
+  const boardLoading = loadedKey !== boardKey;
+
   useEffect(() => {
     let live = true;
-    setBoardLoading(true);
+    const setBoardLoading = (busy: boolean) => {
+      if (!busy) setLoadedKey(boardKey);
+    };
     // Keep the previous board painted until the new band lands (no blank flash).
     // Do not clear sel / collapse "Show all" here — remapped after data lands.
-    void fetch(
-      `/api/microcap?view=sectors&board=${encodeURIComponent(board)}&minN=${minN}&minMcap=${minMcapClamped}&maxMcap=${maxMcap}`,
-      { cache: "no-store" },
-    )
-      .then((r) => r.json())
-      .then((j: Data) => {
+    void getJson<Data>(boardUrl, { cache: "no-store" })
+      .then((j) => {
         if (!live) return;
         // Min companies hides smaller sectors and industries; averages still count every company.
         if (j.ok)
           j.sectors = j.sectors
             .filter((s) => s.n >= minN)
             .map((s) => ({ ...s, industries: s.industries.filter((i) => i.n >= minN) }));
-        setData(j);
+        // A failed reload keeps the last good board on screen (error shown in the status line).
+        setData((prev) => (!j.ok && prev?.ok ? prev : j));
+        setBoardError(j.ok ? null : j.error);
         setBoardLoading(false);
       })
       .catch((e) => {
         if (!live) return;
-        setData({ ok: false, error: String(e) });
+        const error = e instanceof Error ? e.message : String(e);
+        setData((prev) => (prev?.ok ? prev : { ok: false, error }));
+        setBoardError(error);
         setBoardLoading(false);
       });
     return () => {
       live = false;
     };
-  }, [board, minN, minMcapClamped, maxMcap, reload]);
+  }, [boardUrl, boardKey, minN]);
 
-  useEffect(() => {
-    setSel(null);
-  }, [panelTab]);
-
-  /** Drop / remap open pocket when minN · band · board folds it away. */
-  useEffect(() => {
-    if (!data?.ok) return;
-    setSel((cur) => {
-      if (!cur) return cur;
-      const sec = data.sectors.find((s) => s.sector === cur.sector);
-      if (!sec) return null;
-      if (cur.industry == null) return cur;
-      if (sec.industries.some((i) => i.industry === cur.industry)) return cur;
-      // Named leaf folded into residual Other — follow the names there.
-      if (cur.industry !== "Other" && sec.industries.some((i) => i.industry === "Other")) {
-        return { ...cur, industry: "Other" };
-      }
-      return null;
-    });
-  }, [data]);
+  /** Drop / remap open pocket when minN · band · board folds it away (derived, not written back). */
+  const sel = useMemo((): Sel | null => {
+    const cur = rawSel;
+    if (!cur || !data?.ok) return cur;
+    const sec = data.sectors.find((s) => s.sector === cur.sector);
+    if (!sec) return null;
+    if (cur.industry == null) return cur;
+    if (sec.industries.some((i) => i.industry === cur.industry)) return cur;
+    // Named leaf folded into residual Other — follow the names there.
+    if (cur.industry !== "Other" && sec.industries.some((i) => i.industry === "Other")) {
+      return { ...cur, industry: "Other" };
+    }
+    return null;
+  }, [rawSel, data]);
 
   const pick = (next: Sel) => {
-    setSel((cur) => (sameSel(cur, next) ? null : next));
+    setSel(sameSel(sel, next) ? null : next);
   };
 
   useEffect(() => {
@@ -475,6 +517,12 @@ export function MicrocapSectorsPanel() {
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [data]);
 
+  /** Picked industries that exist on this board / band — a pick from Main must not empty the SME view. */
+  const activeIndustries = useMemo(() => {
+    const allow = new Set(industryOptions.map((o) => o.id));
+    return industries.filter((i) => allow.has(i));
+  }, [industries, industryOptions]);
+
   const holdingsTarget = useMemo(() => {
     if (!data?.ok) return [] as string[];
     const allow = new Set(industryOptions.map((o) => o.id));
@@ -482,25 +530,27 @@ export function MicrocapSectorsPanel() {
   }, [data, industryOptions]);
   const holdingsOn =
     holdingsTarget.length > 0 &&
-    industries.length === holdingsTarget.length &&
-    holdingsTarget.every((i) => industries.includes(i));
+    activeIndustries.length === holdingsTarget.length &&
+    holdingsTarget.every((i) => activeIndustries.includes(i));
 
   const sectors = useMemo(() => {
     if (!data?.ok) return [];
-    if (!industries.length) return data.sectors;
-    const pick = new Set(industries);
+    if (!activeIndustries.length) return data.sectors;
+    const pick = new Set(activeIndustries);
     return data.sectors
       .map((s) => {
         const inds = s.industries.filter((i) => pick.has(i.industry));
         return {
           ...s,
           industries: inds,
+          // Companies column = what "Show all" will list under the filter.
+          n: inds.reduce((sum, i) => sum + i.n, 0),
           high: s.high && pick.has(s.high.industry) ? s.high : null,
           low: s.low && pick.has(s.low.industry) ? s.low : null,
         };
       })
       .filter((s) => s.industries.length > 0);
-  }, [data, industries]);
+  }, [data, activeIndustries]);
 
   /** Top tab: positive sectors (API rank) → each sector’s High industry. */
   const topHighRows = useMemo(() => {
@@ -560,7 +610,10 @@ export function MicrocapSectorsPanel() {
                 type="button"
                 className={panelTab === id ? "on" : ""}
                 aria-pressed={panelTab === id}
-                onClick={() => setPanelTab(id)}
+                onClick={() => {
+                  setPanelTab(id);
+                  setSel(null);
+                }}
               >
                 {label}
               </button>
@@ -573,7 +626,7 @@ export function MicrocapSectorsPanel() {
           <MultiPick
             label="Industry"
             allLabel="All industries"
-            values={industries}
+            values={activeIndustries}
             onChange={setIndustries}
             options={industryOptions}
             searchable
@@ -665,6 +718,7 @@ export function MicrocapSectorsPanel() {
               : " · no prices stored yet — press Update prices"
             : ""}
           {priceStatus.text ? ` · ${priceStatus.text}` : ""}
+          {boardError && data?.ok && !boardLoading ? ` · reload failed: ${boardError} (showing the last board)` : ""}
           {boardLoading ? (data ? " · updating…" : " · computing…") : ""}
         </span>
           </>
@@ -676,7 +730,12 @@ export function MicrocapSectorsPanel() {
       ) : !data ? (
         <div className="vx-card vx-empty">Computing 12-month returns…</div>
       ) : !data.ok ? (
-        <div className="vx-card vx-empty vx-msg--err">Could not load: {data.error}</div>
+        <div className="vx-card vx-empty vx-msg--err">
+          Could not load: {data.error}{" "}
+          <button type="button" className="link-btn" onClick={() => setReload((n) => n + 1)}>
+            Try again
+          </button>
+        </div>
       ) : !data.stocks_with_return ? (
         <div className="vx-card vx-empty">{emptyReason(data)}</div>
       ) : panelTab === "top" ? (
@@ -725,6 +784,7 @@ export function MicrocapSectorsPanel() {
                           minN={minN}
                           minMcap={minMcapClamped}
                           maxMcap={maxMcap}
+                          industries={activeIndustries}
                           onClose={() => setSel(null)}
                         />
                       ) : null}
@@ -752,6 +812,7 @@ export function MicrocapSectorsPanel() {
                     minN={minN}
                     minMcap={minMcapClamped}
                     maxMcap={maxMcap}
+                    industries={activeIndustries}
                     onClose={() => setSel(null)}
                   />
                 ) : null
