@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ExchangeSeg, exchangeMatch, HoldingsIndustryCheck, MultiPick, Seg, type ExchangeId } from "@/components/FilterBar";
+import { ExchangeSeg, exchangeMatch, HoldingsIndustryCheck, MultiPick, type ExchangeId } from "@/components/FilterBar";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
 import { formatMcap } from "@/lib/types";
@@ -37,14 +37,13 @@ type ApiResponse = {
 };
 
 type SortKey = "company" | "ltp" | "score" | "independent" | "seats" | "warning";
-type MinScore = "any" | "1" | "2" | "3" | "4";
-const MIN_SCORE_OPTS: { id: MinScore; label: string; title?: string }[] = [
-  { id: "any", label: "Any", title: "Show all companies, including incomplete scores" },
-  { id: "1", label: "1+" },
-  { id: "2", label: "2+" },
-  { id: "3", label: "3+" },
-  { id: "4", label: "4" },
-];
+
+/** Hover text for one score: its two halves in words. */
+function scoreTitle(r: Row): string {
+  const seats = `${r.outside_listed_seats} seat${r.outside_listed_seats === 1 ? "" : "s"} on other listed boards`;
+  const indep = `${r.independent_directors} of ${r.total_directors} independent${r.independent_chair ? ", independent chair" : ""}`;
+  return `Outside experience ${r.outside_score}/2 (${seats}) + board structure ${r.structure_score}/2 (${indep})`;
+}
 
 /** Industry with sector under it — same pattern as Price Action / Micro Monopolies. */
 function IndustryCell({ sector, industry }: { sector: string | null | undefined; industry: string | null | undefined }) {
@@ -78,7 +77,6 @@ export function GovernanceIntelligencePanel() {
   const [data, setData] = useState<ApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "score", dir: -1 });
-  const [minScore, setMinScore] = useState<MinScore>("any");
   const [err, setErr] = useState<string | null>(null);
 
   const commitCaps = useCallback(() => {
@@ -136,13 +134,13 @@ export function GovernanceIntelligencePanel() {
         : allRows.filter((row) => row.industry && industries.includes(row.industry)),
     [allRows, industries],
   );
+  /** Industry + exchange applied. */
+  const exchRows = useMemo(
+    () => industryRows.filter((row) => exch === "all" || exchangeMatch(row.market, exch)),
+    [industryRows, exch],
+  );
   const rows = useMemo(() => {
-    const min = minScore === "any" ? null : Number(minScore);
-    const list = industryRows.filter(
-      (row) =>
-        (exch === "all" || exchangeMatch(row.market, exch)) &&
-        (min == null || (row.board_score_4 != null && row.board_score_4 >= min)),
-    );
+    const list = exchRows;
     const val = (r: Row): number | string => {
       switch (sort.key) {
         case "company": return r.name.toLowerCase();
@@ -159,7 +157,7 @@ export function GovernanceIntelligencePanel() {
       const c = typeof x === "string" ? x.localeCompare(String(y)) : x - (y as number);
       return c * sort.dir || (b.market_cap_cr ?? 0) - (a.market_cap_cr ?? 0);
     });
-  }, [industryRows, exch, sort, minScore]);
+  }, [exchRows, sort]);
   const sortBy = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: key === "company" ? 1 : -1 }));
   const arrow = (key: SortKey) => (sort.key === key ? (sort.dir === 1 ? " ▲" : " ▼") : "");
@@ -233,7 +231,6 @@ export function GovernanceIntelligencePanel() {
           available={industryOptions.map((o) => o.id)}
         />
         <ExchangeSeg value={exch} onChange={setExch} markets={industryRows.map((r) => r.market)} />
-        <Seg label="Min score" value={minScore} options={MIN_SCORE_OPTS} onChange={setMinScore} />
       </div>
 
       {err ? (
@@ -246,7 +243,8 @@ export function GovernanceIntelligencePanel() {
             <span className="vx-label vx-label--title">
               Board score /4
               <span className="vx-hint">
-                {" "}· {rows.length.toLocaleString("en-IN")} companies · ID exit tracked
+                {" "}· {rows.length.toLocaleString("en-IN")} companies
+                {" "}· ID exit tracked
                 {since ? ` since ${since}` : ""}
               </span>
             </span>
@@ -261,7 +259,7 @@ export function GovernanceIntelligencePanel() {
                     <th className="govi-sort" onClick={() => sortBy("company")}>Company{arrow("company")}</th>
                     <th>Industry</th>
                     <th className="num govi-sort" onClick={() => sortBy("ltp")} title="Last traded price">LTP{arrow("ltp")}</th>
-                    <th className="num govi-sort" onClick={() => sortBy("score")}>Board /4{arrow("score")}</th>
+                    <th className="num govi-sort" onClick={() => sortBy("score")} title="Outside board experience (0–2) + board structure (0–2)">Board /4{arrow("score")}</th>
                     <th className="num govi-sort" onClick={() => sortBy("independent")} title="Independent directors of total directors on record">
                       Independent{arrow("independent")}
                     </th>
@@ -294,9 +292,11 @@ export function GovernanceIntelligencePanel() {
                       <td className="num">{r.ltp != null ? `₹${r.ltp.toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "—"}</td>
                       <td className="num">
                         {r.board_score_4 != null ? (
-                          <strong>{r.board_score_4}</strong>
+                          <span title={scoreTitle(r)}>
+                            <strong>{r.board_score_4}</strong>
+                          </span>
                         ) : (
-                          <span title={`Incomplete, not zero${r.data_note ? ` — ${r.data_note}` : ""}`}>–</span>
+                          <span title={`No score yet, not zero${r.data_note ? ` — ${r.data_note}` : ""}`}>–</span>
                         )}
                       </td>
                       <td className="num" title={r.independent_chair ? "Chairperson is independent" : undefined}>
