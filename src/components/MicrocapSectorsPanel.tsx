@@ -523,15 +523,6 @@ export function MicrocapSectorsPanel() {
     return industries.filter((i) => allow.has(i));
   }, [industries, industryOptions]);
 
-  const holdingsTarget = useMemo(() => {
-    if (!data?.ok) return [] as string[];
-    const allow = new Set(industryOptions.map((o) => o.id));
-    return (data.holdings_industries ?? []).filter((i) => allow.has(i));
-  }, [data, industryOptions]);
-  const holdingsOn =
-    holdingsTarget.length > 0 &&
-    activeIndustries.length === holdingsTarget.length &&
-    holdingsTarget.every((i) => activeIndustries.includes(i));
 
   const sectors = useMemo(() => {
     if (!data?.ok) return [];
@@ -631,24 +622,6 @@ export function MicrocapSectorsPanel() {
             options={industryOptions}
             searchable
           />
-          <button
-            type="button"
-            className={`fb-toggle fb-hold-ind${holdingsOn ? " on" : ""}`}
-            aria-pressed={holdingsOn}
-            disabled={!holdingsTarget.length}
-            title={
-              holdingsTarget.length
-                ? holdingsOn
-                  ? "Showing your holdings' industries · click to clear"
-                  : `Select ${holdingsTarget.length} industries from your holdings`
-                : "No holdings industries on this board"
-            }
-            onClick={() => setIndustries(holdingsOn ? [] : holdingsTarget)}
-          >
-            <span className="fb-dot" aria-hidden />
-            My holdings
-            {holdingsTarget.length ? <span className="fb-n">{holdingsTarget.length.toLocaleString("en-IN")}</span> : null}
-          </button>
           <Seg
             label="Board"
             value={board}

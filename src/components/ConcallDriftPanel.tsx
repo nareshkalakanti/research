@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ExchangeSeg, exchangeMatch, HoldingsIndustryCheck, MultiPick, type ExchangeId } from "@/components/FilterBar";
+import { ExchangeSeg, exchangeMatch, MultiPick, type ExchangeId } from "@/components/FilterBar";
 import {
   StrategyConcallDriftRow,
   type StrategyConcallDriftRowData,
@@ -827,11 +827,6 @@ export function ConcallDriftPanel() {
             onChange={setIndustries}
             options={industryOptions}
             searchable
-          />
-          <HoldingsIndustryCheck
-            values={industries}
-            onChange={setIndustries}
-            available={industryOptions.map((o) => o.id)}
           />
           <ExchangeSeg value={exch} onChange={setExch} markets={rows.map((r) => r.market)} />
 

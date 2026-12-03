@@ -4,7 +4,6 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -277,127 +276,6 @@ export function Toggle({
       <span className="fb-dot" aria-hidden />
       {label}
       {count != null ? <span className="fb-n">{fmt(count)}</span> : null}
-    </button>
-  );
-}
-
-/**
- * Checkbox: when on, the Industry MultiPick is set to StockScans industries
- * from personal holdings. Off clears the industry filter (all).
- */
-export function HoldingsIndustryCheck({
-  values,
-  onChange,
-  available,
-}: {
-  values: string[];
-  onChange: (v: string[]) => void;
-  /** When set, only holdings industries that exist in this list are applied. */
-  available?: string[];
-}) {
-  return (
-    <HoldingsLabelCheck
-      kind="industries"
-      noun="industries"
-      values={values}
-      onChange={onChange}
-      available={available}
-    />
-  );
-}
-
-/** Same as HoldingsIndustryCheck, for StockScans sector MultiPicks. */
-export function HoldingsSectorCheck({
-  values,
-  onChange,
-  available,
-}: {
-  values: string[];
-  onChange: (v: string[]) => void;
-  available?: string[];
-}) {
-  return (
-    <HoldingsLabelCheck
-      kind="sectors"
-      noun="sectors"
-      values={values}
-      onChange={onChange}
-      available={available}
-    />
-  );
-}
-
-function HoldingsLabelCheck({
-  kind,
-  noun,
-  values,
-  onChange,
-  available,
-}: {
-  kind: "industries" | "sectors";
-  noun: string;
-  values: string[];
-  onChange: (v: string[]) => void;
-  available?: string[];
-}) {
-  const [holdLabels, setHoldLabels] = useState<string[]>([]);
-  const [count, setCount] = useState(0);
-
-  useEffect(() => {
-    let live = true;
-    void (async () => {
-      try {
-        const res = await fetch("/api/holdings", { cache: "no-store" });
-        const j = (await res.json()) as {
-          ok?: boolean;
-          industries?: string[];
-          sectors?: string[];
-          count?: number;
-        };
-        if (!live || !res.ok || j.ok === false) return;
-        setHoldLabels((kind === "sectors" ? j.sectors : j.industries) ?? []);
-        setCount(j.count ?? 0);
-      } catch {
-        /* keep empty */
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [kind]);
-
-  const target = useMemo(() => {
-    if (!holdLabels.length) return [] as string[];
-    if (!available?.length) return holdLabels;
-    const allow = new Set(available);
-    return holdLabels.filter((i) => allow.has(i));
-  }, [holdLabels, available]);
-
-  const on =
-    target.length > 0 &&
-    values.length === target.length &&
-    target.every((i) => values.includes(i));
-
-  return (
-    <button
-      type="button"
-      className={`fb-toggle fb-hold-ind${on ? " on" : ""}`}
-      aria-pressed={on}
-      disabled={!target.length}
-      title={
-        !holdLabels.length
-          ? "No holdings yet"
-          : !target.length
-            ? `Holdings ${noun} are not in this list`
-            : on
-              ? `Showing ${target.length} holdings ${noun} · click to clear`
-              : `Select ${target.length} ${noun} from your holdings (${count} stocks)`
-      }
-      onClick={() => onChange(on ? [] : target)}
-    >
-      <span className="fb-dot" aria-hidden />
-      My holdings
-      {target.length ? <span className="fb-n">{fmt(target.length)}</span> : null}
     </button>
   );
 }

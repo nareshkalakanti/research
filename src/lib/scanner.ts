@@ -1,5 +1,4 @@
 import { listFundCatalog, loadFundHoldings } from "./fund-watchlists";
-import { holdingsTickerSet } from "./holdings";
 import { inactiveListingTickers } from "./listing-sync";
 import { loadListedPriceMap } from "./listed-price";
 import { buildStock, loadCtx } from "./nanocap-champs";
@@ -30,7 +29,7 @@ export type ScanRow = {
   web: string | null;
   /** Index ids this stock is in (NIFTY_200, NIFTY_500). */
   idx: string[];
-  /** Watchlist keys holding it ("holdings", named lists, fund lists). */
+  /** Watchlist keys holding it (named lists, fund lists). */
   lists: string[];
 };
 
@@ -118,11 +117,6 @@ function loadLists(): { byTicker: Map<string, string[]>; meta: Array<{ key: stri
     }
     if (n) meta.push({ key, label, count: n });
   };
-  try {
-    add("holdings", "My holdings", holdingsTickerSet());
-  } catch {
-    /* optional */
-  }
   try {
     const db = openSqliteNamed("named_watchlists.db", { readonly: true, wal: true });
     try {

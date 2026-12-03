@@ -1,7 +1,7 @@
 "use client";
 
 import { Loading } from "@/components/Loading";
-import { HoldingsIndustryCheck, HoldingsSectorCheck, MultiPick } from "@/components/FilterBar";
+import { MultiPick } from "@/components/FilterBar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CompanyTable, type SortKey } from "@/components/CompanyTable";
 import {
@@ -456,14 +456,6 @@ export function ScanPanel() {
             options={(data?.sectorOptions ?? []).map((i) => ({ id: i.name, label: i.name, count: i.count }))}
             searchable
           />
-          <HoldingsSectorCheck
-            values={sectors}
-            onChange={(v) => {
-              setSectors(v);
-              setPage(1);
-            }}
-            available={(data?.sectorOptions ?? []).map((i) => i.name)}
-          />
           <MultiPick
             label="Industry"
             allLabel="All industries"
@@ -474,14 +466,6 @@ export function ScanPanel() {
             }}
             options={(data?.industries ?? []).map((i) => ({ id: i.name, label: i.name, count: i.count }))}
             searchable
-          />
-          <HoldingsIndustryCheck
-            values={industries}
-            onChange={(v) => {
-              setIndustries(v);
-              setPage(1);
-            }}
-            available={(data?.industries ?? []).map((i) => i.name)}
           />
         </div>
         <div className="scan-filter-row scan-mcap-row">

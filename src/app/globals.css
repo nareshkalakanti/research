@@ -21247,16 +21247,6 @@ button.rot-stat-best-name:not(:disabled):hover {
   background: var(--accent);
   border-color: var(--accent);
 }
-.fb-hold-ind {
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--panel, var(--card, transparent));
-  white-space: nowrap;
-}
-.fb-hold-ind:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 .vx-pick-row {
   display: flex;
   flex-wrap: wrap;
@@ -25168,8 +25158,7 @@ body {
   min-width: 0;
   height: 40px;
 }
-.vx .vx-filters .vx-pick-row .fb-multi-btn,
-.vx-filters .vx-pick-row .fb-hold-ind {
+.vx .vx-filters .vx-pick-row .fb-multi-btn {
   height: 40px;
   box-sizing: border-box;
   padding: 0 12px;
@@ -25184,19 +25173,10 @@ body {
   background: rgba(6, 10, 22, 0.7);
   color: var(--vx-ink);
 }
-.vx-filters .vx-pick-row .fb-hold-ind {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-.vx-filters .vx-pick-row .fb-hold-ind:not(.on) {
-  background: rgba(6, 10, 22, 0.7);
-}
-html[data-theme="light"] .vx .vx-filters .vx-pick-row .fb-multi-btn,
-html[data-theme="light"] .vx-filters .vx-pick-row .fb-hold-ind:not(.on) {
+html[data-theme="light"] .vx .vx-filters .vx-pick-row .fb-multi-btn {
   background: #ffffff;
 }
-html[data-theme="dark"] .vx .vx-filters .vx-pick-row .fb-multi-btn,
-html[data-theme="dark"] .vx-filters .vx-pick-row .fb-hold-ind:not(.on) {
+html[data-theme="dark"] .vx .vx-filters .vx-pick-row .fb-multi-btn {
   background: rgba(9, 9, 11, 0.8);
 }
 .vx .vx-filters .vx-pick-row .fb-multi--open .fb-multi-btn {

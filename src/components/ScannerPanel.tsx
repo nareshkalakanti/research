@@ -4,7 +4,6 @@ import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FilterBar,
-  HoldingsIndustryCheck,
   MultiPick,
   Pick,
   ExchangeSeg,
@@ -102,6 +101,8 @@ export function ScannerPanel() {
     const needle = q.trim().toLowerCase();
     const secs = new Set(cfg.sectors ?? []);
     const inds = new Set(cfg.industries);
+    // A saved scan may name a list that is no longer offered (e.g. the old "My holdings"): treat it as Any.
+    const knownLists = new Set(data.lists.map((l) => l.key));
     const out = data.rows.filter((r) => {
       if (secs.size && !secs.has(r.sector ?? "")) return false;
       if (inds.size && !inds.has(r.industry ?? "")) return false;
@@ -111,7 +112,7 @@ export function ScannerPanel() {
         if ((r.market.startsWith("BSE") ? "bse" : "nse") !== cfg.exchange) return false;
         if (cfg.type !== "all" && (/SME/.test(r.market) ? "sme" : "main") !== cfg.type) return false;
       } else if (!exchangeMatch(r.market, cfg.exchange as ExchangeId)) return false;
-      if (cfg.list !== "all" && !r.lists.includes(cfg.list)) return false;
+      if (cfg.list !== "all" && knownLists.has(cfg.list) && !r.lists.includes(cfg.list)) return false;
       for (const c of cfg.conditions) {
         const v = numOf(r, c.field as ColKey);
         if (v == null) return false;
@@ -214,11 +215,6 @@ export function ScannerPanel() {
           onChange={(v) => update({ industries: v })}
           options={industries}
           searchable
-        />
-        <HoldingsIndustryCheck
-          values={cfg.industries}
-          onChange={(v) => update({ industries: v })}
-          available={industries.map((i) => i.id)}
         />
         <Pick
           label="Index"

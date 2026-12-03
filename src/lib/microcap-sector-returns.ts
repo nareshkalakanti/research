@@ -6,7 +6,6 @@ import {
 } from "./company-network";
 import { companyBoardScoresForTickers } from "./governance-map";
 import { BRIDGE_TINY_MAX_CR } from "./gov-score";
-import { loadHoldings } from "./holdings";
 import { loadMetricsMap } from "./metrics";
 import { adjustedKey, loadAdjustedSeries } from "./adjusted-bars";
 import { loadExchangeHistory } from "./exchange-bars";
@@ -118,8 +117,6 @@ export type MicrocapSectorBoard = {
   lagging_end_n: number;
   /** Classified in-band names per exchange. */
   board_counts: Record<string, number>;
-  /** StockScans industries of personal holdings. */
-  holdings_industries: string[];
 };
 
 const marketOf = (market: string | null | undefined) => (market || "NSE").trim().toUpperCase();
@@ -455,22 +452,7 @@ export function buildMicrocapSectorReturns(opts: {
     start_target: uni.asOf ? twelveMonthsBefore(uni.asOf) : null,
     lagging_end_n: hits.filter((h) => h.result.ok && h.result.end_date !== uni.asOf).length,
     board_counts: uni.boardCounts,
-    holdings_industries: holdingsIndustries(taxonomy),
   };
-}
-
-/** StockScans industries of personal holdings. */
-function holdingsIndustries(taxonomy: Taxonomy): string[] {
-  const out = new Set<string>();
-  try {
-    for (const h of loadHoldings()) {
-      const r = resolveSectorIndustry(h.ticker.toUpperCase(), taxonomy);
-      if (r?.industry) out.add(r.industry);
-    }
-  } catch {
-    /* no holdings db */
-  }
-  return [...out].sort((a, b) => a.localeCompare(b));
 }
 
 export type MicrocapStockRow = {

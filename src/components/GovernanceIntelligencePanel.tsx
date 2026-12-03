@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ExchangeSeg, exchangeMatch, HoldingsIndustryCheck, MultiPick, type ExchangeId } from "@/components/FilterBar";
+import { ExchangeSeg, exchangeMatch, MultiPick, type ExchangeId } from "@/components/FilterBar";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
 import { formatMcap } from "@/lib/types";
@@ -225,11 +225,6 @@ export function GovernanceIntelligencePanel() {
           onChange={setIndustries}
           options={industryOptions}
           searchable
-        />
-        <HoldingsIndustryCheck
-          values={industries}
-          onChange={setIndustries}
-          available={industryOptions.map((o) => o.id)}
         />
         <ExchangeSeg value={exch} onChange={setExch} markets={industryRows.map((r) => r.market)} />
       </div>
