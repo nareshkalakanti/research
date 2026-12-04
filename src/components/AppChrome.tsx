@@ -182,12 +182,11 @@ export function AppChrome({
 
 const GROUP_ICON: Record<string, string> = {
   napkin: "M4 19V5M4 19h16M8 15V9M12 15v-3M16 15V7",
+  portfolio: "M3 8h18v11H3zM8 8V5h8v3M3 13h18",
   markets: "M3 17l6-6 4 4 8-8M15 7h6v6",
   microcap: "M3 17h18M5 17V9M9 17V6M13 17v-4M17 17V8",
-  "price-action": "M3 12h4l3-8 4 16 3-8h4",
   momentum: "M3 17l5-5 4 4 9-9M14 7h7v7",
   value: "M4 20V10M10 20V4M16 20v-7M22 20H2",
-  drift: "M4 6h16M4 12h10M4 18h14",
   governance: "M12 3l9 4v6c0 5-4 8-9 9-5-1-9-4-9-9V7l9-4z",
   research: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4.2-4.2",
 };
@@ -249,6 +248,12 @@ const ICON: Partial<Record<AppTab, string>> = {
   "micro-sectors": "M4 6h4v12H4zM10 10h4v8h-4zM16 4h4v14h-4z",
   "micro-highlow": "M4 14h4v6H4zM10 8h4v12h-4zM16 4h4v16h-4z",
   rotation: "M3 3v18h18M7 15l4-4 3 3 5-6",
+  "price-action": "M3 12h4l3-8 4 16 3-8h4",
+  "concall-drift": "M4 6h16M4 12h10M4 18h14",
+  "governance-intel": "M12 3l9 4v6c0 5-4 8-9 9-5-1-9-4-9-9V7l9-4zM9 12l2 2 4-4",
+  "board-filings": "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5",
+  about: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7.5v.5",
+  valuepickr: "M4 5h16v10H9l-5 4zM8 9h8M8 12h5",
 };
 
 /** Icons for in-page views listed in a dropdown (Value's ?v=). */

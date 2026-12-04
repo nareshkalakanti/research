@@ -248,6 +248,41 @@ export async function fetchScreenerHtml(
 }
 
 /**
+ * A Screener page fragment the site loads by XHR (e.g. full Key Points:
+ * /wiki/company/{id}/commentary/v2/). Needs the login cookie + XHR header;
+ * same gap, pause and block handling as company pages.
+ */
+export async function fetchScreenerXhrHtml(url: string, referer: string): Promise<string | null> {
+  const paused = screenerPausedUntil();
+  if (paused) throw new ScreenerPausedError(paused);
+  const session = (process.env.SCREENER_SESSIONID || "").trim();
+  await waitScreenerGap();
+  return withWebsiteFetch(url, async () => {
+    const res = await fetch(url, {
+      headers: {
+        "user-agent": USER_AGENT,
+        accept: "text/html, */*; q=0.01",
+        "accept-language": "en-IN,en;q=0.9",
+        "x-requested-with": "XMLHttpRequest",
+        referer,
+        ...(session ? { cookie: `sessionid=${session}` } : {}),
+      },
+      signal: AbortSignal.timeout(30_000),
+      redirect: "manual",
+    });
+    if (res.status >= 300 && res.status < 400) return null; // needs login
+    const html = await res.text();
+    if (screenerBlocked(html, res.status)) {
+      const until = recordScreenerBlock();
+      throw new Error(`Screener blocked or unavailable (${res.status}); paused until ${until}`);
+    }
+    if (!res.ok) return null;
+    recordScreenerOk();
+    return html;
+  });
+}
+
+/**
  * Screener's peer-comparison table for one company (its own industry, with a
  * Median row). Uses the logged-in session (SCREENER_SESSIONID) so the account's
  * chosen columns — e.g. CMP / BV, CMP / Sales — come back. Same gap, pause and

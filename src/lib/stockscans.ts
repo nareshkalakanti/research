@@ -1,6 +1,7 @@
 import type { FillResult } from "./nanocap-champs";
 import { loadMetricsMap } from "./metrics";
 import { openSqliteNamed } from "./sqlite-utils";
+import { ssLabelCanon } from "./ss-labels";
 
 /**
  * StockScans industry: name, industry and sector for every listed company,
@@ -225,12 +226,14 @@ export function loadStockscansIndustry(): Map<string, { name: string; industry: 
     withDb((db) => {
       // One ticker can be two companies (KALYANI): the app's own listing wins, else NSE.
       const listed = loadMetricsMap();
-      for (const r of db
+      const rows = db
         .prepare(`SELECT ticker, name, industry, sector, exchange FROM ss_company WHERE ticker IS NOT NULL ORDER BY exchange = 'NSE'`)
-        .all() as Array<{ ticker: string; name: string; industry: string; sector: string | null; exchange: string }>) {
+        .all() as Array<{ ticker: string; name: string; industry: string; sector: string | null; exchange: string }>;
+      const canon = ssLabelCanon(rows);
+      for (const r of rows) {
         const bse = /BSE/i.test(listed.get(r.ticker?.toUpperCase())?.market ?? "");
         if (bse && !/BSE/i.test(r.exchange) && out.has(r.ticker)) continue;
-        out.set(r.ticker, { name: r.name, industry: r.industry, sector: r.sector });
+        out.set(r.ticker, { name: r.name, industry: canon(r.industry) ?? r.industry, sector: canon(r.sector) });
       }
     }, true);
   } catch {

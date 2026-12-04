@@ -17,6 +17,7 @@
     "fill-metrics": "tsx scripts/fill-metrics.ts",
     "fill:value-legs": "tsx scripts/run-value-fill.mts",
     "fill:mcap-web": "tsx scripts/fetch-market-cap.ts",
+    "fill:websites": "tsx scripts/fill-websites.mts",
     "test:tv-urls": "tsx scripts/test-tradingview-urls.ts",
     "test:gov": "tsx scripts/test-gov-map.ts",
     "test:gov-changes": "tsx scripts/test-gov-changes.ts",

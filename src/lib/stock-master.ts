@@ -1,5 +1,6 @@
 import { syncRotationFromStockscans, type RotationSyncResult } from "./sector-rotation";
 import { openSqliteNamed } from "./sqlite-utils";
+import { ssLabelCanon } from "./ss-labels";
 
 /**
  * Stock master (data/stock_master.db): one row per stock with name, exchange,
@@ -91,6 +92,9 @@ function readOnly<T>(file: string, fn: (db: Db) => T, fallback: T): T {
   }
 }
 
+/** Bump when label cleanup changes: the master re-syncs once and Sector Trend baskets get the new names. */
+const LABELS_VERSION = "labels:4";
+
 /** Cheap fingerprint of every source; a change triggers a sync. */
 function sourceSignature(): string {
   const ss = readOnly(
@@ -120,7 +124,8 @@ function sourceSignature(): string {
     },
     "0",
   );
-  return `ss:${ss.n}.${ss.m ?? ""}|co:${co}|cl:${cl}`;
+  // labels:N — bump when label cleanup changes, so the master re-syncs once.
+  return `ss:${ss.n}.${ss.m ?? ""}|co:${co}|cl:${cl}|${LABELS_VERSION}`;
 }
 
 type Incoming = Omit<MasterRow, "tracked" | "active"> & { ss_id: string | null };
@@ -147,20 +152,23 @@ function gather(): { rows: Map<string, Incoming>; tracked: Set<string>; inactive
   readOnly(
     "stockscans.db",
     (db) => {
-      for (const r of db
+      const ssRows = db
         .prepare(
           `SELECT company_id, ticker, exchange, name, industry, sector FROM ss_company
            WHERE ticker IS NOT NULL AND instr(company_id, char(92)) = 0 ORDER BY exchange != 'NSE'`,
         )
-        .all() as Array<{ company_id: string; ticker: string; exchange: string; name: string; industry: string; sector: string | null }>) {
+        .all() as Array<{ company_id: string; ticker: string; exchange: string; name: string; industry: string; sector: string | null }>;
+      // One spelling per sector / industry ("IT - Software" → "IT Software").
+      const canon = ssLabelCanon(ssRows);
+      for (const r of ssRows) {
         const t = r.ticker.toUpperCase();
         if (rows.get(t)?.source === "stockscans") continue;
         put(t, {
           ticker: t,
           name: r.name,
           exchange: r.exchange || null,
-          sector: clean(r.sector),
-          industry: clean(r.industry),
+          sector: clean(canon(r.sector)),
+          industry: clean(canon(r.industry)),
           source: clean(r.industry) ? "stockscans" : null,
           ss_id: r.company_id,
         });
@@ -234,6 +242,8 @@ export function syncStockMaster(opts?: { force?: boolean }): SyncResult {
       const n = (db.prepare(`SELECT COUNT(*) AS n FROM stocks`).get() as { n: number }).n;
       return { added: 0, changed: 0, total: n, skipped: true };
     }
+    // Label cleanup changed since the last sync: re-place every stock so baskets pick up the new names.
+    const relabel = !last?.signature.endsWith(LABELS_VERSION);
     const { rows, tracked, inactive } = gather();
     const now = new Date().toISOString();
     const existing = new Map(
@@ -313,10 +323,11 @@ export function syncStockMaster(opts?: { force?: boolean }): SyncResult {
     const total = (db.prepare(`SELECT COUNT(*) AS n FROM stocks`).get() as { n: number }).n;
     db.prepare(`INSERT INTO sync_runs (at, added, changed, total, signature) VALUES (?, ?, ?, ?, ?)`).run(now, added, changed, total, sig);
     // Only after the first full Rotation sync has been done (it sets the flag).
-    if (rotate.length && db.prepare(`SELECT 1 FROM sync_runs WHERE signature = 'rotation-full'`).get()) {
+    if ((rotate.length || relabel) && db.prepare(`SELECT 1 FROM sync_runs WHERE signature = 'rotation-full'`).get()) {
       try {
         const want = new Set(rotate);
-        syncRotationFromStockscans(rotationRows(db).filter((r) => want.has(r.ticker)));
+        if (relabel) syncRotationFromStockscans(rotationRows(db), { full: true });
+        else syncRotationFromStockscans(rotationRows(db).filter((r) => want.has(r.ticker)));
       } catch {
         /* next sync retries */
       }

@@ -58,8 +58,14 @@ export function llmAboutSourceCorpus(c: {
   scraped_about?: string | null;
   business_model?: string | null;
   about?: string | null;
+  screener_about?: string | null;
+  screener_key_points?: string | null;
 }): string {
+  // Screener Key Points name clients, revenue mix and end markets — best input for the chain.
+  const kp = (c.screener_key_points || "").trim();
   const parts = [
+    kp ? `Screener key points:\n${kp.replace(/^## /gm, "")}` : "",
+    (c.screener_about || "").trim(),
     (c.scraped_about_clean || "").trim(),
     (c.business_model || "").trim(),
     (c.about || "").trim() || (c.scraped_about || "").trim(),
@@ -192,6 +198,8 @@ export async function generateLlmAbout(input: {
     numPredict: 640,
     maxTokens: 640,
     temperature: 0.1,
+    // Plain extraction: qwen3's thinking pass ate the token budget and returned empty JSON.
+    think: false,
     skipStatusCheck: input.llmPreChecked === true,
   });
   let confidence = normalizeConfidence(parsed.confidence);

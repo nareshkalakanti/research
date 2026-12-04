@@ -13,9 +13,9 @@ type Series = {
   points: MarketScorePoint[];
 };
 
+/** 0–2 scale with Neutral at 1.0: no "+" sign — 0.78 is below neutral. */
 function fmtScore(n: number): string {
-  const s = n.toFixed(4);
-  return n >= 0 ? `+${s}` : s;
+  return n.toFixed(4);
 }
 
 function fmtAxisDate(iso: string, isLast: boolean): string {
@@ -134,7 +134,8 @@ export function MarketScoreChart({ industry }: { industry: string }) {
   return (
     <div className={`vx-mscore vx-mscore--${tone}`}>
       <div className="vx-mscore-head">
-        <div className="vx-mscore-col">
+        {/* Score colour = level vs Neutral 1.0; the card's tone follows the Signal (direction). */}
+        <div className={`vx-mscore-col${score == null ? "" : score >= 1 ? " vx-mscore-level--above" : " vx-mscore-level--below"}`}>
           <span className="vx-mscore-k">SCORE</span>
           <span className="vx-mscore-score">
             <span className="vx-mscore-meter" aria-hidden>

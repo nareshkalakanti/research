@@ -169,7 +169,7 @@ export function Ipo2Panel() {
         <div>
           <span className="vx-eyebrow">Stocks listed in the last {R?.maxAgeYears ?? 4} years · bases and entry points</span>
           <h2 className="vx-title">
-            IPO2 <span>Strategy</span>
+            IPO
           </h2>
         </div>
         <div className="vx-actions">

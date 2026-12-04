@@ -268,14 +268,18 @@ function ensureReviewSchema(db: ReturnType<typeof openSqliteNamed>): void {
       DROP TABLE portfolio_review_legacy;
     `);
   }
-  // Fold legacy page bags into the dedicated Portfolio list (one ticker once).
-  db.exec(`
-    INSERT OR IGNORE INTO portfolio_review (ticker, bag, added_at)
-    SELECT ticker, 'portfolio', MIN(added_at)
-    FROM portfolio_review
-    WHERE bag IN ('value', 'rotation', 'dashboard')
-    GROUP BY ticker
-  `);
+  // One-time: fold legacy page bags into the Portfolio list. Must not repeat on
+  // every open, or a stock removed from Analyst comes back from Sector Trend's list.
+  if (((db.pragma("user_version", { simple: true }) as number) ?? 0) < 1) {
+    db.exec(`
+      INSERT OR IGNORE INTO portfolio_review (ticker, bag, added_at)
+      SELECT ticker, 'portfolio', MIN(added_at)
+      FROM portfolio_review
+      WHERE bag IN ('value', 'rotation', 'dashboard')
+      GROUP BY ticker
+    `);
+    db.pragma("user_version = 1");
+  }
   // Finished scores survive server restarts — do not re-hit Screener every load.
   db.exec(`CREATE TABLE IF NOT EXISTS portfolio_scores (
     ticker TEXT PRIMARY KEY,

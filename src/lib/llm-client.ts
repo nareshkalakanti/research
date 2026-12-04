@@ -409,6 +409,8 @@ export type LlmJsonOpts = {
   model?: string;
   /** Ollama structured output / OpenAI json_schema when supported. */
   jsonSchema?: Record<string, unknown>;
+  /** Ollama thinking models (qwen3): false skips the hidden reasoning pass (~15× faster, no empty replies). */
+  think?: boolean;
 };
 
 function withModel(cfg: AgentConfig, model?: string): AgentConfig {
@@ -452,6 +454,7 @@ async function callOllama(
         { role: "user", content: user },
       ],
       stream: false,
+      ...(opts?.think === undefined ? {} : { think: opts.think }),
       format: opts?.jsonSchema ?? "json",
       options: {
         num_predict: opts?.maxTokens ?? opts?.numPredict ?? 720,

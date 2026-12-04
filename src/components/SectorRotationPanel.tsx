@@ -733,7 +733,7 @@ export function SectorRotationPanel() {
   const [watchOnly, setWatchOnly] = useState(false);
   /** Sectors (default) / Industries / All. */
   const [typeFilter, setTypeFilter] = useState<"all" | "sector" | "industry">(
-    "sector",
+    "industry",
   );
   /** Side drawer: show every member vs top 10. */
   const [drawerAll, setDrawerAll] = useState(false);
@@ -2372,15 +2372,6 @@ export function SectorRotationPanel() {
                             title="Open in Napkin"
                           >
                             NP
-                          </a>
-                          <a
-                            className="np-chip"
-                            href={tradingviewUrl(m.ticker, m.market)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Open in TradingView"
-                          >
-                            TV
                           </a>
                         </span>
                       </div>

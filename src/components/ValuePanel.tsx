@@ -936,10 +936,9 @@ function windDisplayScore(score: number): number {
   return 1 + score;
 }
 
+/** 0–2 scale with Neutral at 1.0: no "+" sign — 0.78 is below neutral, not a gain. */
 function fmtWindScore(score: number): string {
-  const d = windDisplayScore(score);
-  const s = d.toFixed(2);
-  return d > 0 ? `+${s}` : s;
+  return windDisplayScore(score).toFixed(2);
 }
 
 function cycleReturnTitle(ret3y: number | null | undefined, ret5y: number | null | undefined): string | undefined {
@@ -1186,7 +1185,8 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
                   ? "hot"
                   : "neu";
             const signalTone = r.signal === "UPCYCLE" ? "up" : r.signal === "DOWNCYCLE" ? "down" : "neu";
-            const scoreTone = r.signal === "DOWNCYCLE" ? "neg" : r.signal === "UPCYCLE" ? "pos" : r.score >= 0 ? "pos" : "neg";
+            // Score colour = level (above / below neutral); the Signal pill shows direction.
+            const scoreTone = r.score >= 0 ? "pos" : "neg";
             const favorTitle = r.cycleRow ? cycleReturnTitle(r.cycleRow.ret3y, r.cycleRow.ret5y) : undefined;
             return (
               <Fragment key={r.industry}>

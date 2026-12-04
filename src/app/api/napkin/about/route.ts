@@ -8,7 +8,9 @@ import {
   pickAboutText,
 } from "@/lib/db";
 import { cleanAboutText, cleanHeadline, isPlaceholderText } from "@/lib/about-clean";
-import { saveYfAboutProfile } from "@/lib/company-about-write";
+import { ensureCompanyAboutRow, saveYfAboutProfile } from "@/lib/company-about-write";
+import { fetchScreenerAbout, saveScreenerAbout } from "@/lib/screener-about";
+import { ScreenerPausedError } from "@/lib/screener-fetch";
 import { generateLlmAbout, llmAboutSourceCorpus, saveLlmAbout } from "@/lib/llm-about";
 import { ensureLlmAboutSchema } from "@/lib/llm-about-schema";
 import { resolveListingMarket } from "@/lib/listing-market";
@@ -17,7 +19,7 @@ import { masterLabel } from "@/lib/stock-master";
 import { fetchYfAboutProfile } from "@/lib/yfinance";
 
 export const runtime = "nodejs";
-export const maxDuration = 90;
+export const maxDuration = 180;
 
 /** Napkin sector meta = StockScans only (same as hero / Scan / Rotation). */
 function stockscansSector(ticker: string): { sector: string | null; sub_sector: string | null } {
@@ -41,6 +43,10 @@ export type NapkinAboutPayload = {
   who_uses: string | null;
   where_used: string | null;
   problem_solved: string | null;
+  /** Screener.in community notes (About + Key Points); `screener_at` = last tried. */
+  screener_about?: string | null;
+  screener_key_points?: string | null;
+  screener_at?: string | null;
   source: "company_about" | "yahoo" | "none";
   error?: string;
 };
@@ -231,6 +237,9 @@ function payloadFromRow(
     llm_who_uses?: string | null;
     llm_where_used?: string | null;
     llm_problem_solved?: string | null;
+    screener_about?: string | null;
+    screener_key_points?: string | null;
+    screener_about_at?: string | null;
   },
 ): NapkinAboutPayload | null {
   const picked = pickAboutText({
@@ -239,12 +248,10 @@ function payloadFromRow(
     llm_about: row.llm_about,
     scraped_about: row.scraped_about,
   });
-  // Thin LLM summary but a fuller Yahoo description → show Yahoo's text.
-  const yf = (row.yf_about || "").trim();
-  const about =
-    picked && picked === (row.llm_about || "").trim() && wordCount(picked) < LLM_THIN_WORDS && wordCount(yf) > wordCount(picked)
-      ? yf
-      : picked;
+  // About text = Yahoo's description whenever we have it (Napkin + About tool);
+  // other sources only when Yahoo has none.
+  const yf = cleanAboutText(row.yf_about) || "";
+  const about = yf.replace(/\s/g, "").length >= 80 && !isPlaceholderText(yf) ? yf : picked;
   // Brands often live in Yahoo/scrape even when displayed about is a short LLM blurb.
   const brandCorpus = [
     row.yf_about,
@@ -288,6 +295,9 @@ function payloadFromRow(
       if (!ps) return null;
       return looksLikeManufacturingActivity(ps) ? null : ps;
     })(),
+    screener_about: row.screener_about ?? null,
+    screener_key_points: row.screener_key_points ?? null,
+    screener_at: row.screener_about_at ?? null,
     source: "company_about",
   };
 }
@@ -312,6 +322,9 @@ type AboutSqlRow = {
   products: string | null;
   business_model: string | null;
   end_markets: string | null;
+  screener_about: string | null;
+  screener_key_points: string | null;
+  screener_about_at: string | null;
 };
 
 function readAboutSqlRow(ticker: string): AboutSqlRow | null {
@@ -332,7 +345,8 @@ function readAboutSqlRow(ticker: string): AboutSqlRow | null {
                     llm_who_buys, llm_who_uses, llm_where_used, llm_problem_solved,
                     llm_about_at,
                     company_sector AS sector, company_industry AS sub_sector,
-                    headquarters, products, business_model, end_markets
+                    headquarters, products, business_model, end_markets,
+                    screener_about, screener_key_points, screener_about_at
              FROM company_about WHERE UPPER(ticker) = ? LIMIT 1`,
           )
           .get(key) as AboutSqlRow | undefined) ?? null
@@ -450,6 +464,63 @@ export async function GET(req: NextRequest) {
       { ok: false, error: "ticker required", source: "none" },
       { status: 400 },
     );
+  }
+
+  // Screener.in About + Key Points for one stock (paced, pauses on block), saved to company_about.
+  if (req.nextUrl.searchParams.get("screener") === "1") {
+    try {
+      if (!readAboutSqlRow(ticker)) ensureCompanyAboutRow(ticker);
+      saveScreenerAbout(ticker, await fetchScreenerAbout(ticker));
+      return NextResponse.json(payloadFromDirectSql(ticker) ?? { ok: false, ticker, error: "Saved, but could not re-read" });
+    } catch (e) {
+      const msg = e instanceof ScreenerPausedError || e instanceof Error ? e.message : String(e);
+      return NextResponse.json({ ok: false, ticker, error: msg });
+    }
+  }
+
+  // Local LLM only (Ollama): answer the About prompt questions for one stock and save them.
+  if (req.nextUrl.searchParams.get("generate") === "1") {
+    const row = readAboutSqlRow(ticker);
+    if (!row) return NextResponse.json({ ok: false, ticker, error: "No company text saved for this stock" });
+    const corpus = llmAboutSourceCorpus(row);
+    if (!corpus.trim() && !(row.yf_about || "").trim())
+      return NextResponse.json({ ok: false, ticker, error: "No About text saved to read from" });
+    try {
+      const ss = stockscansSector(ticker);
+      const result = await generateLlmAbout({
+        ticker,
+        name: row.name || ticker,
+        market: row.market || "NSE",
+        sector: ss.sector,
+        sub_sector: ss.sub_sector,
+        about: corpus,
+        yf_about: row.yf_about,
+        products: row.products,
+        end_markets: row.end_markets,
+      });
+      if (!result.about) return NextResponse.json({ ok: false, ticker, error: "The local AI could not read this company's text" });
+      saveLlmAbout(ticker, result.about, {
+        who_buys: result.who_buys,
+        who_uses: result.who_uses,
+        where_used: result.where_used,
+        problem_solved: result.problem_solved,
+        confidence: result.confidence,
+      });
+      return NextResponse.json(payloadFromDirectSql(ticker) ?? { ok: false, ticker, error: "Saved, but could not re-read" });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return NextResponse.json({ ok: false, ticker, error: `Local AI unavailable: ${msg}` });
+    }
+  }
+
+  // Saved text only, no AI / Yahoo fill: answers at once (About tool, Napkin first paint).
+  if (req.nextUrl.searchParams.get("cached") === "1") {
+    try {
+      const row = readAboutSqlRow(ticker);
+      return NextResponse.json(row ? payloadFromRow(ticker, row) : { ok: false, ticker, error: "No saved about yet", source: "none" });
+    } catch (e) {
+      return NextResponse.json({ ok: false, ticker, error: e instanceof Error ? e.message : String(e), source: "none" });
+    }
   }
 
   try {

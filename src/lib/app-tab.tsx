@@ -16,6 +16,7 @@ export type AppTab =
   | "scan"
   | "governance"
   | "governance-intel"
+  | "board-filings"
   | "research"
   | "watchlist"
   | "napkin"
@@ -32,7 +33,9 @@ export type AppTab =
   | "scanner"
   | "screener-in"
   | "value"
-  | "portfolio";
+  | "portfolio"
+  | "about"
+  | "valuepickr";
 
 /** Top nav tabs only — other panels stay wired but are not listed here. */
 export const APP_TABS: { id: AppTab; label: string; short: string }[] = [
@@ -45,7 +48,7 @@ export const APP_TABS: { id: AppTab; label: string; short: string }[] = [
   { id: "microcap", label: "Microcap", short: "Micro" },
   { id: "micro-sectors", label: "Micro Monopolies", short: "µMono" },
   { id: "momentum-money", label: "Money & Momentum", short: "M&M" },
-  { id: "ipo2", label: "IPO2", short: "IPO2" },
+  { id: "ipo2", label: "IPO", short: "IPO" },
   { id: "picks", label: "Picks tracker", short: "Picks" },
   { id: "portfolio", label: "Portfolio", short: "Port" },
   { id: "concall-drift", label: "Concall Drift", short: "Drift" },
@@ -54,6 +57,8 @@ export const APP_TABS: { id: AppTab; label: string; short: string }[] = [
   { id: "scanner", label: "Stocks scan", short: "Scan" },
   { id: "screener-in", label: "Screener.in", short: "Scr" },
   { id: "research", label: "Research", short: "Research" },
+  { id: "about", label: "About", short: "About" },
+  { id: "valuepickr", label: "ValuePickr", short: "VP" },
 ];
 
 export const PAGE_TABS: { id: AppTab; label: string; short: string }[] = [];
@@ -67,55 +72,28 @@ export type AppGroupItem = { id: AppTab; label: string; view?: { param: string; 
 export type AppGroup = { id: string; label: string; short: string; tabs: AppGroupItem[] };
 export const APP_GROUPS: AppGroup[] = [
   { id: "napkin", label: "Napkin", short: "Napkin", tabs: [{ id: "napkin", label: "Napkin" }] },
-  {
-    id: "markets",
-    label: "Markets",
-    short: "Mkts",
-    tabs: [
-      { id: "breakouts", label: "Breakouts" },
-      { id: "rotation", label: "Trend" },
-    ],
-  },
-  {
-    id: "microcap",
-    label: "Microcap",
-    short: "Micro",
-    tabs: [
-      { id: "microcap", label: "Distribution" },
-      { id: "micro-sectors", label: "Micro Monopolies" },
-      { id: "governance-intel", label: "Governance Intelligence" },
-    ],
-  },
-  { id: "price-action", label: "Price Action", short: "Price", tabs: [{ id: "price-action", label: "Price Action" }] },
-  {
-    id: "momentum",
-    label: "Money & Momentum",
-    short: "M&M",
-    tabs: [
-      { id: "momentum-money", label: "Money & Momentum" },
-      { id: "ipo2", label: "IPO2" },
-    ],
-  },
+  { id: "markets", label: "Trends", short: "Trends", tabs: [{ id: "rotation", label: "Trends" }] },
+  { id: "portfolio", label: "Analyst", short: "Analyst", tabs: [{ id: "portfolio", label: "Analyst" }] },
+  { id: "microcap", label: "Microcap", short: "Micro", tabs: [{ id: "micro-sectors", label: "Micro Monopolies" }] },
+  { id: "momentum", label: "IPO", short: "IPO", tabs: [{ id: "ipo2", label: "IPO" }] },
   {
     id: "value",
     label: "Intrinsic Value Tool",
     short: "Value",
     tabs: [
-      { id: "value", label: "Market & Sector Upcycle & Downcycle", view: { param: "v", value: "winds" } },
-      { id: "value", label: "Intrinsic Value Ranking", view: { param: "v", value: null } },
-      { id: "portfolio", label: "Portfolio" },
-      { id: "value", label: "Industry cycle", view: { param: "v", value: "cycle" } },
-      { id: "value", label: "Valuation", view: { param: "v", value: "valuation" } },
-      { id: "value", label: "Earnings Trends", view: { param: "v", value: "earnings" } },
+      { id: "value", label: "Market Cycle", view: { param: "v", value: "winds" } },
+      { id: "value", label: "Ranking", view: { param: "v", value: null } },
+      { id: "value", label: "Industry Cycle", view: { param: "v", value: "cycle" } },
     ],
   },
-  { id: "drift", label: "Concall Drift", short: "Drift", tabs: [{ id: "concall-drift", label: "Concall Drift" }] },
   {
     id: "governance",
     label: "Governance",
     short: "Gov",
     tabs: [
       { id: "dashboard", label: "Governance Map", view: { param: "d", value: null } },
+      { id: "governance-intel", label: "Governance Intelligence" },
+      { id: "board-filings", label: "Board filings" },
     ],
   },
   {
@@ -133,9 +111,16 @@ export const APP_GROUPS: AppGroup[] = [
     short: "More",
     tabs: [
       { id: "research", label: "Research" },
+      { id: "price-action", label: "Price Action" },
+      { id: "breakouts", label: "Breakouts" },
+      { id: "momentum-money", label: "Money & Momentum" },
+      { id: "concall-drift", label: "Concall Drift" },
+      { id: "microcap", label: "Distribution" },
       { id: "watchlist", label: "Watchlist" },
       { id: "picks", label: "Picks tracker" },
       { id: "scan", label: "Signals" },
+      { id: "about", label: "About" },
+      { id: "valuepickr", label: "ValuePickr" },
     ],
   },
 ];
@@ -147,7 +132,7 @@ export function groupOfTab(tab: AppTab): AppGroup {
 }
 
 /** Hidden from top nav; opened from Dashboard and Napkin person / company links. */
-const HIDDEN_TABS: AppTab[] = ["governance", "governance-intel", "micro-highlow"];
+const HIDDEN_TABS: AppTab[] = ["governance", "governance-intel", "board-filings", "micro-highlow"];
 
 export function tabFromParam(raw: string | null): AppTab {
   if (raw === "ht") return "scan";

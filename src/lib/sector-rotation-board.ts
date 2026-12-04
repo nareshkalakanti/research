@@ -594,8 +594,16 @@ function tickerSectorsFor(tickers: string[]): Array<string | null> {
 }
 
 /** Majority StockScans sector among basket members (fallback: industry→sector map). */
+// One stock-master read per board build, not one per basket (460 baskets × ~6k rows was ~3s).
+let masterMemo: { at: number; map: ReturnType<typeof loadStockMaster> } | null = null;
+function stockMasterShort(): ReturnType<typeof loadStockMaster> {
+  if (masterMemo && Date.now() - masterMemo.at < 10_000) return masterMemo.map;
+  masterMemo = { at: Date.now(), map: loadStockMaster() };
+  return masterMemo.map;
+}
+
 function stockscansSectorForMembers(tickers: string[], industryLabel: string): string | null {
-  const master = loadStockMaster();
+  const master = stockMasterShort();
   const votes = new Map<string, number>();
   for (const t of tickers) {
     const sec = master.get(t.toUpperCase())?.sector?.trim();

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { aboutChainRows } from "@/lib/about-chain";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { WatchButton } from "@/components/WatchButton";
 import { NapkinPeStrip } from "@/components/napkin/NapkinPeStrip";
@@ -135,33 +136,48 @@ export function NapkinStockHero({
   useEffect(() => {
     let live = true;
     setAboutOpen(false);
+    setAbout(null);
     const t = ticker.trim().toUpperCase();
     if (!t) return;
     const q = new URLSearchParams({ ticker: t });
     if (listing) q.set("market", listing);
     if (name.trim()) q.set("name", name.trim());
+    // Saved About first (instant); the full call may spend ~1 min refreshing it with the LLM.
+    let full = false;
+    const show = (j: AboutPayload) => {
+      // Old Napkin About: headline · sector meta · short body · products (not a Yahoo dump).
+      setAbout({
+        ok: true,
+        headline: (j.headline || "").trim() || null,
+        about: (j.about || "").trim() || null,
+        who_buys: (j.who_buys || "").trim() || null,
+        who_uses: (j.who_uses || "").trim() || null,
+        where_used: (j.where_used || "").trim() || null,
+        problem_solved: (j.problem_solved || "").trim() || null,
+        sector: (j.sector || "").trim() || null,
+        sub_sector: (j.sub_sector || "").trim() || null,
+        headquarters: (j.headquarters || "").trim() || null,
+        market: (j.market || "").trim() || null,
+        products: Array.isArray(j.products) ? j.products.map((p) => p.trim()).filter(Boolean) : [],
+      });
+    };
+    void fetch(`/api/napkin/about?ticker=${encodeURIComponent(t)}&cached=1`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j: AboutPayload) => {
+        if (live && !full && j.ok !== false) show(j);
+      })
+      .catch(() => {
+        /* full call below still fills it */
+      });
     void fetch(`/api/napkin/about?${q}`, { cache: "no-store", signal: AbortSignal.timeout(90_000) })
       .then((r) => r.json())
       .then((j: AboutPayload) => {
         if (!live || j.ok === false) return;
-        // Old Napkin About: headline · sector meta · short body · products (not a Yahoo dump).
-        setAbout({
-          ok: true,
-          headline: (j.headline || "").trim() || null,
-          about: (j.about || "").trim() || null,
-          who_buys: (j.who_buys || "").trim() || null,
-          who_uses: (j.who_uses || "").trim() || null,
-          where_used: (j.where_used || "").trim() || null,
-          problem_solved: (j.problem_solved || "").trim() || null,
-          sector: (j.sector || "").trim() || null,
-          sub_sector: (j.sub_sector || "").trim() || null,
-          headquarters: (j.headquarters || "").trim() || null,
-          market: (j.market || "").trim() || null,
-          products: Array.isArray(j.products) ? j.products.map((p) => p.trim()).filter(Boolean) : [],
-        });
+        full = true;
+        show(j);
       })
       .catch(() => {
-        if (live) setAbout(null);
+        /* keep the saved About if the refresh fails or times out */
       });
     return () => {
       live = false;
@@ -199,48 +215,7 @@ export function NapkinStockHero({
       ? aboutRest.join(" · ")
       : null;
   const aboutBody = about?.about || null;
-  const splitChainItems = (raw: string) =>
-    raw
-      .replace(/\s+industries\.?$/i, "")
-      .split(/\s*[,;·|/]\s*/)
-      .map((x) =>
-        x
-          .trim()
-          .replace(/^and\s+/i, "")
-          .replace(/\s+industries$/i, "")
-          .replace(/\.$/, ""),
-      )
-      .filter((x) => x.length >= 2);
-  const chainText = (raw: string | null | undefined) => {
-    const t = (raw || "").trim();
-    if (!t) return null;
-    const items = splitChainItems(t);
-    if (!items.length) return t.replace(/\.$/, "");
-    // Join as flowing prose — long where-used lists must not stack as bullets.
-    return items.join(" · ");
-  };
-  const productText = (() => {
-    const items = (about?.products ?? [])
-      .map((p) => p.trim())
-      .filter((p) => p.length >= 2);
-    return items.length ? items.join(" · ") : null;
-  })();
-  const chainRows: Array<{ label: string; text: string }> = [
-    (() => {
-      const text = chainText(about?.who_buys);
-      return text ? { label: "Who buys", text } : null;
-    })(),
-    (() => {
-      const text = chainText(about?.where_used);
-      return text ? { label: "Where used", text } : null;
-    })(),
-    (() => {
-      // Keep problem prose intact (don't comma-split a sentence).
-      const t = (about?.problem_solved || "").trim().replace(/\.$/, "");
-      return t.length >= 2 ? { label: "Problems they solve", text: t } : null;
-    })(),
-    productText ? { label: "Products", text: productText } : null,
-  ].filter((r): r is { label: string; text: string } => !!r);
+  const chainRows = aboutChainRows(about);
   const bodyLong = !!(aboutBody && aboutBody.length > 180);
   const hasChain = chainRows.length > 0;
   const needsMore = bodyLong || hasChain;

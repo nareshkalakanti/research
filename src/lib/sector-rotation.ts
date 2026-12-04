@@ -436,6 +436,8 @@ export type RotationSyncResult = {
   moved: number;
   created: string[];
   removed_empty: string[];
+  /** Baskets given the current spelling of their industry ("old → new"). */
+  renamed?: string[];
   sectors: number;
 };
 
@@ -450,6 +452,9 @@ export function syncRotationFromStockscans(rows: RotationAssign[], opts?: { full
   try {
     const sectors = db.prepare(`SELECT id, label FROM sectors`).all() as Array<{ id: string; label: string }>;
     const byKey = new Map<string, string>();
+    const labelOf = new Map(sectors.map((s) => [s.id, s.label]));
+    const rename = db.prepare(`UPDATE sectors SET label = ? WHERE id = ?`);
+    const renamed: string[] = [];
     for (const s of sectors) {
       byKey.set(s.label.toLowerCase(), s.id);
       if (!byKey.has(labelKey(s.label))) byKey.set(labelKey(s.label), s.id);
@@ -477,6 +482,18 @@ export function syncRotationFromStockscans(rows: RotationAssign[], opts?: { full
         if (label.length < 2) continue;
         const t = r.ticker.trim().toUpperCase();
         let id = byKey.get(label.toLowerCase()) ?? byKey.get(labelKey(label));
+        // Same basket, older spelling ("Plastics - Others"): show the current StockScans name.
+        const had = id ? labelOf.get(id) : undefined;
+        if (id && had !== undefined && had !== label) {
+          try {
+            rename.run(label, id);
+            labelOf.set(id, label);
+            byKey.set(label.toLowerCase(), id);
+            renamed.push(`${had} → ${label}`);
+          } catch {
+            /* another basket already has that name: keep the old one */
+          }
+        }
         if (!id) {
           id = `sec-${Date.now().toString(36)}-${(seq++).toString(36)}`;
           insSector.run(id, label, now);
@@ -506,7 +523,7 @@ export function syncRotationFromStockscans(rows: RotationAssign[], opts?: { full
       }
     }
     const n = (db.prepare(`SELECT COUNT(*) AS n FROM sectors`).get() as { n: number }).n;
-    return { placed, moved, created, removed_empty: removed, sectors: n };
+    return { placed, moved, created, removed_empty: removed, renamed, sectors: n };
   } finally {
     db.close();
   }

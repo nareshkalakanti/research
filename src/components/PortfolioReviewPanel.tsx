@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { subscribeReviewMembership } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
@@ -213,19 +213,34 @@ export function PortfolioReviewPanel({
           : (j.found?.length ? "Already in your list" : "Nothing added") + miss,
       );
       setQ("");
-      // Adding is a click: score the new stocks in the background.
+      setBusy(false);
+      // Scoring runs in the background; the new row is already showing "Scoring…".
       if (j.added) {
-        const sj = (await post({ score: true })) as { running?: boolean };
-        setScoring(!!sj.running);
+        setScoring(true);
+        void post({ score: true }).then((sj) => setScoring(!!(sj as { running?: boolean }).running));
+        setMsg(`Added ${j.added} · scoring in the background${miss}`);
       }
-      await load();
+      void load();
       onMembershipChange?.();
-      if (j.added) setMsg(`Added ${j.added} · scoring in the background${miss}`);
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e));
-    } finally {
       setBusy(false);
     }
+  };
+
+  /** Remove at once on screen; save in the background, put the row back if that fails. */
+  const remove = (r: ReviewRow) => {
+    const before = rows;
+    setRows((cur) => (cur ?? []).filter((x) => x.t !== r.t));
+    void post({ remove: r.t })
+      .then((j) => {
+        if (j.ok === false) throw new Error(j.error || "Could not remove");
+        onMembershipChange?.();
+      })
+      .catch((e: unknown) => {
+        setRows(before);
+        setMsg(`Could not remove ${r.t}: ${e instanceof Error ? e.message : String(e)}`);
+      });
   };
   const local = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -278,11 +293,16 @@ export function PortfolioReviewPanel({
     };
   }, [q]);
 
+  const listId = useId();
+  const [focused, setFocused] = useState(false);
+  const [hi, setHi] = useState(0);
   const suggestions = useMemo(() => {
     const seen = new Set(local.map((r) => r.t));
     const more = extra.filter((h) => !seen.has(h.t));
     return [...local.map((r) => ({ t: r.t, name: r.name, market: r.market, mcap: r.mcap, remote: false })), ...more].slice(0, 8);
   }, [local, extra]);
+  const inList = useMemo(() => new Set((rows ?? []).map((r) => r.t)), [rows]);
+  const showSuggest = focused && suggestions.length > 0;
 
   /** A listing the app has never seen: save it first (as the Dashboard does), then add. */
   const pick = async (h: { t: string; name: string; market: string; remote: boolean }) => {
@@ -310,27 +330,64 @@ export function PortfolioReviewPanel({
 
   return (
     <>
-      <div className="vx-card vx-filters">
-        <span className="vx-label vx-label--title">Search and add stocks</span>
+      <div className="vx-card vx-filters an-search">
         <form
           className="vx-add"
           onSubmit={(e) => {
             e.preventDefault();
-            void add([q]);
+            // Enter adds the highlighted suggestion; with none, the typed code(s).
+            const h = showSuggest ? suggestions[hi] : null;
+            if (h) void pick(h);
+            else if (q.trim()) void add([q]);
           }}
         >
           <label className="vx-field vx-field--grow">
-            <span className="vx-label">Stock name, NSE code or BSE code</span>
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a stock name or code, e.g. Reliance, TCS, 500325…" />
-            {suggestions.length ? (
-              <ul className="vx-suggest" role="listbox">
-                {suggestions.map((r) => (
+            <span className="vx-label">Add a stock</span>
+            <input
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setHi(0);
+              }}
+              onFocus={() => setFocused(true)}
+              // Delay so a click on a suggestion lands before the list closes.
+              onBlur={() => window.setTimeout(() => setFocused(false), 150)}
+              onKeyDown={(e) => {
+                if (!showSuggest) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setHi((i) => (i + 1) % suggestions.length);
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setHi((i) => (i - 1 + suggestions.length) % suggestions.length);
+                } else if (e.key === "Escape") {
+                  setFocused(false);
+                }
+              }}
+              disabled={busy}
+              placeholder="Name or code — Reliance, TCS, 500325"
+              autoComplete="off"
+              role="combobox"
+              aria-expanded={showSuggest}
+              aria-controls={listId}
+            />
+            {showSuggest ? (
+              <ul className="vx-suggest" role="listbox" id={listId}>
+                {suggestions.map((r, i) => (
                   <li key={r.t}>
-                    <button type="button" onClick={() => void pick(r)}>
+                    <button
+                      type="button"
+                      className={i === hi ? "on" : undefined}
+                      role="option"
+                      aria-selected={i === hi}
+                      onMouseEnter={() => setHi(i)}
+                      onClick={() => void pick(r)}
+                    >
                       <strong>{r.name}</strong>
                       <span>
                         {r.t} · {r.market}
                         {r.mcap ? ` · ₹${Math.round(r.mcap).toLocaleString("en-IN")} Cr` : ""}
+                        {inList.has(r.t) ? " · in your list" : ""}
                       </span>
                     </button>
                   </li>
@@ -338,9 +395,6 @@ export function PortfolioReviewPanel({
               </ul>
             ) : null}
           </label>
-          <button type="submit" className="vx-btn vx-btn--gold" disabled={busy || !q.trim()}>
-            Add stock
-          </button>
         </form>
         {msg ? <p className="vx-hint vx-add-msg">{msg}</p> : null}
         {pausedUntil && rows?.some((r) => r.rating === "No data") ? (
@@ -354,7 +408,9 @@ export function PortfolioReviewPanel({
 
       <div className="vx-card vx-table-card">
         <div className="vx-table-head">
-          <span className="vx-label vx-label--title">Stock evaluation table</span>
+          <span className="vx-label vx-label--title">
+            Stocks{rows?.length ? <span className="vx-hint"> · {rows.length}</span> : null}
+          </span>
           <div className="vx-table-actions">
             {rows?.length ? (
               <span className="vx-hint">
@@ -392,7 +448,7 @@ export function PortfolioReviewPanel({
             {rows?.length ? (
               <button
                 type="button"
-                className="vx-btn"
+                className="link-btn an-clear"
                 onClick={async () => {
                   if (!window.confirm("Remove every stock from the review?")) return;
                   await post({ clear: true });
@@ -400,7 +456,7 @@ export function PortfolioReviewPanel({
                   onMembershipChange?.();
                 }}
               >
-                Clear portfolio
+                Clear all
               </button>
             ) : null}
           </div>
@@ -409,25 +465,15 @@ export function PortfolioReviewPanel({
           <table className="vx-table">
             <thead>
               <tr>
-                <th>Company name</th>
+                <th>Company</th>
                 <th>Sector</th>
-                <th className="num" title="Click a score for the checklist">
-                  Fundamental score
-                </th>
-                <th className="num" title="Click a score for the checklist">
-                  Management score
-                </th>
-                <th className="num">
-                  Quality score
-                </th>
-                <th className="num">
-                  Valuation score
-                </th>
-                <th className="num">
-                  Total score
-                </th>
-                <th>Final rating</th>
-                <th className="num">Actions</th>
+                <th className="num" title="Click a score for its checklist · out of 6">Fundamental</th>
+                <th className="num" title="Click a score for its checklist · out of 5">Management</th>
+                <th className="num" title="Fundamental + management · out of 11">Quality</th>
+                <th className="num" title="−4 to +6">Valuation</th>
+                <th className="num" title="Quality + valuation · out of 17">Total</th>
+                <th>Rating</th>
+                <th className="num" aria-label="Remove" />
               </tr>
             </thead>
             <tbody>
@@ -446,7 +492,7 @@ export function PortfolioReviewPanel({
               ) : !rows.length ? (
                 <tr>
                   <td colSpan={9} className="vx-empty">
-                    Add stocks above by name, NSE code or BSE code — or tap + on Napkin, Value, or Trend.
+                    Search above to add a stock, or tap + on Napkin, Value or Trends.
                   </td>
                 </tr>
               ) : (
@@ -537,11 +583,7 @@ export function PortfolioReviewPanel({
                         className="vx-del"
                         aria-label={`Remove ${r.name}`}
                         title="Remove"
-                        onClick={async () => {
-                          await post({ remove: r.t });
-                          await load();
-                          onMembershipChange?.();
-                        }}
+                        onClick={() => remove(r)}
                       >
                         ✕
                       </button>

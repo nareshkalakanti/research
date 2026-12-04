@@ -33,6 +33,10 @@ export function ensureLlmAboutSchema(): boolean {
       "llm_where_used",
       "llm_problem_solved",
       "llm_confidence",
+      // Screener.in About + Key Points (community notes) and when we last tried.
+      "screener_about",
+      "screener_key_points",
+      "screener_about_at",
     ] as const) {
       if (!names.has(col)) {
         db.exec(`ALTER TABLE company_about ADD COLUMN ${col} TEXT`);

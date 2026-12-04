@@ -15,6 +15,7 @@ EXTRACTION RULES:
 
 1. who_buys:
 Extract direct buyers or sales channels (distributors, dealers, retailers, OEMs, hospitals, etc.).
+If the text names customers (a "Clientele" / "Clients" / "Customers" list), start with up to 6 of those names, then the channel (e.g. "Petronas, Shell, Indian Oil, BPCL via 700+ dealers").
 If the text lists names "under … brand names" / "brands", those are the company's OWN brands — never put them in who_buys.
 If only dealers/distributors/retailers are mentioned as channels, return that channel wording (e.g. "Distributors, dealers, retailers").
 Do not reject the company because final buyers are unknown.
