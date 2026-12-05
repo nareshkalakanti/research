@@ -40,6 +40,7 @@ export async function askQwen(
           { role: "user", content: prompt },
         ],
         stream: false,
+        think: false,
         ...(opts?.json ? { format: "json" } : {}),
         options: {
           temperature: 0.15,
