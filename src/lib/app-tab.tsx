@@ -34,8 +34,7 @@ export type AppTab =
   | "screener-in"
   | "value"
   | "portfolio"
-  | "about"
-  | "valuepickr";
+  | "about";
 
 /** Top nav tabs only — other panels stay wired but are not listed here. */
 export const APP_TABS: { id: AppTab; label: string; short: string }[] = [
@@ -58,7 +57,6 @@ export const APP_TABS: { id: AppTab; label: string; short: string }[] = [
   { id: "screener-in", label: "Screener.in", short: "Scr" },
   { id: "research", label: "Research", short: "Research" },
   { id: "about", label: "About", short: "About" },
-  { id: "valuepickr", label: "ValuePickr", short: "VP" },
 ];
 
 export const PAGE_TABS: { id: AppTab; label: string; short: string }[] = [];
@@ -120,7 +118,6 @@ export const APP_GROUPS: AppGroup[] = [
       { id: "picks", label: "Picks tracker" },
       { id: "scan", label: "Signals" },
       { id: "about", label: "About" },
-      { id: "valuepickr", label: "ValuePickr" },
     ],
   },
 ];

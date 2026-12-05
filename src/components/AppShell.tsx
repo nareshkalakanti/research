@@ -81,10 +81,6 @@ const ConcallDriftPanel = dynamic(
   { loading: PanelFallback, ssr: false },
 );
 
-const ValuePickrPanel = dynamic(() => import("@/components/ValuePickrPanel").then((m) => m.ValuePickrPanel), {
-  loading: PanelFallback,
-  ssr: false,
-});
 
 const AboutPanel = dynamic(() => import("@/components/AboutPanel").then((m) => m.AboutPanel), {
   loading: PanelFallback,
@@ -151,7 +147,6 @@ const PANELS: Record<AppTab, ComponentType> = {
   "governance-intel": GovernanceIntelligencePanel,
   "board-filings": BoardFilingsScan,
   about: AboutPanel,
-  valuepickr: ValuePickrPanel,
   napkin: NapkinPanel,
   "concall-drift": ConcallDriftPanel,
   rotation: SectorRotationPanel,

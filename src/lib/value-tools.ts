@@ -205,11 +205,22 @@ export type ValueUniverse = {
 
 const ok = (v: number | null | undefined): v is number => v != null && Number.isFinite(v);
 
+/** One Value tab visit asks for the universe twice (table + auto-fill status): share it briefly. */
+const UNIVERSE_TTL_MS = 20_000;
+let universeMemo: { at: number; value: ValueUniverse } | null = null;
+
 /** Same stocks as the Scanner page, labelled with Screener.in sector › leaf. */
 export function buildValueUniverse(_opts?: {
   /** Kept for callers; Portfolio names stay in Value (not filtered). */
   includePortfolio?: boolean;
 }): ValueUniverse {
+  if (universeMemo && Date.now() - universeMemo.at < UNIVERSE_TTL_MS) return universeMemo.value;
+  const value = computeValueUniverse();
+  universeMemo = { at: Date.now(), value };
+  return value;
+}
+
+function computeValueUniverse(): ValueUniverse {
   const scan = buildScannerData();
   const screener = loadScreenerIndustryMap();
   const ht = loadHtIvMap();

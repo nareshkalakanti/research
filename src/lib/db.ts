@@ -53,8 +53,30 @@ export type CompanyRow = {
 
 let aboutDb: Database.Database | null = null;
 let govDb: Database.Database | null = null;
-let cache: { at: number; rows: CompanyRow[] } | null = null;
+let cache: { at: number; rows: CompanyRow[]; sig: string } | null = null;
 const CACHE_MS = 5 * 60_000;
+
+/** Databases the company list is built from. */
+const LIST_INPUTS = ["company_about.db", "governance.db", "metrics.db", "scraper.db", "stock_master.db"];
+
+/**
+ * Cheap change check for the list's inputs: each file's mtime + size, plus its WAL
+ * when the WAL holds data (an empty WAL is touched on every open, so it is ignored).
+ */
+function listInputsSignature(): string {
+  const stat = (f: string): string => {
+    try {
+      const s = fs.statSync(path.join(DATA_DIR, f));
+      return `${s.mtimeMs}:${s.size}`;
+    } catch {
+      return "-";
+    }
+  };
+  return LIST_INPUTS.map((f) => {
+    const wal = stat(`${f}-wal`);
+    return `${f}=${stat(f)}${wal === "-" || wal.endsWith(":0") ? "" : `+${wal}`}`;
+  }).join("|");
+}
 let scrapeSourceCache: Map<string, string> | null = null;
 
 function loadScrapeSourceMap(): Map<string, string> {
@@ -716,6 +738,12 @@ export function loadAllCompanies(): CompanyRow[] {
   const now = Date.now();
   if (cache) {
     if (now - cache.at >= CACHE_MS && !refreshQueued) {
+      // The rebuild takes seconds and blocks every request: skip it when no input changed.
+      // (Writes through the app call invalidateCompanyCache, which rebuilds on next read.)
+      if (listInputsSignature() === cache.sig) {
+        cache.at = now;
+        return cache.rows;
+      }
       refreshQueued = true;
       setTimeout(() => {
         try {
@@ -738,6 +766,7 @@ export function loadAllCompanies(): CompanyRow[] {
 
 function buildAllCompanies(): CompanyRow[] {
   const now = Date.now();
+  const sig = listInputsSignature(); // taken before reading, so a write during the build triggers the next one
 
   const sql = `SELECT ticker, name, market, website, about, yf_about, scraped_about,
               scraped_about_clean, llm_about,
@@ -815,7 +844,7 @@ function buildAllCompanies(): CompanyRow[] {
   );
 
   const enriched = enrichAll(unique);
-  cache = { at: now, rows: enriched };
+  cache = { at: now, rows: enriched, sig };
   return enriched;
 }
 

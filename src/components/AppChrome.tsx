@@ -253,7 +253,6 @@ const ICON: Partial<Record<AppTab, string>> = {
   "governance-intel": "M12 3l9 4v6c0 5-4 8-9 9-5-1-9-4-9-9V7l9-4zM9 12l2 2 4-4",
   "board-filings": "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5",
   about: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7.5v.5",
-  valuepickr: "M4 5h16v10H9l-5 4zM8 9h8M8 12h5",
 };
 
 /** Icons for in-page views listed in a dropdown (Value's ?v=). */

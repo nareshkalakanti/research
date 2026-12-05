@@ -159,6 +159,8 @@ export async function refineFamilyGroupLabels(
     {
       temperature: 0.05,
       maxTokens: 900,
+      // qwen3 thinking would spend the whole token budget and return nothing.
+      think: false,
       jsonSchema: {
         type: "object",
         properties: {
@@ -201,9 +203,13 @@ export async function refineFamilyGroupLabels(
 }
 
 let refineInFlight: Promise<void> | null = null;
+/** After a failed run, wait before asking the local LLM again (runs are triggered by page loads). */
+const RETRY_AFTER_FAIL_MS = 30 * 60_000;
+let lastFailAt = 0;
 
 export function scheduleFamilyGroupRefine(groups: RefineGroup[]): void {
   if (refineInFlight) return;
+  if (Date.now() - lastFailAt < RETRY_AFTER_FAIL_MS) return;
   const labeled = loadAllFamilyLabels();
   const unlabeled = (list: RefineGroup[]) =>
     list.filter(
@@ -219,6 +225,7 @@ export function scheduleFamilyGroupRefine(groups: RefineGroup[]): void {
         for (const [fp, label] of loadAllFamilyLabels()) labeled.set(fp, label);
       }
     } catch (err) {
+      lastFailAt = Date.now();
       const msg = err instanceof Error ? err.message : String(err);
       console.warn("[family-group-refine]", msg);
     } finally {
