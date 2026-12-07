@@ -21,7 +21,8 @@ export type ExclusionReason =
   | "unverified_jump"
   | "unchecked"
   | "no_exchange_trade"
-  | "adjustment_failed";
+  | "adjustment_failed"
+  | "thin_trading";
 
 export type Return12m =
   | {
@@ -96,6 +97,14 @@ const NO_ACTION_RANGE = [0.88, 1.03] as const;
  * step the exchange shows.
  */
 export function adjustmentAgrees(bars: PriceBar[], trades: PriceBar[], start: string, end: string): boolean {
+  return adjustmentCheck(bars, trades, start, end) !== false;
+}
+
+/**
+ * As `adjustmentAgrees`, telling which case held: "action" = a split / bonus in the
+ * window that the app's adjustment matches; "none" = no corporate action at all.
+ */
+function adjustmentCheck(bars: PriceBar[], trades: PriceBar[], start: string, end: string): "action" | "none" | false {
   const app = new Map(bars.map((b) => [b.date, b.close]));
   const raw = new Map(trades.map((t) => [t.date, t.close]));
   const [a0, a1, r0, r1] = [app.get(start), app.get(end), raw.get(start), raw.get(end)];
@@ -121,20 +130,27 @@ export function adjustmentAgrees(bars: PriceBar[], trades: PriceBar[], start: st
     }
   }
   const actions = beyond * applied;
-  if (actions !== 1 && Math.abs(scale / actions - 1) <= ACTION_TOLERANCE) return true;
+  if (actions !== 1 && Math.abs(scale / actions - 1) <= ACTION_TOLERANCE) return "action";
   // A single bad bar mid-window also looks like a step, but leaves the two ends in line.
-  return !anyBeyond && scale >= NO_ACTION_RANGE[0] && scale <= NO_ACTION_RANGE[1];
+  return !anyBeyond && scale >= NO_ACTION_RANGE[0] && scale <= NO_ACTION_RANGE[1] ? "none" : false;
 }
+
+/** Traded on fewer than this share of the window's exchange days: a thin, circuit-driven price. */
+export const MIN_TRADED_SHARE = 0.75;
 
 /**
  * `return12m` that also needs a real exchange trade at both ends and an
  * adjustment the exchange's raw prices support. Nothing is substituted.
+ * With no split / bonus in the window the exchange's own closes are used
+ * (an adjusted feed can lag a day). `exchangeDays(from, to)` counts days the
+ * exchange traded in (from, to]; a name trading on too few of them is left out.
  */
 export function checkedReturn12m(
   bars: PriceBar[],
   trades: PriceBar[],
   calcDate: string,
   rewritten: string[] = [],
+  exchangeDays?: (from: string, to: string) => number,
 ): Return12m {
   const own = return12m(bars, calcDate, rewritten);
   if (!own.ok) return own;
@@ -147,8 +163,18 @@ export function checkedReturn12m(
     rewritten,
   );
   if (!traded.ok) return traded;
-  if (!adjustmentAgrees(bars, trades, traded.start_date, traded.end_date))
-    return { ok: false, reason: "adjustment_failed" };
+  const check = adjustmentCheck(bars, trades, traded.start_date, traded.end_date);
+  if (!check) return { ok: false, reason: "adjustment_failed" };
+  if (exchangeDays) {
+    const open = exchangeDays(traded.start_date, traded.end_date);
+    const n = trades.filter((t) => t.date > traded.start_date && t.date <= traded.end_date).length;
+    if (open > 0 && n / open < MIN_TRADED_SHARE) return { ok: false, reason: "thin_trading" };
+  }
+  if (check === "none") {
+    const raw = new Map(trades.map((t) => [t.date, t.close]));
+    const [r0, r1] = [raw.get(traded.start_date)!, raw.get(traded.end_date)!];
+    return { ...traded, ret: (r1 / r0 - 1) * 100, start_close: r0, end_close: r1 };
+  }
   return traded;
 }
 
@@ -177,6 +203,8 @@ export type GroupStats = {
   n: number;
   /** Selected aggregation — what ranking and divergence use. */
   ret_1y: number | null;
+  /** Companies with a 12M gain (return above 0). */
+  up_n: number;
   avg_ret_1y: number | null;
   median_ret_1y: number | null;
   best_company: CompanyReturn | null;
@@ -190,6 +218,7 @@ export function groupStats(companies: number, valid: CompanyReturn[], agg: Aggre
     companies,
     n: valid.length,
     ret_1y: AGGREGATIONS[agg](rets),
+    up_n: rets.filter((r) => r > 0).length,
     avg_ret_1y: mean(rets),
     median_ret_1y: median(rets),
     best_company: sorted[0] ?? null,

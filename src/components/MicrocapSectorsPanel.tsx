@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MultiPick, Seg } from "@/components/FilterBar";
 import { PortfolioPanel } from "@/components/PortfolioPanel";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
@@ -25,7 +25,9 @@ const DEFAULT_MAX_CAP = "1000";
 
 function pct(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return "—";
-  return `${n > 0 ? "+" : ""}${n.toFixed(0)}%`;
+  const r = Math.round(n);
+  // −0.4 rounds to 0: show "0%", not "-0%" / "+0%".
+  return `${r > 0 ? "+" : ""}${r === 0 ? 0 : r}%`;
 }
 
 /** Industry with sector under it — same pattern as Price Action. */
@@ -33,7 +35,7 @@ function IndustryCell({ sector, industry }: { sector: string | null | undefined;
   const label = industry || sector || "—";
   const title = [sector, industry].filter(Boolean).join(" › ") || undefined;
   return (
-    <td className="pa-sector" title={title}>
+    <td className="mm-ind" title={title}>
       {label}
       {industry && sector && sector !== industry ? <small className="ind-sector">{sector}</small> : null}
     </td>
@@ -58,6 +60,11 @@ function cr(n: number | null | undefined): string {
   return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })} Cr`;
 }
 
+/** Share price: 2 decimals under ₹100, whole rupees above. */
+function price(n: number): string {
+  return n.toLocaleString("en-IN", { maximumFractionDigits: n < 100 ? 2 : 0 });
+}
+
 function parseCap(raw: string, fallback: number): number {
   const t = raw.trim();
   // Number("") === 0 in JS — treat blank as "use default", not ₹0 Cr.
@@ -66,9 +73,102 @@ function parseCap(raw: string, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
 }
 
-function Ret({ n, light }: { n: number; light?: boolean }) {
-  const cls = light ? "mcs-ret mcs-ret--light" : n > 0 ? "mcs-ret up" : n < 0 ? "mcs-ret down" : "mcs-ret";
-  return <span className={cls}>{pct(n)}</span>;
+function Ret({ n }: { n: number }) {
+  const r = Math.round(n);
+  return <span className={r > 0 ? "mm-ret up" : r < 0 ? "mm-ret down" : "mm-ret"}>{pct(n)}</span>;
+}
+
+/** Bars fill half the track at ±50%; bigger moves stay full (the number gives the size). */
+const BAR_CAP = 50;
+
+/** 12M return with a bar growing right (gain) or left (loss) from zero. */
+function RetBar({ n, title }: { n: number; title?: string }) {
+  const w = Math.min(Math.abs(n) / BAR_CAP, 1) * 50;
+  return (
+    <span className="mm-rb" title={title}>
+      <span className="mm-rb-track" aria-hidden>
+        {n !== 0 ? <span className={`mm-rb-fill ${n > 0 ? "up" : "down"}`} style={{ width: `${w}%` }} /> : null}
+      </span>
+      <Ret n={n} />
+    </span>
+  );
+}
+
+/** The ranking figure: median 12M return (falls back to the average when absent). */
+function med(g: { ret_1y: number | null; avg_ret_1y: number }): number {
+  return g.ret_1y ?? g.avg_ret_1y;
+}
+
+/** Hover text for a group: median, average and how many rose. */
+function groupTitle(g: { ret_1y: number | null; avg_ret_1y: number; up_n: number; n: number }): string {
+  return `Median ${pct(med(g))} · average ${pct(g.avg_ret_1y)} · ${g.up_n} of ${g.n} companies up`;
+}
+
+/** Share of companies with a 12M gain. */
+function UpShare({ up, n }: { up: number; n: number }) {
+  if (!n) return <span className="mm-none">—</span>;
+  const share = Math.round((up / n) * 100);
+  return (
+    <span className="mm-up" title={`${up} of ${n} companies up over 12 months`}>
+      {share}%
+    </span>
+  );
+}
+
+type SortDir = { key: string; desc: boolean };
+
+/** Column heading that sorts; numbers start high-to-low, names A–Z. */
+function SortTh({
+  k,
+  label,
+  sort,
+  onSort,
+  num,
+  title,
+  textFirst,
+  children,
+}: {
+  k: string;
+  label: string;
+  sort: SortDir;
+  onSort: (next: SortDir) => void;
+  num?: boolean;
+  title?: string;
+  /** Names sort A–Z first; numbers high-to-low first. */
+  textFirst?: boolean;
+  children?: ReactNode;
+}) {
+  const on = sort.key === k;
+  return (
+    <th className={num ? "num" : undefined} aria-sort={on ? (sort.desc ? "descending" : "ascending") : "none"} title={title}>
+      <button
+        type="button"
+        className={`mm-sort${on ? " on" : ""}`}
+        onClick={() => onSort({ key: k, desc: on ? !sort.desc : !textFirst })}
+      >
+        {label}
+        {children}
+        <span className="mm-sort-arrow" aria-hidden>
+          {on ? (sort.desc ? "↓" : "↑") : "↕"}
+        </span>
+      </button>
+    </th>
+  );
+}
+
+/** Compare with nulls always last, whichever way the column sorts. */
+function cmp(a: number | string | null, b: number | string | null, desc: boolean): number {
+  if (a == null || b == null) return (a == null ? 1 : 0) - (b == null ? 1 : 0);
+  const d = typeof a === "string" ? a.localeCompare(b as string) : a - (b as number);
+  return desc ? -d : d;
+}
+
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg className={`mm-chev${open ? " open" : ""}`} viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+      <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
 }
 
 function selKey(s: Sel | null): string {
@@ -121,108 +221,146 @@ function SectorTable({
     setOpen((cur) => new Set(cur).add(sector));
     onPick({ sector, industry, side });
   };
+  const [sort, setSort] = useState<SortDir>({ key: "ret", desc: true });
+  const rows = useMemo(() => {
+    const val = (s: MicrocapSectorReturn): number | string | null =>
+      sort.key === "sector"
+        ? s.sector
+        : sort.key === "n"
+          ? s.n
+          : sort.key === "up"
+            ? (s.n ? s.up_n / s.n : null)
+            : sort.key === "high"
+              ? (s.high ? med(s.high) : null)
+              : sort.key === "low"
+                ? (s.low ? med(s.low) : null)
+                : med(s);
+    return [...sectors].sort((a, b) => cmp(val(a), val(b), sort.desc) || a.sector.localeCompare(b.sector));
+  }, [sectors, sort]);
   const pole = (sector: string, i: MicrocapSectorReturn["high"], side: RankSide) =>
     i ? (
-      <button type="button" className="mcs-tbl-link" onClick={() => pickIndustry(sector, i.industry, side)}>
-        <span>{i.industry}</span> <Ret n={i.avg_ret_1y} />
+      <button
+        type="button"
+        className="mm-pole"
+        title={`${i.industry} · ${side === "top" ? "High" : "Low"} in ${sector} · ${groupTitle(i)}`}
+        onClick={() => pickIndustry(sector, i.industry, side)}
+      >
+        <span className="mm-pole-name">{i.industry}</span>
+        <Ret n={med(i)} />
       </button>
     ) : (
-      "—"
+      <span className="mm-none">—</span>
     );
 
   return (
-    <div className="vx-card vx-table-card napkin-vx">
-      <div className="vx-table-head">
-        <span className="vx-label vx-label--title">Sector table</span>
-        <span className="vx-hint">{sectors.length} sectors</span>
-      </div>
-      <div className="vx-scroll">
-        <table className="vx-table mcs-tbl">
-          <thead>
-            <tr>
-              <th>Sector</th>
-              <th className="num">Companies</th>
-              <th className="num">12M average</th>
-              <th>High industry</th>
-              <th>Low industry</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sectors.map((s) => {
-              const isOpen = open.has(s.sector);
-              const allSel: Sel = { sector: s.sector, industry: null, side: "top" };
-              return (
-                <Fragment key={s.sector}>
-                  <tr>
-                    <td>
-                      {s.industries.length ? (
-                        <button type="button" className="mcs-tbl-sector" aria-expanded={isOpen} onClick={() => toggle(s.sector)}>
-                          <span aria-hidden>{isOpen ? "▾" : "▸"}</span> {s.sector}
-                        </button>
-                      ) : (
-                        // No industry clears Min companies: nothing to expand (the count still lists every company).
-                        <span className="mcs-tbl-sector" title="No industry has enough companies — click the count to see them">
-                          <span aria-hidden style={{ visibility: "hidden" }}>▸</span> {s.sector}
-                        </span>
-                      )}
-                    </td>
-                    <td className="num">
-                      <button
-                        type="button"
-                        className="mcs-tbl-link"
-                        title="Show all companies in this sector"
-                        onClick={() => {
-                          setOpen((cur) => new Set(cur).add(s.sector));
-                          onPick(allSel);
-                        }}
-                      >
-                        {s.n.toLocaleString("en-IN")}
+    <div className="mm-card">
+      <table className="mm-tbl mm-sectors">
+        <colgroup>
+          <col className="mm-c-sector" />
+          <col className="mm-c-n" />
+          <col className="mm-c-ret" />
+          <col className="mm-c-up" />
+          <col />
+          <col />
+        </colgroup>
+        <thead>
+          <tr>
+            <SortTh k="sector" label="Sector" sort={sort} onSort={setSort} textFirst>
+              <span className="mm-th-count">{sectors.length}</span>
+            </SortTh>
+            <SortTh k="n" label="Companies" sort={sort} onSort={setSort} num />
+            <SortTh k="ret" label="12M median" sort={sort} onSort={setSort} title="Median 12-month return of the sector’s companies (hover a row for the average)" />
+            <SortTh k="up" label="Up" sort={sort} onSort={setSort} num title="Share of companies with a 12-month gain" />
+            <SortTh k="high" label="High industry" sort={sort} onSort={setSort} title="Best industry in the sector by 12M median" />
+            <SortTh k="low" label="Low industry" sort={sort} onSort={setSort} title="Worst industry in the sector by 12M median" />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((s) => {
+            const isOpen = open.has(s.sector);
+            const allSel: Sel = { sector: s.sector, industry: null, side: "top" };
+            const allOn = sel?.sector === s.sector && sel.industry == null;
+            return (
+              <Fragment key={s.sector}>
+                <tr className={`mm-row${isOpen ? " open" : ""}`}>
+                  <td>
+                    {s.industries.length ? (
+                      <button type="button" className="mm-sector" aria-expanded={isOpen} onClick={() => toggle(s.sector)}>
+                        <Chevron open={isOpen} />
+                        <span>{s.sector}</span>
                       </button>
-                    </td>
-                    <td className="num">
-                      <Ret n={s.avg_ret_1y} />
-                    </td>
-                    <td>{pole(s.sector, s.high, "top")}</td>
-                    <td>{pole(s.sector, s.low, "bot")}</td>
+                    ) : (
+                      // No industry clears Min companies: nothing to expand (the count still lists every company).
+                      <span className="mm-sector mm-sector--flat" title="No industry has enough companies — click the count to see them">
+                        <span className="mm-chev-gap" aria-hidden />
+                        <span>{s.sector}</span>
+                      </span>
+                    )}
+                  </td>
+                  <td className="num">
+                    <button
+                      type="button"
+                      className={`mm-count${allOn ? " on" : ""}`}
+                      title="Show all companies in this sector"
+                      aria-pressed={allOn}
+                      onClick={() => {
+                        setOpen((cur) => new Set(cur).add(s.sector));
+                        onPick(allSel);
+                      }}
+                    >
+                      {s.n.toLocaleString("en-IN")}
+                    </button>
+                  </td>
+                  <td>
+                    <RetBar n={med(s)} title={groupTitle(s)} />
+                  </td>
+                  <td className="num">
+                    <UpShare up={s.up_n} n={s.n} />
+                  </td>
+                  <td>{pole(s.sector, s.high, "top")}</td>
+                  <td>{pole(s.sector, s.low, "bot")}</td>
+                </tr>
+                {isOpen
+                  ? s.industries.map((i) => {
+                      const side: RankSide = i.industry === s.low?.industry ? "bot" : "top";
+                      // Match on sector + industry only: a High-pole pick (side "top") must still light up
+                      // an industry that is also the sector's Low.
+                      const on = sel?.sector === s.sector && sel.industry === i.industry;
+                      const tag = i.industry === s.high?.industry ? "High" : i.industry === s.low?.industry ? "Low" : null;
+                      return (
+                        <tr key={i.industry} className={`mm-sub${on ? " on" : ""}`}>
+                          <td>
+                            <button
+                              type="button"
+                              className="mm-sub-name"
+                              aria-pressed={on}
+                              onClick={() => onPick(on && sel ? sel : { sector: s.sector, industry: i.industry, side })}
+                            >
+                              {i.industry}
+                            </button>
+                          </td>
+                          <td className="num mm-muted">{i.n}</td>
+                          <td>
+                            <RetBar n={med(i)} title={groupTitle(i)} />
+                          </td>
+                          <td className="num mm-muted">
+                            <UpShare up={i.up_n} n={i.n} />
+                          </td>
+                          <td colSpan={2}>{tag ? <span className="mm-tag">{tag}</span> : null}</td>
+                        </tr>
+                      );
+                    })
+                  : null}
+                {isOpen && sel?.sector === s.sector ? (
+                  <tr className="mm-list">
+                    <td colSpan={6}>{list}</td>
                   </tr>
-                  {isOpen
-                    ? s.industries.map((i) => {
-                        const side: RankSide = i.industry === s.low?.industry ? "bot" : "top";
-                        // Match on sector + industry only: a High-pole pick (side "top") must still light up
-                        // an industry that is also the sector's Low.
-                        const on = sel?.sector === s.sector && sel.industry === i.industry;
-                        return (
-                          <tr key={i.industry} className={`mcs-tbl-sub${on ? " on" : ""}`}>
-                            <td>
-                              <button
-                                type="button"
-                                className="mcs-tbl-link"
-                                aria-pressed={on}
-                                onClick={() => onPick(on && sel ? sel : { sector: s.sector, industry: i.industry, side })}
-                              >
-                                {i.industry}
-                              </button>
-                            </td>
-                            <td className="num">{i.n}</td>
-                            <td className="num">
-                              <Ret n={i.avg_ret_1y} />
-                            </td>
-                            <td colSpan={2} />
-                          </tr>
-                        );
-                      })
-                    : null}
-                  {isOpen && sel?.sector === s.sector ? (
-                    <tr className="mcs-tbl-list">
-                      <td colSpan={5}>{list}</td>
-                    </tr>
-                  ) : null}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                ) : null}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -268,6 +406,18 @@ function StocksBelow({
     return { ...loadedData, stocks: loadedData.stocks.filter((s) => s.industry != null && keep.has(s.industry)) };
   }, [loadedData, sel.industry, industries]);
 
+  // Column sort; a new selection starts from 12M (best first, worst first for a Low pick).
+  const defaultSort: SortDir = { key: "ret", desc: sel.side !== "bot" };
+  const [sortFor, setSortFor] = useState<{ key: string; sort: SortDir } | null>(null);
+  const sort = sortFor?.key === reqKey ? sortFor.sort : defaultSort;
+  const setSort = (next: SortDir) => setSortFor({ key: reqKey, sort: next });
+  const stocks = useMemo(() => {
+    if (!data?.ok) return [];
+    const val = (r: MicrocapStockRow): number | string | null =>
+      sort.key === "company" ? r.name : sort.key === "industry" ? r.industry : sort.key === "mcap" ? r.mcap_cr : r.ret_1y;
+    return [...data.stocks].sort((a, b) => cmp(val(a), val(b), sort.desc) || a.name.localeCompare(b.name));
+  }, [data, sort.key, sort.desc]);
+
   useEffect(() => {
     let live = true;
     const key = reqKey;
@@ -300,63 +450,68 @@ function StocksBelow({
         : `${sel.industry} · ${sel.sector}`;
 
   return (
-    <div className="vx-card vx-table-card mcs-stocks napkin-vx" id="mcs-stocks">
-      <div className="vx-table-head">
-        <span className="vx-label vx-label--title">
-          {title}
-          {data?.ok ? (
-            <span className="vx-hint"> · {data.stocks.length.toLocaleString("en-IN")} companies</span>
-          ) : null}
-        </span>
-        <button type="button" className="link-btn" onClick={onClose}>
-          Close
+    <div className="mm-stocks" id="mcs-stocks">
+      <div className="mm-stocks-head">
+        <div className="mm-stocks-title">
+          <strong>{title}</strong>
+          {data?.ok ? <span>{data.stocks.length.toLocaleString("en-IN")} companies</span> : null}
+        </div>
+        <button type="button" className="mm-close" onClick={onClose} aria-label="Close company list" title="Close">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+            <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
         </button>
       </div>
       {!data ? (
-        <p className="vx-empty">Loading stocks…</p>
+        <p className="mm-empty">Loading companies…</p>
       ) : !data.ok ? (
-        <p className="vx-empty vx-msg--err">Could not load: {data.error}</p>
+        <p className="mm-empty mm-err">Could not load: {data.error}</p>
       ) : !data.stocks.length ? (
-        <p className="vx-empty">No companies with 1Y prices in this sector / industry.</p>
+        <p className="mm-empty">No companies with 1Y prices in this sector / industry.</p>
       ) : (
-        <div className="vx-scroll mcs-fit-scroll">
-          <table className="vx-table mcs-score-table mcs-fit-table">
-            <thead>
-              <tr>
-                <th>Company</th>
-                <th>Industry</th>
-                <th className="num">Mcap</th>
-                <th className="num">12M</th>
+        <table className="mm-tbl mm-stk">
+          <colgroup>
+            <col />
+            <col className="mm-c-stk-ind" />
+            <col className="mm-c-n" />
+            <col className="mm-c-ret" />
+          </colgroup>
+          <thead>
+            <tr>
+              <SortTh k="company" label="Company" sort={sort} onSort={setSort} textFirst />
+              <SortTh k="industry" label="Industry" sort={sort} onSort={setSort} textFirst />
+              <SortTh k="mcap" label="Mcap" sort={sort} onSort={setSort} num />
+              <SortTh k="ret" label="12M" sort={sort} onSort={setSort} title="Close to close over 12 months (exchange prices)" />
+            </tr>
+          </thead>
+          <tbody>
+            {stocks.map((s: MicrocapStockRow) => (
+              <tr key={s.ticker}>
+                <td>
+                  <a className="mm-co" href={tradingviewUrl(s.ticker, s.market)} target="_blank" rel="noopener noreferrer">
+                    {s.name}
+                  </a>
+                  <span className="mm-co-sub">
+                    {s.ticker}
+                    {s.market && s.market !== "NSE" ? <em>{s.market}</em> : null}
+                    <ReviewPlusButton ticker={s.ticker} />
+                    <a className="np-chip" href={napkinUrl(s.ticker)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
+                      NP
+                    </a>
+                  </span>
+                </td>
+                <IndustryCell sector={s.sector} industry={s.industry} />
+                <td className="num mm-muted">{cr(s.mcap_cr)}</td>
+                <td>
+                  <RetBar n={s.ret_1y} />
+                  <span className="mm-px" title={`Close on ${s.start_date} → close on ${s.end_date}`}>
+                    ₹{price(s.start_close)} → ₹{price(s.end_close)}
+                  </span>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {data.stocks.map((s: MicrocapStockRow) => {
-                return (
-                  <tr key={s.ticker}>
-                    <td className="mcs-co-cell">
-                      <a className="vx-co" href={tradingviewUrl(s.ticker, s.market)} target="_blank" rel="noopener noreferrer">
-                        {s.name}
-                      </a>
-                      <span className="vx-sub">
-                        {s.ticker}
-                        {s.market && s.market !== "NSE" ? <em>{s.market}</em> : null}
-                        <ReviewPlusButton ticker={s.ticker} />
-                        <a className="np-chip" href={napkinUrl(s.ticker)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
-                          NP
-                        </a>
-                      </span>
-                    </td>
-                    <IndustryCell sector={s.sector} industry={s.industry} />
-                    <td className="num">{cr(s.mcap_cr)}</td>
-                    <td className="num">
-                      <Ret n={s.ret_1y} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </table>
       )}
     </div>
   );
@@ -440,7 +595,8 @@ export function MicrocapSectorsPanel() {
     return () => window.clearTimeout(id);
   }, [commitCaps]);
 
-  const boardUrl = `/api/microcap?view=sectors&board=${encodeURIComponent(board)}&minN=${minN}&minMcap=${minMcapClamped}&maxMcap=${maxMcap}`;
+  // Median ranks sectors and industries: a few huge winners can’t carry a group that mostly fell.
+  const boardUrl = `/api/microcap?view=sectors&board=${encodeURIComponent(board)}&minN=${minN}&minMcap=${minMcapClamped}&maxMcap=${maxMcap}&agg=median`;
   const boardKey = `${boardUrl}#${reload}`;
   const boardLoading = loadedKey !== boardKey;
 
@@ -536,6 +692,7 @@ export function MicrocapSectorsPanel() {
           industries: inds,
           // Companies column = what "Show all" will list under the filter.
           n: inds.reduce((sum, i) => sum + i.n, 0),
+          up_n: inds.reduce((sum, i) => sum + i.up_n, 0),
           high: s.high && pick.has(s.high.industry) ? s.high : null,
           low: s.low && pick.has(s.low.industry) ? s.low : null,
         };
@@ -543,27 +700,10 @@ export function MicrocapSectorsPanel() {
       .filter((s) => s.industries.length > 0);
   }, [data, activeIndustries]);
 
-  /** Top tab: positive sectors (API rank) → each sector’s High industry. */
+  /** Top tab: sectors with a positive median (in rank order) → each sector’s High industry. */
   const topHighRows = useMemo(() => {
-    const rows: {
-      sector: string;
-      sector_ret: number;
-      industry: string;
-      avg_ret_1y: number;
-      n: number;
-    }[] = [];
-    for (const s of sectors) {
-      if (s.avg_ret_1y <= 0) continue;
-      const h = s.high;
-      if (!h) continue;
-      rows.push({
-        sector: s.sector,
-        sector_ret: s.avg_ret_1y,
-        industry: h.industry,
-        avg_ret_1y: h.avg_ret_1y,
-        n: h.n,
-      });
-    }
+    const rows: { sector: MicrocapSectorReturn; high: NonNullable<MicrocapSectorReturn["high"]> }[] = [];
+    for (const s of sectors) if (med(s) > 0 && s.high) rows.push({ sector: s, high: s.high });
     return rows;
   }, [sectors]);
 
@@ -572,227 +712,247 @@ export function MicrocapSectorsPanel() {
       ? `₹${minMcapClamped.toLocaleString("en-IN")}–${maxMcap.toLocaleString("en-IN")} Cr`
       : `≤ ₹${maxMcap.toLocaleString("en-IN")} Cr`;
 
+  const capInput = (value: string, set: (v: string) => void, label: string, placeholder: string) => (
+    <input
+      inputMode="numeric"
+      value={value}
+      onChange={(e) => set(e.target.value.replace(/[^\d.]/g, ""))}
+      onBlur={commitCaps}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commitCaps();
+          (e.target as HTMLInputElement).blur();
+        }
+      }}
+      placeholder={placeholder}
+      aria-label={label}
+      title="Applies on Enter or when you leave the field"
+    />
+  );
+
+  // The filter bar sticks under the app header; table headings stick under the bar.
+  const rootRef = useRef<HTMLElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = barRef.current;
+    const root = rootRef.current;
+    if (!bar || !root) return;
+    const ro = new ResizeObserver(() => root.style.setProperty("--mm-bar-h", `${bar.offsetHeight}px`));
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [panelTab]);
+
+  const status = [
+    data?.ok ? `${data.stocks_with_return.toLocaleString("en-IN")} companies` : "",
+    data?.ok ? (data.as_of ? `prices to ${data.as_of}` : "no prices stored yet — press Update prices") : "",
+    priceStatus.text,
+    boardError && data?.ok && !boardLoading ? `reload failed: ${boardError} (showing the last board)` : "",
+    boardLoading ? (data ? "updating…" : "computing…") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <section className="vx mcs">
-      <header className="vx-head mcs-head">
+    <section className="mm" ref={rootRef}>
+      <header className="mm-head">
         <div>
-          <span className="vx-eyebrow">
-            {board} · {mcapHint}
-          </span>
-          <h2 className="vx-title mcs-title">
-            Micro <span>Monopolies</span>
-          </h2>
+          <h2 className="mm-title">Micro Monopolies</h2>
+          <p className="mm-sub">
+            {board} board · {mcapHint} · 12-month return, median
+          </p>
+        </div>
+        <div className="mm-views" role="tablist" aria-label="Board, Top, or Portfolio">
+          {(
+            [
+              ["board", "Board"],
+              ["top", "Top"],
+              ["portfolio", "Portfolio"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              className={panelTab === id ? "on" : ""}
+              aria-selected={panelTab === id}
+              onClick={() => {
+                setPanelTab(id);
+                setSel(null);
+              }}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </header>
 
-      <div className="mcs-toolbar">
-        <label className="vx-field">
-          <span className="vx-label">View</span>
-          <div className="mcs-seg" role="group" aria-label="Board, Top, or Portfolio">
-            {(
-              [
-                ["board", "Board"],
-                ["top", "Top"],
-                ["portfolio", "Portfolio"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={panelTab === id ? "on" : ""}
-                aria-pressed={panelTab === id}
-                onClick={() => {
-                  setPanelTab(id);
-                  setSel(null);
-                }}
-              >
-                {label}
-              </button>
-            ))}
+      {panelTab !== "portfolio" ? (
+        <div className="mm-bar" ref={barRef}>
+          <div className="mm-filters">
+            <MultiPick
+              label="Industry"
+              allLabel="All industries"
+              values={activeIndustries}
+              onChange={setIndustries}
+              options={industryOptions}
+              searchable
+            />
+            <Seg
+              label="Board"
+              value={board}
+              onChange={setBoard}
+              options={BOARD_OPTS.map((e) => ({
+                ...e,
+                count: data?.ok ? data.board_counts?.[e.id] ?? 0 : undefined,
+              }))}
+            />
+            <div className="fb-pick mm-cap" role="group" aria-label="Market cap range in ₹ crore">
+              <span className="fb-k">Mcap ₹ Cr</span>
+              {capInput(minCap, setMinCap, "Minimum market cap in crore", "0")}
+              <span className="mm-cap-dash" aria-hidden>
+                –
+              </span>
+              {capInput(maxCap, setMaxCap, "Maximum market cap in crore", "1000")}
+            </div>
+            <label className="fb-pick" title="Industry needs this many companies with a return before it can be High or Low">
+              <span className="fb-k">Min companies</span>
+              <select value={minN} onChange={(e) => setMinN(Number(e.target.value))} aria-label="Minimum companies">
+                {MIN_N_OPTS.map((n) => (
+                  <option key={n} value={n}>
+                    {n}+
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
-        </label>
-        {panelTab !== "portfolio" ? (
-          <>
-        <div className="mcs-filter-row">
-          <MultiPick
-            label="Industry"
-            allLabel="All industries"
-            values={activeIndustries}
-            onChange={setIndustries}
-            options={industryOptions}
-            searchable
-          />
-          <Seg
-            label="Board"
-            value={board}
-            onChange={setBoard}
-            options={BOARD_OPTS.map((e) => ({
-              ...e,
-              count: data?.ok ? data.board_counts?.[e.id] ?? 0 : undefined,
-            }))}
-          />
+          <div className="mm-actions">
+            <span className="mm-status" aria-live="polite">
+              {status}
+            </span>
+            <button type="button" className="mm-btn" disabled={priceStatus.busy} onClick={() => void updatePrices()}>
+              {priceStatus.busy ? "Updating…" : "Update prices"}
+            </button>
+          </div>
         </div>
-        <label className="vx-field vx-field--inline">
-          <span className="vx-label">Min market cap</span>
-          <input
-            inputMode="numeric"
-            value={minCap}
-            onChange={(e) => setMinCap(e.target.value.replace(/[^\d.]/g, ""))}
-            onBlur={commitCaps}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                commitCaps();
-                (e.target as HTMLInputElement).blur();
-              }
-            }}
-            placeholder="₹ Cr"
-            aria-label="Minimum market cap in crore"
-            title="Applies on Enter or when you leave the field"
-          />
-        </label>
-        <label className="vx-field vx-field--inline">
-          <span className="vx-label">Max market cap</span>
-          <input
-            inputMode="numeric"
-            value={maxCap}
-            onChange={(e) => setMaxCap(e.target.value.replace(/[^\d.]/g, ""))}
-            onBlur={commitCaps}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                commitCaps();
-                (e.target as HTMLInputElement).blur();
-              }
-            }}
-            placeholder="₹ Cr"
-            aria-label="Maximum market cap in crore"
-            title="Applies on Enter or when you leave the field"
-          />
-        </label>
-        <label className="vx-field vx-field--inline" title="Industry needs this many companies with a return before it can be High or Low">
-          <span className="vx-label">Min companies</span>
-          <select value={minN} onChange={(e) => setMinN(Number(e.target.value))} aria-label="Minimum companies">
-            {MIN_N_OPTS.map((n) => (
-              <option key={n} value={n}>
-                {n}+
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="button" className="vx-btn" disabled={priceStatus.busy} onClick={() => void updatePrices()}>
-          Update prices
-        </button>
-        <span className="vx-hint mcs-meta">
-          {data?.ok ? `${mcapHint} · ${data.stocks_with_return.toLocaleString("en-IN")} names` : ""}
-          {data?.ok
-            ? data.as_of
-              ? ` · prices to ${data.as_of}`
-              : " · no prices stored yet — press Update prices"
-            : ""}
-          {priceStatus.text ? ` · ${priceStatus.text}` : ""}
-          {boardError && data?.ok && !boardLoading ? ` · reload failed: ${boardError} (showing the last board)` : ""}
-          {boardLoading ? (data ? " · updating…" : " · computing…") : ""}
-        </span>
-          </>
-        ) : null}
-      </div>
+      ) : null}
 
       {panelTab === "portfolio" ? (
         <PortfolioPanel />
       ) : !data ? (
-        <div className="vx-card vx-empty">Computing 12-month returns…</div>
+        <div className="mm-card mm-empty">Computing 12-month returns…</div>
       ) : !data.ok ? (
-        <div className="vx-card vx-empty vx-msg--err">
+        <div className="mm-card mm-empty mm-err">
           Could not load: {data.error}{" "}
           <button type="button" className="link-btn" onClick={() => setReload((n) => n + 1)}>
             Try again
           </button>
         </div>
       ) : !data.stocks_with_return ? (
-        <div className="vx-card vx-empty">{emptyReason(data)}</div>
+        <div className="mm-card mm-empty">{emptyReason(data)}</div>
       ) : panelTab === "top" ? (
         !topHighRows.length ? (
-          <div className="vx-card vx-empty">No positive sectors with a High industry in this band.</div>
+          <div className="mm-card mm-empty">No sector has a rising median with a High industry in this band.</div>
         ) : (
-          <>
-            <div className={`mcs-top${boardLoading ? " is-updating" : ""}`} aria-label="Top High industries by sector 12M">
-              <div className="mcs-top-head">
-                <span>Rank</span>
-                <span>High leaf · sector</span>
-                <span>12M</span>
-                <span>n</span>
-              </div>
-              <ol className="mcs-top-list">
-                {topHighRows.map((r, i) => {
-                  const next: Sel = {
-                    sector: r.sector,
-                    industry: r.industry,
-                    side: "top",
-                  };
+          <div className={`mm-card${boardLoading ? " is-updating" : ""}`} aria-label="Top High industries by sector 12M">
+            <table className="mm-tbl mm-top">
+              <colgroup>
+                <col className="mm-c-rank" />
+                <col />
+                <col className="mm-c-ret" />
+                <col className="mm-c-up" />
+                <col className="mm-c-sret" />
+                <col className="mm-c-n" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th className="num">#</th>
+                  <th title="Best industry of each sector with a rising median, in sector order">High industry</th>
+                  <th title="Median 12-month return of the industry’s companies">12M median</th>
+                  <th className="num" title="Share of the industry’s companies with a 12-month gain">Up</th>
+                  <th className="num" title="Median 12-month return of the whole sector">Sector 12M</th>
+                  <th className="num">Companies</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topHighRows.map(({ sector: s, high: h }, i) => {
+                  const next: Sel = { sector: s.sector, industry: h.industry, side: "top" };
                   const on = sameSel(sel, next);
                   return (
-                    <li key={`${r.sector}::${r.industry}`}>
-                      <button
-                        type="button"
-                        className={`mcs-top-row${on ? " on" : ""}`}
-                        onClick={() => pick(next)}
-                        title={`${r.industry} · High in ${r.sector} · ${pct(r.avg_ret_1y)} · sector ${pct(r.sector_ret)}`}
-                      >
-                        <span className="mcs-top-rank">{i + 1}</span>
-                        <span className="mcs-top-main">
-                          <strong title={r.industry}>{r.industry}</strong>
-                          <em>
-                            {r.sector} · sector{" "}
-                            <span className={r.sector_ret < 0 ? "down" : undefined}>{pct(r.sector_ret)}</span>
-                          </em>
-                        </span>
-                        <span className={`mcs-top-pct${r.avg_ret_1y < 0 ? " down" : ""}`}>{pct(r.avg_ret_1y)}</span>
-                        <span className="mcs-top-n">{r.n}</span>
-                      </button>
+                    <Fragment key={`${s.sector}::${h.industry}`}>
+                      <tr className={`mm-row mm-click${on ? " on" : ""}`} onClick={() => pick(next)}>
+                        <td className="num mm-rank">{i + 1}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className="mm-top-name"
+                            aria-pressed={on}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              pick(next);
+                            }}
+                            title={`${h.industry} · High in ${s.sector} · ${groupTitle(h)}`}
+                          >
+                            <strong>{h.industry}</strong>
+                            <small>{s.sector}</small>
+                          </button>
+                        </td>
+                        <td>
+                          <RetBar n={med(h)} title={groupTitle(h)} />
+                        </td>
+                        <td className="num">
+                          <UpShare up={h.up_n} n={h.n} />
+                        </td>
+                        <td className="num" title={groupTitle(s)}>
+                          <Ret n={med(s)} />
+                        </td>
+                        <td className="num mm-muted">{h.n}</td>
+                      </tr>
                       {on ? (
-                        <StocksBelow
-                          sel={sel!}
-                          board={board}
-                          minN={minN}
-                          minMcap={minMcapClamped}
-                          maxMcap={maxMcap}
-                          industries={activeIndustries}
-                          onClose={() => setSel(null)}
-                        />
+                        <tr className="mm-list">
+                          <td colSpan={6}>
+                            <StocksBelow
+                              sel={sel!}
+                              board={board}
+                              minN={minN}
+                              minMcap={minMcapClamped}
+                              maxMcap={maxMcap}
+                              industries={activeIndustries}
+                              onClose={() => setSel(null)}
+                            />
+                          </td>
+                        </tr>
                       ) : null}
-                    </li>
+                    </Fragment>
                   );
                 })}
-              </ol>
-            </div>
-          </>
+              </tbody>
+            </table>
+          </div>
         )
       ) : !sectors.length ? (
-        <div className="vx-card vx-empty">No sectors match.</div>
+        <div className="mm-card mm-empty">No sectors match.</div>
       ) : (
-        <>
-          <div className={boardLoading ? "mcs-tbl-wrap is-updating" : "mcs-tbl-wrap"}>
-            <SectorTable
-              sectors={sectors}
-              sel={sel}
-              onPick={pick}
-              list={
-                sel ? (
-                  <StocksBelow
-                    sel={sel}
-                    board={board}
-                    minN={minN}
-                    minMcap={minMcapClamped}
-                    maxMcap={maxMcap}
-                    industries={activeIndustries}
-                    onClose={() => setSel(null)}
-                  />
-                ) : null
-              }
-            />
-          </div>
-        </>
+        <div className={boardLoading ? "is-updating" : undefined}>
+          <SectorTable
+            sectors={sectors}
+            sel={sel}
+            onPick={pick}
+            list={
+              sel ? (
+                <StocksBelow
+                  sel={sel}
+                  board={board}
+                  minN={minN}
+                  minMcap={minMcapClamped}
+                  maxMcap={maxMcap}
+                  industries={activeIndustries}
+                  onClose={() => setSel(null)}
+                />
+              ) : null
+            }
+          />
+        </div>
       )}
     </section>
   );

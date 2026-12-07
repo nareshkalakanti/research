@@ -207,7 +207,12 @@ function microcapUniverse(
         ? { ok: false, reason: "no_prices" }
         : !checked
           ? { ok: false, reason: "unchecked" }
-          : checkedReturn12m(s.bars, histories.get(exchangeOf(c.market))!.trades(c.ticker), asOf, s.corrected);
+          : (() => {
+              const h = histories.get(exchangeOf(c.market))!;
+              // Thin-trading cut on Main only: SME shares trade in big lots and skip days normally.
+              const openDays = board === "Main" ? (from: string, to: string) => h.openDays(from, to) : undefined;
+              return checkedReturn12m(s.bars, h.trades(c.ticker), asOf, s.corrected, openDays);
+            })();
     return { ...c, result };
   });
   return { asOf: asOf || null, names, unclassified, boardCounts, exchangeGap };

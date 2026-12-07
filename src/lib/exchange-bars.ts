@@ -185,6 +185,8 @@ export type ExchangeHistory = {
   firstGap(from: string, to: string): string | null;
   /** Trades of a symbol, oldest first, following renames (BSE code, NSE ISIN). */
   trades(symbol: string): Trade[];
+  /** Days with a trading file in (from, to]. */
+  openDays(from: string, to: string): number;
 };
 
 type Loaded = { stamp: string; history: ExchangeHistory };
@@ -217,6 +219,7 @@ export function loadExchangeHistory(ex: Exchange): ExchangeHistory {
       (byId.get(idOf(r)) ?? byId.set(idOf(r), []).get(idOf(r))!).push(r);
     }
 
+    const open = [...known].filter(([, traded]) => traded).map(([day]) => day).sort();
     const history: ExchangeHistory = {
       lastDay: [...known].reduce((m, [day, traded]) => (traded && day > m ? day : m), ""),
       firstGap(from, to) {
@@ -229,6 +232,11 @@ export function loadExchangeHistory(ex: Exchange): ExchangeHistory {
         for (const id of new Set(own.map(idOf))) for (const r of byId.get(id)!) byDay.set(r.day, r.close);
         for (const r of own) byDay.set(r.day, r.close);
         return [...byDay].sort((a, b) => a[0].localeCompare(b[0])).map(([date, close]) => ({ date, close }));
+      },
+      openDays(from, to) {
+        let n = 0;
+        for (const d of open) if (d > from && d <= to) n++;
+        return n;
       },
     };
     cache.set(ex, { stamp, history });
