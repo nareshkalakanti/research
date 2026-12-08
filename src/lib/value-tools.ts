@@ -1132,6 +1132,7 @@ export async function fillValueQuality(onProgress: (done: number, total: number,
     done++;
     onProgress(done, Math.max(total, done), filled);
   }
+
   return {
     tried: done,
     filled,
@@ -1267,6 +1268,12 @@ export const VAL = {
    */
   peMin: 2,
   peMax: 300,
+  /** Today's EPS outside this multiple of the company's usual EPS = one-off profit or collapse: not scored. */
+  epsSwingMax: 3,
+  /** Usual (median) EPS below ₹0.10: P/E is noise. */
+  epsMin: 0.1,
+  /** Quarterly EPS below ₹0.50 is too rounded to work out the share count: use the annual EPS. */
+  quarterEpsMin: 0.5,
 } as const;
 export type ValVerdict = "under" | "fair" | "over";
 export type ValDistKey = "extreme_under" | "under" | "fair" | "over" | "extreme_over";
@@ -1281,8 +1288,13 @@ export type ValSector = {
   over_pct: number;
   stocks: ValStock[];
 };
+export type ValSkipReason = "no_results" | "no_prices" | "short_history" | "no_eps_now" | "pe_range" | "eps_swing" | "tiny_eps";
 export type ValDistribution = {
   analyzed: number;
+  /** Companies in the Value universe (scored + skipped). */
+  universe: number;
+  /** Why the others were not scored. */
+  skipped: Record<ValSkipReason, number>;
   buckets: Array<{ key: ValDistKey; label: string; n: number }>;
 };
 export type ValMcapSegment = {
@@ -1398,12 +1410,12 @@ export async function buildSectorValuation(opts?: {
     .filter((r): r is NonNullable<typeof r> => !!r && !!r.industry);
   const per = await runConcurrent(valRows, 8, async (r) => {
     const a = annual.get(r.t) as { dates: string[]; eps: Array<number | null>; sales?: Array<number | null> } | undefined;
-    if (!a || !r.industry || isRightsOrPartlyPaid(r.t, r.name)) return null;
+    if (!a) return { skip: "no_results" as const };
     try {
       const bars = await rotationCloses(r.t, r.market || "NSE", years);
-      if (bars.length < 200) return null;
+      if (bars.length < 200) return { skip: "no_prices" as const };
       const last = bars[bars.length - 1]!;
-      if (Date.now() - Date.parse(`${last.date}T12:00:00Z`) > VAL.priceMaxAgeDays * dayMs) return null;
+      if (Date.now() - Date.parse(`${last.date}T12:00:00Z`) > VAL.priceMaxAgeDays * dayMs) return { skip: "no_prices" as const };
       if (!asOf || last.date > asOf) asOf = last.date;
       // Last close on/before the date, and not from before a hole in the history.
       const priceOn = (date: string) => {
@@ -1421,18 +1433,30 @@ export async function buildSectorValuation(opts?: {
       const months = new Map<string, number>();
       for (const d of a.dates) months.set(d.slice(5, 7), (months.get(d.slice(5, 7)) ?? 0) + 1);
       const main = [...months].sort((x, y) => y[1] - x[1])[0]?.[0];
-      const pes: number[] = [];
+      const pes: Array<{ pe: number; eps: number }> = [];
       a.dates.forEach((d, i) => {
         if (d.slice(5, 7) !== main) return;
+        // A year that is not ~12 months long (financial year changed: Nestlé's 15-month 2024) skews EPS.
+        if (i > 0) {
+          const gap = (Date.parse(`${d.slice(0, 10)}T00:00:00Z`) - Date.parse(`${a.dates[i - 1]!.slice(0, 10)}T00:00:00Z`)) / dayMs;
+          if (gap < 330 || gap > 400) return;
+        }
         const e = a.eps[i];
         if (e == null || e <= 0) return;
         const p = priceOn(d);
         if (p == null) return;
         const pe = p / e;
-        if (pe >= VAL.peMin && pe <= VAL.peMax) pes.push(pe);
+        if (pe >= VAL.peMin && pe <= VAL.peMax) pes.push({ pe, eps: e });
       });
-      const hist = pes.slice(-VAL.years);
-      if (hist.length < VAL.minYears) return null;
+      const histRows = pes.slice(-VAL.years);
+      if (histRows.length < VAL.minYears) return { skip: "short_history" as const };
+      const hist = histRows.map((h) => h.pe);
+      const epsSorted = histRows.map((h) => h.eps).sort((x, y) => x - y);
+      const usualEps =
+        epsSorted.length % 2
+          ? epsSorted[epsSorted.length >> 1]!
+          : (epsSorted[epsSorted.length / 2 - 1]! + epsSorted[epsSorted.length / 2]!) / 2;
+      if (usualEps < VAL.epsMin) return { skip: "tiny_eps" as const };
       const sorted = [...hist].sort((x, y) => x - y);
       const med = sorted.length % 2 ? sorted[sorted.length >> 1]! : (sorted[sorted.length / 2 - 1]! + sorted[sorted.length / 2]!) / 2;
       // Today's EPS — split-safe and checked against the annual sales.
@@ -1457,8 +1481,12 @@ export async function buildSectorValuation(opts?: {
         const ttmProfit = qs.reduce((t, q) => t + (q.netIncome as number), 0);
         const latest = qs[qs.length - 1]!;
         // Today's share count from the latest result: EPS from before a split can't mix in.
+        // Small quarterly EPS is too rounded (0.02 could be 0.024) to give the share count.
         const shares =
-          latest.eps != null && latest.eps !== 0 && latest.netIncome != null && latest.netIncome / latest.eps > 0
+          latest.eps != null &&
+          Math.abs(latest.eps) >= VAL.quarterEpsMin &&
+          latest.netIncome != null &&
+          latest.netIncome / latest.eps > 0
             ? latest.netIncome / latest.eps
             : null;
         const fit = ttmSales / lastAnnSales;
@@ -1474,12 +1502,15 @@ export async function buildSectorValuation(opts?: {
           break;
         }
       }
-      if (epsNow == null || epsNow <= 0 || med <= 0) return null;
+      if (epsNow == null || epsNow <= 0 || med <= 0) return { skip: "no_eps_now" as const };
+      // One-off profit or a collapse in earnings: the P/E says nothing about price.
+      if (epsNow > usualEps * VAL.epsSwingMax || epsNow < usualEps / VAL.epsSwingMax) return { skip: "eps_swing" as const };
       const pe = last.close / epsNow;
-      if (pe < VAL.peMin || pe > VAL.peMax) return null;
+      if (pe < VAL.peMin || pe > VAL.peMax) return { skip: "pe_range" as const };
       const ratio = pe / med;
       const verdict: ValVerdict = ratio < 1 - VAL.band ? "under" : ratio > 1 + VAL.band ? "over" : "fair";
       return {
+        skip: null,
         industry: r.industry,
         mcap: r.mcap,
         s: {
@@ -1492,9 +1523,18 @@ export async function buildSectorValuation(opts?: {
         },
       };
     } catch {
-      return null;
+      return { skip: "no_prices" as const };
     }
   });
+  const skipped: Record<ValSkipReason, number> = {
+    no_results: 0,
+    no_prices: 0,
+    short_history: 0,
+    no_eps_now: 0,
+    pe_range: 0,
+    eps_swing: 0,
+    tiny_eps: 0,
+  };
   const by = new Map<string, ValSector>();
   for (const r of valRows) {
     if (!r.industry) continue;
@@ -1506,6 +1546,10 @@ export async function buildSectorValuation(opts?: {
   for (const b of VAL_MCAP_BANDS) mcapAcc.set(b.key, { n: 0, under: 0, over: 0 });
   for (const p of per) {
     if (!p) continue;
+    if (p.skip) {
+      skipped[p.skip]++;
+      continue;
+    }
     const e = by.get(p.industry)!;
     e.scored++;
     if (p.s.verdict === "under") e.under++;
@@ -1539,6 +1583,8 @@ export async function buildSectorValuation(opts?: {
   const order: ValDistKey[] = ["extreme_under", "under", "fair", "over", "extreme_over"];
   const distribution: ValDistribution = {
     analyzed: order.reduce((a, k) => a + counts[k], 0),
+    universe: valRows.length,
+    skipped,
     buckets: order.map((key) => ({ key, label: VAL_DIST_LABELS[key], n: counts[key] })),
   };
   const mcap_segments: ValMcapSegment[] = VAL_MCAP_BANDS.map((b) => {

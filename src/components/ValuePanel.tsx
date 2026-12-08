@@ -1574,7 +1574,29 @@ function CycleView({
 // ---- Sector valuation (distribution + mcap segment graphs) ------------------------------------
 
 type ValDistBucket = { key: string; label: string; n: number };
-type ValDistribution = { analyzed: number; buckets: ValDistBucket[] };
+type ValSkipReason = "no_results" | "no_prices" | "short_history" | "no_eps_now" | "pe_range" | "eps_swing" | "tiny_eps";
+type ValDistribution = { analyzed: number; universe?: number; skipped?: Partial<Record<ValSkipReason, number>>; buckets: ValDistBucket[] };
+
+const VAL_SKIP_LABEL: Record<ValSkipReason, string> = {
+  no_results: "no annual results saved",
+  no_prices: "no recent prices",
+  short_history: "under 3 year-end P/Es in 5 years",
+  no_eps_now: "loss or no current EPS",
+  eps_swing: "one-off profit or earnings collapse (EPS 3× above or below usual)",
+  tiny_eps: "EPS under ₹0.10",
+  pe_range: "P/E under 2 or over 300",
+};
+
+/** "Scored 1,787 of 5,466" hover: why the rest were left out. */
+function valSkipTitle(dist: ValDistribution): string | undefined {
+  const sk = dist.skipped;
+  if (!sk) return undefined;
+  const lines = (Object.keys(VAL_SKIP_LABEL) as ValSkipReason[])
+    .filter((k) => (sk[k] ?? 0) > 0)
+    .sort((x, y) => (sk[y] ?? 0) - (sk[x] ?? 0))
+    .map((k) => `${(sk[k] ?? 0).toLocaleString("en-IN")} · ${VAL_SKIP_LABEL[k]}`);
+  return lines.length ? `Not scored:\n${lines.join("\n")}` : undefined;
+}
 type ValMcapSegment = { key: string; label: string; n: number; under_pct: number; over_pct: number };
 
 function fmtPct1(n: number): string {
@@ -1588,10 +1610,8 @@ function ValuationGraphs({
   dist: ValDistribution | null;
   segments: ValMcapSegment[] | null;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const maxN = Math.max(1, ...(dist?.buckets.map((b) => b.n) ?? [1]));
-  const maxUnder = Math.max(1, ...(segments?.map((s) => s.under_pct) ?? [1]));
-  const maxOver = Math.max(1, ...(segments?.map((s) => s.over_pct) ?? [1]));
   return (
     <div className={`vx-card vx-vgraph${open ? " vx-vgraph--open" : ""}`}>
       <button
@@ -1613,8 +1633,9 @@ function ValuationGraphs({
           <div className="vx-vdist">
             <div className="vx-vdist-head">
               <h3 className="vx-vdist-title">Valuation Distribution</h3>
-              <span className="vx-vdist-badge">
-                Scored: {(dist?.analyzed ?? 0).toLocaleString("en-IN")}
+              <span className="vx-vdist-badge" title={dist ? valSkipTitle(dist) : undefined}>
+                Scored {(dist?.analyzed ?? 0).toLocaleString("en-IN")}
+                {dist?.universe ? ` of ${dist.universe.toLocaleString("en-IN")}` : ""}
               </span>
             </div>
             {!dist ? (
@@ -1650,7 +1671,7 @@ function ValuationGraphs({
                       <span className="vx-vdist-track" aria-hidden>
                         <span
                           className="vx-vdist-fill"
-                          style={{ width: `${Math.max(s.under_pct ? 3 : 0, (s.under_pct / maxUnder) * 100)}%` }}
+                          style={{ width: `${Math.min(100, s.under_pct)}%` }}
                         />
                       </span>
                       <span className="vx-vdist-n">{fmtPct1(s.under_pct)}</span>
@@ -1671,7 +1692,7 @@ function ValuationGraphs({
                       <span className="vx-vdist-track" aria-hidden>
                         <span
                           className="vx-vdist-fill"
-                          style={{ width: `${Math.max(s.over_pct ? 3 : 0, (s.over_pct / maxOver) * 100)}%` }}
+                          style={{ width: `${Math.min(100, s.over_pct)}%` }}
                         />
                       </span>
                       <span className="vx-vdist-n">{fmtPct1(s.over_pct)}</span>

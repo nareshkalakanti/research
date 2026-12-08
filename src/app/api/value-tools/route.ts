@@ -55,8 +55,15 @@ export async function GET(req: NextRequest) {
   }
   try {
     if (kind === "valuation") {
+      // The page shows the market-wide graphs only: the per-industry company lists are not sent.
       const data = await buildSectorValuation({ fresh: req.nextUrl.searchParams.get("fresh") === "1" });
-      return NextResponse.json({ ok: true, rules: VAL, ...data });
+      return NextResponse.json({
+        ok: true,
+        rules: VAL,
+        as_of: data.as_of,
+        distribution: data.distribution,
+        mcap_segments: data.mcap_segments,
+      });
     }
     if (kind === "cycle") {
       const data = await buildIndustryCycle({ fresh: req.nextUrl.searchParams.get("fresh") === "1" });
