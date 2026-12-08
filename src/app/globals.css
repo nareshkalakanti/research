@@ -28020,8 +28020,19 @@ html[data-theme="light"] .vx-suggest { background: var(--surface, #fff); box-sha
 
 
 /* Analyst page — search row + table, neutral */
+/* Analyst: one card. Title · search · status and actions in the header bar;
+   nothing pinned, so the table never slides under the search. */
+.an-card { overflow: visible; }
+.an-card .vx-scroll { border-radius: 0 0 inherit inherit; }
+.an-head { align-items: center; gap: 10px 16px; padding: 14px 18px 12px; border-bottom: 1px solid var(--vx-line); }
+.an-head .vx-label--title { margin: 0; white-space: nowrap; }
+.an-search { flex: 1 1 320px; max-width: 460px; }
 .an-search .vx-add { margin: 0; }
+.an-search .vx-field { margin: 0; position: relative; }
+.an-search input { height: 36px; }
 .an-search .vx-suggest button.on { background: color-mix(in srgb, var(--ink, #0f172a) 7%, transparent); }
+.an-head .vx-table-actions { margin-left: auto; }
+.an-msg { margin: 0; padding: 8px 18px; border-bottom: 1px solid var(--vx-line); }
 .an-clear { color: var(--muted); font-size: 12.5px; }
 .an-clear:hover { color: var(--danger); }
 

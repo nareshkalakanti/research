@@ -55,19 +55,20 @@ export async function GET(req: Request) {
   }
 }
 
-/** POST {add: string[]} · {remove: ticker} · {clear: true} · {score: true} (start background scoring) · optional {bag}. */
+/** POST {add: string[]} · {remove: ticker} · {clear: true} · {score: true} (start background scoring; `all: true` re-scores every stock from Screener) · optional {bag}. */
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as {
     add?: string[];
     remove?: string;
     clear?: boolean;
     score?: boolean;
+    all?: boolean;
     bag?: string;
   };
   const bag = bagOf(req, body.bag);
   try {
     if (body.score) {
-      return NextResponse.json({ ok: true, bag, ...startReviewScoring(bag) });
+      return NextResponse.json({ ok: true, bag, ...startReviewScoring(bag, { all: !!body.all }) });
     }
     if (body.clear) {
       removeFromReview(null, bag);

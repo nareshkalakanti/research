@@ -1166,6 +1166,7 @@ const scoreJobs = new Map<ReviewBag, Promise<void>>();
 function kickScoreJob(
   bag: ReviewBag,
   need: Array<{ ticker: string; market: string }>,
+  opts?: { force?: boolean },
 ): void {
   if (!need.length || scoreJobs.has(bag)) return;
   const job = (async () => {
@@ -1176,7 +1177,8 @@ function kickScoreJob(
     };
     await runConcurrent(need, 6, async ({ ticker, market }) => {
       try {
-        await cachedScore(ticker, market, ctx);
+        // Forced (Refresh): re-read Screener; the saved score stays on show until the new one replaces it.
+        await cachedScore(ticker, market, ctx, { force: opts?.force });
       } catch {
         /* next poll retries via empty TTL */
       }
@@ -1407,11 +1409,18 @@ export async function buildReview(opts?: {
 /**
  * "Score now" on a review list: score, in the background, every stock without a current score
  * (never scored or past its refresh time). Saved to portfolio_scores as each finishes.
+ * `all` (Refresh): every stock, re-read from Screener (about 2 pages a stock).
  */
-export function startReviewScoring(bag: ReviewBag = PORTFOLIO_BAG): { started: number; running: boolean } {
+export function startReviewScoring(
+  bag: ReviewBag = PORTFOLIO_BAG,
+  opts?: { all?: boolean },
+): { started: number; running: boolean } {
+  // A job already running keeps going; Refresh does not start a second one on top.
+  if (opts?.all && scoreJobs.has(bag)) return { started: 0, running: true };
   const scan = new Map(buildScannerData().rows.map((r) => [r.t.toUpperCase(), r.market]));
-  const need = tickersNeedingScore(listReviewTickers(bag)).map((t) => ({ ticker: t, market: scan.get(t) ?? "NSE" }));
-  kickScoreJob(bag, need);
+  const list = listReviewTickers(bag);
+  const need = (opts?.all ? list : tickersNeedingScore(list)).map((t) => ({ ticker: t, market: scan.get(t) ?? "NSE" }));
+  kickScoreJob(bag, need, { force: opts?.all });
   return { started: need.length, running: scoreJobs.has(bag) };
 }
 

@@ -111,7 +111,11 @@ export function parseCompanyMeta(html: string): { warehouseId: string | null; in
 }
 
 /** Own row (by ticker in the company link) and the Median row of the peers table. */
-export function parsePeersTable(html: string, ticker: string): Omit<ScreenerPeers, "industry"> | null {
+export function parsePeersTable(
+  html: string,
+  ticker: string,
+  companyId?: string | null,
+): Omit<ScreenerPeers, "industry"> | null {
   const heads = [...html.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => text(m[1]!).toLowerCase());
   // Headings carry a unit and a tooltip ("Rs. CMP / BV Price to book value").
   const pbCol = heads.findIndex((h) => h.includes("cmp / bv") || h.includes("price to book"));
@@ -120,18 +124,20 @@ export function parsePeersTable(html: string, ticker: string): Omit<ScreenerPeer
   const t = ticker.toUpperCase();
   // The company link spells the ticker as-is, HTML-escaped (ARE&amp;M) or URL-encoded (ARE%26M).
   const spellings = [t, t.replace(/&/g, "&amp;"), encodeURIComponent(t)].map((x) => `/COMPANY/${x.toUpperCase()}/`);
-  const isOwn = (raw: string) => {
+  // The own row is not always linked (Petronet): match the page's company id too.
+  const isOwn = (attrs: string, raw: string) => {
+    if (companyId && attrs.includes(`data-row-company-id="${companyId}"`)) return true;
     const up = raw.toUpperCase();
     return spellings.some((x) => up.includes(x));
   };
   let own: string[] | null = null;
   let median: string[] | null = null;
-  for (const tr of html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)) {
-    const raw = tr[1]!;
+  for (const tr of html.matchAll(/<tr([^>]*)>([\s\S]*?)<\/tr>/g)) {
+    const raw = tr[2]!;
     const cells = [...raw.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => text(m[1]!));
     if (!cells.length) continue;
     if (cells.slice(0, 2).some((c) => /^median/i.test(c))) median = cells;
-    else if (isOwn(raw)) own = cells;
+    else if (isOwn(tr[1]!, raw)) own = cells;
   }
   if (!median) return null;
   // Rows can have fewer cells than headings (merged name / note cells), but the
@@ -180,19 +186,25 @@ export function peersSection(html: string): string | null {
  */
 export function rememberPeersFromHtml(ticker: string, html: string): boolean {
   const t = ticker.trim().toUpperCase();
-  const section = t && html ? peersSection(html) : null;
-  if (!section) return false;
+  if (!t || !html) return false;
+  const section = peersSection(html);
   const prev = readRow(t);
   const meta = parseCompanyMeta(html);
   const industry = meta.industry ?? prev?.industry ?? null;
   const base = { ticker: t, warehouse_id: meta.warehouseId ?? prev?.warehouse_id ?? null, industry, blocked_until: null };
+  // No peer table on Screener (Sylvan Ply): note it, so the page is not re-fetched for it before a day.
+  if (!section) {
+    writeRow({ ...base, peers_json: prev?.peers_json ?? null, fetched_at: new Date().toISOString() });
+    return false;
+  }
   if (peersTableLacksColumns(section)) {
     const now = new Date().toISOString();
     writeRow({ ticker: COLUMNS_MARK, warehouse_id: null, industry: null, peers_json: null, fetched_at: now, blocked_until: null });
     writeRow({ ...base, peers_json: null, fetched_at: now });
     return false;
   }
-  const parsed = parsePeersTable(section, t);
+  const companyId = html.match(/data-company-id="(\d+)"/)?.[1] ?? null;
+  const parsed = parsePeersTable(section, t, companyId);
   if (parsed) withDb((db) => db.prepare(`DELETE FROM screener_peers_cache WHERE ticker = ?`).run(COLUMNS_MARK));
   writeRow({
     ...base,

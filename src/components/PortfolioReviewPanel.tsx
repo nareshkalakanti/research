@@ -353,87 +353,78 @@ export function PortfolioReviewPanel({
 
   return (
     <>
-      <div className="vx-card vx-filters an-search">
-        <form
-          className="vx-add"
-          onSubmit={(e) => {
-            e.preventDefault();
-            // Enter adds the highlighted suggestion; with none, the typed code(s).
-            const h = showSuggest ? suggestions[hi] : null;
-            if (h) void pick(h);
-            else if (q.trim()) void add([q]);
-          }}
-        >
-          <label className="vx-field vx-field--grow">
-            <span className="vx-label">Add a stock</span>
-            <input
-              value={q}
-              onChange={(e) => {
-                setQ(e.target.value);
-                setHi(0);
-              }}
-              onFocus={() => setFocused(true)}
-              // Delay so a click on a suggestion lands before the list closes.
-              onBlur={() => window.setTimeout(() => setFocused(false), 150)}
-              onKeyDown={(e) => {
-                if (!showSuggest) return;
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  setHi((i) => (i + 1) % suggestions.length);
-                } else if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setHi((i) => (i - 1 + suggestions.length) % suggestions.length);
-                } else if (e.key === "Escape") {
-                  setFocused(false);
-                }
-              }}
-              disabled={busy}
-              placeholder="Name or code — Reliance, TCS, 500325"
-              autoComplete="off"
-              role="combobox"
-              aria-expanded={showSuggest}
-              aria-controls={listId}
-            />
-            {showSuggest ? (
-              <ul className="vx-suggest" role="listbox" id={listId}>
-                {suggestions.map((r, i) => (
-                  <li key={r.t}>
-                    <button
-                      type="button"
-                      className={i === hi ? "on" : undefined}
-                      role="option"
-                      aria-selected={i === hi}
-                      onMouseEnter={() => setHi(i)}
-                      onClick={() => void pick(r)}
-                    >
-                      <strong>{r.name}</strong>
-                      <span>
-                        {r.t} · {r.market}
-                        {r.mcap ? ` · ₹${Math.round(r.mcap).toLocaleString("en-IN")} Cr` : ""}
-                        {inList.has(r.t) ? " · in your list" : ""}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </label>
-        </form>
-        {msg ? <p className="vx-hint vx-add-msg">{msg}</p> : null}
-        {pausedUntil && rows?.some((r) => r.rating === "No data") ? (
-          <p className="vx-hint vx-add-msg">
-            Paused until{" "}
-            {new Date(pausedUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} — stocks showing
-            “No data” are scored after that (use Refresh at the top).
-          </p>
-        ) : null}
-      </div>
-
-      <div className="vx-card vx-table-card">
-        <div className="vx-table-head">
+      <div className="vx-card vx-table-card an-card">
+        <div className="vx-table-head an-head">
           <span className="vx-label vx-label--title">
             Stocks{rows?.length ? <span className="vx-hint"> · {rows.length}</span> : null}
           </span>
+          <div className="an-search">
+          <form
+            className="vx-add"
+            onSubmit={(e) => {
+              e.preventDefault();
+              // Enter adds the highlighted suggestion; with none, the typed code(s).
+              const h = showSuggest ? suggestions[hi] : null;
+              if (h) void pick(h);
+              else if (q.trim()) void add([q]);
+            }}
+          >
+            <label className="vx-field vx-field--grow">
+              <input
+                value={q}
+                onChange={(e) => {
+                  setQ(e.target.value);
+                  setHi(0);
+                }}
+                onFocus={() => setFocused(true)}
+                // Delay so a click on a suggestion lands before the list closes.
+                onBlur={() => window.setTimeout(() => setFocused(false), 150)}
+                onKeyDown={(e) => {
+                  if (!showSuggest) return;
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setHi((i) => (i + 1) % suggestions.length);
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setHi((i) => (i - 1 + suggestions.length) % suggestions.length);
+                  } else if (e.key === "Escape") {
+                    setFocused(false);
+                  }
+                }}
+                disabled={busy}
+                placeholder="Add a stock: name or code (Reliance, TCS, 500325)"
+                aria-label="Add a stock"
+                autoComplete="off"
+                role="combobox"
+                aria-expanded={showSuggest}
+                aria-controls={listId}
+              />
+              {showSuggest ? (
+                <ul className="vx-suggest" role="listbox" id={listId}>
+                  {suggestions.map((r, i) => (
+                    <li key={r.t}>
+                      <button
+                        type="button"
+                        className={i === hi ? "on" : undefined}
+                        role="option"
+                        aria-selected={i === hi}
+                        onMouseEnter={() => setHi(i)}
+                        onClick={() => void pick(r)}
+                      >
+                        <strong>{r.name}</strong>
+                        <span>
+                          {r.t} · {r.market}
+                          {r.mcap ? ` · ₹${Math.round(r.mcap).toLocaleString("en-IN")} Cr` : ""}
+                          {inList.has(r.t) ? " · in your list" : ""}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </label>
+          </form>
+          </div>
           <div className="vx-table-actions">
             {rows?.length ? (
               <span className="vx-hint">
@@ -451,14 +442,14 @@ export function PortfolioReviewPanel({
               type="button"
               className="vx-btn"
               disabled={busy || scoring || !rows?.length}
-              title="Score again"
+              title="Re-read every stock from Screener and score it again (about 2 Screener pages a stock). Scores shown stay until each new one is in."
               onClick={async () => {
                 setBusy(true);
                 try {
-                  const j = (await post({ score: true })) as { ok?: boolean; started?: number; running?: boolean; error?: string };
+                  const j = (await post({ score: true, all: true })) as { ok?: boolean; started?: number; running?: boolean; error?: string };
                   if (j.ok === false) throw new Error(j.error);
                   setScoring(!!j.running);
-                  setMsg(j.started ? `Scoring ${j.started} in the background` : "Every score is current");
+                  setMsg(j.started ? `Refreshing ${j.started} from Screener` : "Already scoring, try again when it finishes");
                 } catch (e) {
                   setMsg(e instanceof Error ? e.message : String(e));
                 } finally {
@@ -466,7 +457,7 @@ export function PortfolioReviewPanel({
                 }
               }}
             >
-              {scoring ? "Scoring…" : "Score now"}
+              {scoring ? "Scoring…" : "Refresh"}
             </button>
             {rows?.length ? (
               <button
@@ -484,6 +475,14 @@ export function PortfolioReviewPanel({
             ) : null}
           </div>
         </div>
+        {msg ? <p className="vx-hint an-msg">{msg}</p> : null}
+        {pausedUntil && rows?.some((r) => r.rating === "No data") ? (
+          <p className="vx-hint an-msg">
+            Paused until{" "}
+            {new Date(pausedUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} — stocks showing
+            “No data” are scored after that (or use Refresh).
+          </p>
+        ) : null}
         <div className="vx-scroll">
           <table className="vx-table">
             <thead>
