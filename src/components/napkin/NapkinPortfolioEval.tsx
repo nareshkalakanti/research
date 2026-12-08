@@ -7,7 +7,7 @@ import { checkBubbleTone, finalRatingTone, tablePillTone } from "@/lib/review-sc
 
 /**
  * Evaluation on Napkin (second row, below Score /20):
- * Fundamental /6 · Management /5 · Quality /11 · Valuation (−4…+6 cell, /6 drawer) · Total /17.
+ * Fundamental /6 · Management /5 · Quality /11 · Valuation (−5…+6 cell, /6 drawer) · Total /17.
  * Matches Portfolio review labels, drawer score, and checklist layout.
  * Pill colours from screenshot gold (`review-score-tone`).
  */
@@ -40,7 +40,7 @@ type EvalRow = {
 
 type DrawerKind = "fundamental" | "management" | "quality" | "valuation";
 
-/** Same labels / max as Portfolio review (drawer uses /6; cell shows −4…+6). */
+/** Same labels / max as Portfolio review (drawer uses /6; cell shows −5…+6). */
 const DRAWER: Record<
   DrawerKind,
   { title: string; label: string; max: number; }
@@ -260,7 +260,7 @@ export function NapkinPortfolioEval({
                           type="button"
                           className={`vx-score vx-score--val vx-score--${tablePillTone(row.valuation, row.v_scored > 0)}`}
                           onClick={() => row.v_scored > 0 && setDrawer("valuation")}
-                          title="Valuation checklist · −4…+6"
+                          title="Valuation checklist · −5…+6"
                         >
                           {row.v_scored ? row.valuation : "—"}
                         </button>

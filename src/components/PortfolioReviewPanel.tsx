@@ -583,7 +583,7 @@ export function PortfolioReviewPanel({
                           type="button"
                           className={`vx-score vx-score--val vx-score--${tablePillTone(r.valuation, r.v_scored > 0)}`}
                           onClick={() => setDrawer({ row: r, kind: "valuation" })}
-                          title="Valuation checklist · −4…+6"
+                          title="Valuation checklist · −5…+6"
                         >
                           {r.v_scored ? r.valuation : "—"}
                         </button>
