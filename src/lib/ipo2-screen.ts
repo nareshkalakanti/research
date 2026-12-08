@@ -16,7 +16,18 @@ import { loadMetricsMap } from "./metrics";
 import { fillCandlesInBackground, igniteBar, savedCandles, type Ignite } from "./momentum-money";
 import { fetchNiftyDailyBars } from "./ohlc";
 import { fetchNseMainEquityList, fetchNseSmeEquityList, isNseRightsEntitlement } from "./nse-equity-lists";
-import { cachedRotationCloses, onRotationBarsRefreshed, rotationBarsRefreshing, rotationCloses, type Close } from "./rotation-bars";
+import {
+  cachedRotationCloses,
+  lastCloseMs,
+  onRotationBarsRefreshed,
+  refreshRotationCloses,
+  rotationBarsRefreshing,
+  rotationFetchedAt,
+  type Close,
+} from "./rotation-bars";
+import { loadExchangeHistory, type ExchangeHistory } from "./exchange-bars";
+import { upsertQuartersCache } from "./screener-quarters";
+import { fetchQuarterlyFundamentals } from "./yahoo-quarters";
 import { rotationFetchYears } from "./sector-rotation-series";
 import { openSqliteNamed } from "./sqlite-utils";
 import { masterLabels } from "./stock-master";
@@ -320,12 +331,56 @@ export type Ipo2Result = {
   listing_dates_at: string | null;
   /** Rows whose first run is measured from the IPO issue price (else the listing-day close). */
   with_issue_price: number;
-  /** Stocks whose prices are older than the latest trading day, now refreshing in the background. */
+  /** The completed session every row is measured at (IST date). Today's candle counts only after 15:30. */
+  session_day: string;
+  /** Stocks behind that session, being re-fetched in the background now. */
   stale_prices: number;
+  /** Stocks behind that session that were just fetched: no trade since their last date (not updating). */
+  no_trade: number;
+  /** Stocks without quarterly results (Growth unknown). */
+  no_growth: number;
   refreshing: number;
   rules: typeof IPO2_RULES;
   built_at: string;
 };
+
+/** IST date of the last completed NSE session (today only after 15:30 IST on a weekday). */
+function completedSessionDay(now = Date.now()): string {
+  return new Date(lastCloseMs(now) + 5.5 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/** Quarterly results fetched for setups without growth data: ticker → last try (ms). */
+const growthTried = new Map<string, number>();
+const GROWTH_RETRY_MS = 12 * 3_600_000;
+const GROWTH_PER_BUILD = 30;
+let growthRunning = false;
+
+/** Buy zone / Near pivot stocks with no quarterly results: fetch them (Yahoo / NSE / BSE, no Screener). */
+function fillGrowthInBackground(tickers: string[]): void {
+  if (growthRunning) return;
+  const now = Date.now();
+  const todo = tickers.filter((t) => now - (growthTried.get(t) ?? 0) > GROWTH_RETRY_MS).slice(0, GROWTH_PER_BUILD);
+  if (!todo.length) return;
+  growthRunning = true;
+  void (async () => {
+    let got = 0;
+    for (const t of todo) {
+      growthTried.set(t, Date.now());
+      try {
+        const live = await fetchQuarterlyFundamentals(t, null, { skipChart: true, skipScreener: true, yahooFirst: true });
+        if (live.quarters.length >= 2) {
+          upsertQuartersCache(t, live.quarters);
+          got++;
+        }
+      } catch {
+        /* next */
+      }
+    }
+    if (got) clearIpo2Cache();
+  })().finally(() => {
+    growthRunning = false;
+  });
+}
 
 let screenCache: { at: number; result: Ipo2Result } | null = null;
 let refreshHooked = false;
@@ -399,8 +454,19 @@ function seriesSinceListing(
   years: number,
   cutoff: string,
   bulkStarts: Set<string>,
+  exchanges?: Map<"NSE" | "BSE", ExchangeHistory>,
 ): { series: Close[]; listing: string; source: "nse" | "history"; gap: boolean } | null {
-  const all = cachedRotationCloses(ticker, market, years);
+  // Completed sessions only: during market hours today's candle is unfinished (half a day's volume,
+  // a price that can still change), so breakouts, green days and returns are read at the last close.
+  const session = completedSessionDay();
+  const all = cachedRotationCloses(ticker, market, years).filter((b) => b.date <= session);
+  // Yahoo's intraday series often lacks the previous session's candle (it has today's live one
+  // instead): fill completed sessions after its last candle from the official exchange closes.
+  const tail = all[all.length - 1]?.date;
+  if (tail && tail < session && exchanges) {
+    const h = exchanges.get(market.toUpperCase().startsWith("BSE") ? "BSE" : "NSE");
+    for (const t of h?.trades(ticker) ?? []) if (t.date > tail && t.date <= session) all.push({ date: t.date, close: t.close });
+  }
   if (all.length < 2) return null;
   const first = all[0]!.date;
   // Many stocks' saved prices starting the same day: a data gap (resumed trading), not a listing.
@@ -454,6 +520,10 @@ export async function buildIpo2Screen(opts?: { refresh?: boolean }): Promise<Ipo
   const today = new Date().toISOString().slice(0, 10);
 
   const codes = bseCodes();
+  const exchanges = new Map<"NSE" | "BSE", ExchangeHistory>([
+    ["NSE", loadExchangeHistory("NSE")],
+    ["BSE", loadExchangeHistory("BSE")],
+  ]);
   const bulkDays = bulkListingDays(nse);
   const bulkStarts = bulkFirstTradeDays(years);
   const rows: Ipo2Row[] = [];
@@ -469,7 +539,7 @@ export async function buildIpo2Screen(opts?: { refresh?: boolean }): Promise<Ipo
     const market = (co.market || "NSE").trim();
     const nseDate = nse.get(t) ?? null;
     if (nseDate && nseDate < cutoff) continue; // official date says older
-    const s = seriesSinceListing(co.ticker, market, nseDate, years, cutoff, bulkStarts);
+    const s = seriesSinceListing(co.ticker, market, nseDate, years, cutoff, bulkStarts, exchanges);
     if (s && olderCompany(t, s.source === "nse" ? nseDate : null, codes, bulkDays)) {
       skippedOld++;
       continue;
@@ -555,19 +625,34 @@ export async function buildIpo2Screen(opts?: { refresh?: boolean }): Promise<Ipo
       last_date: a.last_date,
     });
   }
-  // Prices older than the latest trading day: refresh in the background (queued, 6 at a time);
-  // the screen rebuilds once the queue drains.
-  const latest = rows.reduce((m, r) => (r.last_date > m ? r.last_date : m), "");
-  const stale = rows.filter((r) => r.last_date < latest);
+  // Behind the last completed session: re-fetch in the background (not if fetched in the last
+  // 30 min — then the stock simply hasn't traded). The screen rebuilds once the queue drains.
+  const session = completedSessionDay();
+  const sessionEnd = lastCloseMs();
   if (!refreshHooked) {
     refreshHooked = true;
     onRotationBarsRefreshed(() => clearIpo2Cache());
   }
-  for (const r of stale) void rotationCloses(r.ticker, r.market, years).catch(() => {});
+  let staleN = 0;
+  let noTrade = 0;
+  for (const r of rows) {
+    if (r.last_date >= session) continue;
+    const at = rotationFetchedAt(r.ticker, r.market, years) ?? 0;
+    if (refreshRotationCloses(r.ticker, r.market, years)) staleN++;
+    else if (at >= sessionEnd) noTrade++;
+    else staleN++;
+  }
+  // Setups without quarterly results: fetch them so the Growth check can be read.
+  fillGrowthInBackground(
+    rows.filter((r) => (r.stage === "buy_zone" || r.stage === "near_pivot") && !r.growth).map((r) => r.ticker),
+  );
   // Day-1 candles for the ignite bar: fetched in the background, shown on the next build.
   fillCandlesInBackground(needCandles);
   const result: Ipo2Result = {
-    stale_prices: stale.length,
+    session_day: session,
+    stale_prices: staleN,
+    no_trade: noTrade,
+    no_growth: rows.filter((r) => !r.growth).length,
     refreshing: rotationBarsRefreshing(),
     rows,
     universe,

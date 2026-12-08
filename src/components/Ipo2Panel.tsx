@@ -103,6 +103,22 @@ export function Ipo2Panel() {
     setLoading(true);
     setReloadKey((k) => k + 1);
   }, []);
+  // While prices or quarterly results update in the background, reload quietly every 20 s
+  // (the server rebuilds once its queue drains), so nobody has to press Refresh again.
+  const updating = !!data && !loading && (data.stale_prices > 0 || data.refreshing > 0);
+  useEffect(() => {
+    if (!updating) return;
+    const id = window.setTimeout(() => {
+      void fetch("/api/ipo2", { cache: "no-store" })
+        .then(async (r) => {
+          const j = (await r.json()) as Ipo2Result & { ok: boolean };
+          if (r.ok && j.ok) setData(j);
+        })
+        .catch(() => {});
+    }, 20_000);
+    return () => window.clearTimeout(id);
+  }, [updating, data]);
+
   useEffect(() => {
     let live = true;
     void fetch(`/api/ipo2${reloadKey ? "?refresh=1" : ""}`, { cache: "no-store" })
@@ -246,13 +262,13 @@ export function Ipo2Panel() {
           <span className="vx-label vx-label--title">{data ? `${rows.length.toLocaleString("en-IN")} stocks` : "Stocks"}</span>
           <span className="vx-hint">
             {data
-              ? `${data.rows.length.toLocaleString("en-IN")} listed in the last ${R?.maxAgeYears ?? 4} years · ${data.skipped_old.toLocaleString("en-IN")} older companies skipped${
+              ? `${data.rows.length.toLocaleString("en-IN")} listed in the last ${R?.maxAgeYears ?? 4} years · prices at the ${shortDate(
+                  data.session_day,
+                )} close · ${data.skipped_old.toLocaleString("en-IN")} older companies skipped${
                   data.no_prices ? ` · ${data.no_prices} without saved prices` : ""
-                }${
-                  data.stale_prices
-                    ? ` · ${data.stale_prices.toLocaleString("en-IN")} with older prices updating in the background (Refresh in a minute)`
-                    : ""
-                } · click a row for its chart`
+                }${data.stale_prices ? ` · updating ${data.stale_prices.toLocaleString("en-IN")} (this page reloads by itself)` : ""}${
+                  data.no_trade ? ` · ${data.no_trade.toLocaleString("en-IN")} not traded since an earlier day` : ""
+                }${data.no_growth ? ` · ${data.no_growth.toLocaleString("en-IN")} without quarterly results` : ""} · click a row for its chart`
               : loading
                 ? "Loading…"
                 : ""}
@@ -412,10 +428,9 @@ export function Ipo2Panel() {
                                 )}% up its range${r.ignite.hve == null ? "" : r.ignite.hve ? ", highest volume since listing" : ", not the highest volume since listing"}${
                                   r.ignite.held == null ? "" : r.ignite.held ? "; held the day-1 low for 8 weeks" : "; closed under the day-1 low within 8 weeks"
                                 }`
-                              : "Day-1 candle not saved yet (fetched in the background: Refresh later)"
+                              : "Day-1 candle not saved yet (fetched in the background)"
                           }
                         />
-                        <Check ok={null} label="QIB" title="QIB subscription not saved: check the IPO's subscription page" />
                       </td>
                     </tr>
                     {isOpen ? <DetailRow ticker={r.ticker} market={r.market} cols={cols} /> : null}

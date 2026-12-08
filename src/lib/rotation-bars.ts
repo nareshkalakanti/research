@@ -305,6 +305,30 @@ export function cachedRotationCloses(ticker: string, market: string | null | und
   return (mem.get(key) ?? readDisk(key))?.bars ?? [];
 }
 
+/**
+ * Re-fetch a series even when it counts as fresh (e.g. it lacks the latest session),
+ * in the background. Skipped when fetched in the last 30 minutes, so a stock that
+ * simply hasn't traded isn't fetched again on every call. Returns true when queued.
+ */
+export function refreshRotationCloses(ticker: string, market: string | null | undefined, years: number): boolean {
+  preload();
+  const key = keyOf(ticker, market, years);
+  const e = mem.get(key) ?? readDisk(key);
+  if (e && Date.now() - e.at < EMPTY_RETRY_MS) return false;
+  if (queued.has(key)) return true;
+  queued.add(key);
+  queue.push(() => fetchAndStore(key, ticker, market, years, e ?? null).finally(() => queued.delete(key)));
+  pump();
+  return true;
+}
+
+/** When the stored series was last fetched (ms), or null. */
+export function rotationFetchedAt(ticker: string, market: string | null | undefined, years: number): number | null {
+  preload();
+  const key = keyOf(ticker, market, years);
+  return (mem.get(key) ?? readDisk(key))?.at ?? null;
+}
+
 export function rotationBarsRefreshing(): number {
   return queue.length + active;
 }
