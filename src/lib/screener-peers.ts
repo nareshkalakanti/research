@@ -21,6 +21,9 @@ export type ScreenerPeers = {
   ps_own: number | null;
   pb_median: number | null;
   ps_median: number | null;
+  /** The stock's own Cash Equivalents and Debt (₹ Cr), when the account shows those columns. Missing on older saved tables. */
+  cash_own?: number | null;
+  debt_own?: number | null;
 };
 
 const CACHE_MS = 7 * 86_400_000;
@@ -121,6 +124,9 @@ export function parsePeersTable(
   const pbCol = heads.findIndex((h) => h.includes("cmp / bv") || h.includes("price to book"));
   const psCol = heads.findIndex((h) => h.includes("cmp / sales") || h.includes("price to sales"));
   if (pbCol < 0 && psCol < 0) return null;
+  const cashCol = heads.findIndex((h) => h.includes("cash equivalents"));
+  // "Rs.Cr. Debt" — not "Debt to equity".
+  const debtCol = heads.findIndex((h) => /(^|\s)debt$/.test(h));
   const t = ticker.toUpperCase();
   // The company link spells the ticker as-is, HTML-escaped (ARE&amp;M) or URL-encoded (ARE%26M).
   const spellings = [t, t.replace(/&/g, "&amp;"), encodeURIComponent(t)].map((x) => `/COMPANY/${x.toUpperCase()}/`);
@@ -150,6 +156,8 @@ export function parsePeersTable(
     ps_own: at(own, psCol),
     pb_median: at(median, pbCol),
     ps_median: at(median, psCol),
+    cash_own: at(own, cashCol),
+    debt_own: at(own, debtCol),
   };
 }
 

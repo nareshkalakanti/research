@@ -492,7 +492,7 @@ export function PortfolioReviewPanel({
                 <th className="num" title="Click a score for its checklist · out of 6">Fundamental</th>
                 <th className="num" title="Click a score for its checklist · out of 5">Management</th>
                 <th className="num" title="Fundamental + management · out of 11">Quality</th>
-                <th className="num" title="−4 to +6">Valuation</th>
+                <th className="num" title="−5 to +6">Valuation</th>
                 <th className="num" title="Quality + valuation · out of 17">Total</th>
                 <th>Rating</th>
                 <th className="num" aria-label="Remove" />

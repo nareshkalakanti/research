@@ -101,7 +101,7 @@ export type ReviewRow = {
   m_checks: FundCheck[];
   /** Quality = fundamental + management (out of 11). */
   quality: number;
-  /** Valuation score, −4 … +6. */
+  /** Valuation score, −5 … +6. */
   valuation: number;
   v_scored: number;
   v_checks: FundCheck[];
@@ -115,6 +115,12 @@ export type ReviewRow = {
 /** prom3yMin: promoter stake must be up at least this many percentage points over 3 years (reference: LTM +0.37 → 0, Alembic +0.52 → +1). */
 export const MGMT = { pledgeMax: 0, institutionalMin: 1, offCycleDays: 15, prom3yMin: 0.5 } as const;
 const PROM3Y_RULE = `up ≥ ${MGMT.prom3yMin} pp vs 3 yrs ago`;
+/**
+ * Debt above the market cap scores −1, as in the reference tool (JMFINANCIL:
+ * debt ₹11,430 Cr > market cap ₹10,327 Cr → −1; UTSSAV: net debt but debt
+ * ₹268 Cr < market cap → 0).
+ */
+const CASH_RULE = "cash − debt > market cap +2 · debt > market cap −1";
 export const VALN = { peerMin: 3, expensive: 2, growthCap: 20 } as const;
 /** Final rating on the total (out of 17): Excellent 13+ · Good 9–12 · Average 5–8 · Poor ≤ 4. */
 export const RATING = { excellent: 13, good: 9, average: 5 } as const;
@@ -510,6 +516,7 @@ const OLD_BV_DILUTION = /Not comparable: share capital \+\d+% \(shares issued\)/
 function migrateBvCheck(ticker: string, v: ScoreBundle): ScoreBundle {
   v = migrateTurnoverCheck(ticker, v);
   v = migrateProm3yCheck(ticker, v);
+  v = migrateCashCheck(ticker, v);
   const i = v.checks.findIndex((c) => c.id === "bv");
   if (i < 0 || !OLD_BV_DILUTION.test(v.checks[i]!.note ?? "")) return v;
   const { pl, bs } = cachedAnnualPlBs(ticker);
@@ -543,6 +550,21 @@ function migrateProm3yCheck(ticker: string, v: ScoreBundle): ScoreBundle {
   const m = [...v.m];
   m[i] = { ...m[i]!, points: 0, rule: PROM3Y_RULE };
   const next = { ...v, m };
+  writeDiskScore(ticker, next);
+  return next;
+}
+
+/** A saved score from before debt above the market cap counted −1: re-read the saved figures (no fetch). */
+function migrateCashCheck(ticker: string, v: ScoreBundle): ScoreBundle {
+  const i = v.val.findIndex((c) => c.id === "cash" && c.points === 0 && c.rule !== CASH_RULE);
+  if (i < 0) return v;
+  const c = v.val[i]!;
+  const cr = (re: RegExp) => Number(c.note?.match(re)?.[1]?.replace(/,/g, "") ?? NaN);
+  const debt = cr(/debt ₹([\d,]+) Cr/);
+  const mcap = cr(/market cap ₹([\d,]+) Cr/);
+  const val = [...v.val];
+  val[i] = { ...c, rule: CASH_RULE, points: debt > mcap ? -1 : 0 };
+  const next = { ...v, val };
   writeDiskScore(ticker, next);
   return next;
 }
@@ -799,14 +821,15 @@ async function scoreManagement(t: string): Promise<FundCheck[]> {
 }
 
 /**
- * Valuation score (−4 … +6):
+ * Valuation score (−5 … +6):
  *   P/B peer valuation   P/B ≤ industry median +1 · > 2× median −1
  *   P/S peer valuation   P/S ≤ industry median +1 · > 2× median −1
  *                        (Screener's peer table + Median row when logged in, else
  *                        our industry's median)
  *   Graham analysis      price < √(22.5 × EPS × book value per share) +1 · > 2× −1
  *   Intrinsic value      price < EPS × (8.5 + 2g), g = 5-yr EPS growth capped 0–20 % +1 · > 2× −1
- *   Cash rich rating     cash − debt > market cap +2 (cash: Yahoo, debt: Yahoo else Screener)
+ *   Cash rich rating     cash − debt > market cap +2 · debt > market cap −1 (Screener's Cash
+ *                        Equivalents / Debt peer columns, else Yahoo)
  */
 async function scoreValuation(
   t: string,
@@ -912,38 +935,26 @@ async function scoreValuation(
       }
     } else out.push({ id: "iv", label: "Intrinsic value analysis", rule: "price < EPS × (8.5 + 2g) +1 · > 2× −1", value: "—", points: null, note: "No EPS / price" });
   }
-  // Cash rich — Yahoo cash first; else Screener BS cash & bank (same page as debt).
+  // Cash rich — Screener's own Cash Equivalents / Debt (peer table columns) first, else Yahoo.
   {
-    const cd = await fetchCashDebt(t, market).catch(() => ({ cash_cr: null, debt_cr: null, symbol: null }));
-    let bsForCash = bs;
-    // Only re-hit Screener when an older BS cache predates the cash field.
-    if (cd.cash_cr == null && bs && bs.cash === undefined) {
-      bsForCash = await fetchScreenerAnnualBs(t, { force: true }).catch(() => bs);
-    }
-    const bsCash = bsForCash?.cash?.length
-      ? fullYearBookValue(bsForCash.dates, bsForCash.cash)
-      : null;
-    const cashCr = cd.cash_cr ?? (bsCash != null && bsCash > 0 ? bsCash : null);
-    const debt = cd.debt_cr ?? last(bsForCash?.borrowings) ?? last(bs?.borrowings) ?? null;
-    const cashSrc = cd.cash_cr != null ? "Yahoo" : bsCash != null && bsCash > 0 ? "Screener BS" : null;
+    const scrCash = sp?.cash_own ?? null;
+    const cd =
+      scrCash != null && sp?.debt_own != null
+        ? { cash_cr: null, debt_cr: null }
+        : await fetchCashDebt(t, market).catch(() => ({ cash_cr: null, debt_cr: null }));
+    const cashCr = scrCash ?? cd.cash_cr;
+    const debt = (scrCash != null ? sp?.debt_own : null) ?? cd.debt_cr ?? last(bs?.borrowings) ?? null;
+    const cashSrc = scrCash != null ? "Screener" : "Yahoo";
     if (cashCr == null || mcap == null) {
-      out.push({
-        id: "cash",
-        label: "Cash rich rating",
-        rule: "cash − debt > market cap +2",
-        value: "—",
-        points: null,
-        note: "No cash figure (Yahoo / Screener BS)",
-      });
+      out.push({ id: "cash", label: "Cash rich rating", rule: CASH_RULE, value: "—", points: null, note: "No cash figure (Screener / Yahoo)" });
     } else {
       const net = cashCr - (debt ?? 0);
-      const p = net > mcap ? 2 : 0;
       out.push({
         id: "cash",
         label: "Cash rich rating",
-        rule: "cash − debt > market cap +2",
+        rule: CASH_RULE,
         value: `${net >= 0 ? "+" : "−"}₹${Math.abs(Math.round(net)).toLocaleString("en-IN")} Cr`,
-        points: p,
+        points: net > mcap ? 2 : (debt ?? 0) > mcap ? -1 : 0,
         note: `cash ₹${Math.round(cashCr).toLocaleString("en-IN")} Cr − debt ₹${Math.round(debt ?? 0).toLocaleString("en-IN")} Cr vs market cap ₹${Math.round(mcap).toLocaleString("en-IN")} Cr · ${cashSrc}`,
       });
     }
