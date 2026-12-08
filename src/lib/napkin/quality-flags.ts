@@ -345,10 +345,8 @@ async function buildQualityFlagsRaw(ticker: string): Promise<QualityFlags> {
     const bvps = bookValuePerShare(pl, bs);
     quality.push(
       bs?.dates.length && bvps
-        ? cagrCheck("bv", "Book value growth (per share)", bs.dates, bvps, {
-            shareCapital: adjustedShareCount(pl, bs),
-            businessBreak: brk,
-          })
+        ? // Scored even when shares were issued: the figure is already per share (as the portfolio score).
+          cagrCheck("bv", "Book value growth (per share)", bs.dates, bvps, { businessBreak: brk })
         : { id: "bv", label: "Book value growth (per share)", rule: `≥ ${QF_RULES.cagr}% CAGR`, value: "—", verdict: "na", note: "No balance sheet" },
     );
   }

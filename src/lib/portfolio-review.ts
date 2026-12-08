@@ -116,6 +116,7 @@ export type ReviewRow = {
 /** prom3yMin: promoter stake must be up at least this many percentage points over 3 years (reference: LTM +0.37 → 0, Alembic +0.52 → +1). */
 export const MGMT = { pledgeMax: 0, institutionalMin: 1, offCycleDays: 15, prom3yMin: 0.5 } as const;
 const PROM3Y_RULE = `up ≥ ${MGMT.prom3yMin} pp vs 3 yrs ago`;
+const HOLDERS_RULE = "number of shareholders down vs the previous filing";
 /**
  * Debt above the market cap scores −1, as in the reference tool (JMFINANCIL:
  * debt ₹11,430 Cr > market cap ₹10,327 Cr → −1; UTSSAV: net debt but debt
@@ -657,8 +658,8 @@ async function scoreFundamental(t: string): Promise<FundCheck[]> {
 
 /**
  * Management score (out of 5), from Screener's shareholding table (12 quarters):
- *   Shareholder variation   number of shareholders fell over the last year, or since
- *                           listing when younger (stronger hands)
+ *   Shareholder variation   number of shareholders fell since the previous filing
+ *                           (stronger hands)
  *   Pledged percentage      promoter pledge is 0%
  *   Holding investor        FII + DII hold 1% or more
  *   Promoter holding, 3 yrs promoter stake up ≥ 0.5 pp on 3 years ago
@@ -715,24 +716,23 @@ async function scoreManagement(t: string): Promise<FundCheck[]> {
       .map((d, i) => ({ d, v: vals?.[i] ?? null }))
       .filter((x): x is { d: string; v: number } => x.v != null && keep(x.d));
   const q = (d: string) => d.slice(0, 7);
-  // 1) Shareholder variation (latest vs ~1 year back, by date)
+  // 1) Shareholder variation: latest filing vs the one before, as the reference
+  //    tool scores it (ZYDUSWELL: up 11.6% on a year but down on the quarter → +1).
   {
     const s = seq(sh?.shareholders);
-    const back = pointMonthsBack(s, 12);
-    if (back) {
+    const prev = previousFiling(s);
+    if (prev) {
       const now = s[s.length - 1]!;
-      const ago = back.p;
-      const ch = ((now.v - ago.v) / ago.v) * 100;
-      const span = monthIndex(now.d) - monthIndex(ago.d);
+      const ch = ((now.v - prev.v) / prev.v) * 100;
       out.push({
         id: "holders",
         label: "Shareholder variation",
-        rule: "number of shareholders down over 1 yr",
+        rule: HOLDERS_RULE,
         value: `${ch >= 0 ? "+" : ""}${ch.toFixed(1)}%`,
-        points: now.v < ago.v ? 1 : 0,
-        note: `${Math.round(ago.v).toLocaleString("en-IN")} (${q(ago.d)}) → ${Math.round(now.v).toLocaleString("en-IN")} (${q(now.d)})${back.partial ? ` · only ${span} months of data` : ""}`,
+        points: now.v < prev.v ? 1 : 0,
+        note: `${Math.round(prev.v).toLocaleString("en-IN")} (${q(prev.d)}) → ${Math.round(now.v).toLocaleString("en-IN")} (${q(now.d)})`,
       });
-    } else out.push({ id: "holders", label: "Shareholder variation", rule: "number of shareholders down over 1 yr", value: "—", points: null, note: "No shareholder count" });
+    } else out.push({ id: "holders", label: "Shareholder variation", rule: HOLDERS_RULE, value: "—", points: null, note: "No shareholder count" });
   }
   // 2) Pledge
   {
@@ -782,7 +782,19 @@ async function scoreManagement(t: string): Promise<FundCheck[]> {
       // Older yearly points extend the quarterly series; the latest stays quarterly.
       const merged = [...yearly.filter((y) => y.d < s[0]!.d), ...s];
       const back = pointMonthsBack(merged, 36, 3);
-      if (back) {
+      // Screener's own 3-year figure first: its history reaches the start point
+      // ours can miss (ZYDUSWELL: Screener +1.09, ours from Dec 2023 +0.48).
+      const scr3 = (await fetchScreenerPeers(t).catch(() => null))?.prom3y_own ?? null;
+      if (scr3 != null) {
+        out.push({
+          id: "prom3y",
+          label: "Change in promoter holding (3 years)",
+          rule: PROM3Y_RULE,
+          value: `${scr3 >= 0 ? "+" : ""}${scr3.toFixed(2)} pp`,
+          points: scr3 >= MGMT.prom3yMin - 1e-9 ? 1 : 0,
+          note: `Screener's 3-year change · promoters now ${now.v.toFixed(2)}% (${q(now.d)})`,
+        });
+      } else if (back) {
         const ago3 = back.p;
         const ch3 = now.v - ago3.v;
         const span = monthIndex(now.d) - monthIndex(ago3.d);
@@ -861,8 +873,8 @@ async function ownPsHistory(
 
 /**
  * Valuation score (−5 … +6):
- *   P/B peer valuation   P/B ≤ industry median +1 · > 2× median −1
- *   P/S valuation        P/S ≤ own median P/S at the last 5 year-ends +1 · > 2× −1
+ *   P/B peer valuation   P/B < industry median +1 · > 2× median −1
+ *   P/S valuation        P/S < own median P/S at the last 5 year-ends +1 · > 2× −1
  *                        (under 2 years of history: peer median as for P/B)
  *                        (Screener's peer table + Median row when logged in, else
  *                        our industry's median)
@@ -892,7 +904,8 @@ async function scoreValuation(
   // medians; the newest column is often a half-year one (e.g. Sep).
   const bv = bs ? fullYearBookValue(bs.dates, bs.book_value) : null;
   const sales = last(pl?.revenue ?? annual?.sales);
-  const band = (ratio: number) => (ratio <= 1 ? 1 : ratio > VALN.expensive ? -1 : 0) as 1 | 0 | -1;
+  // +1 only strictly below: a tie scores 0, as in the reference (ZYDUSWELL P/B 2.45 vs 2.45 → 0).
+  const band = (ratio: number) => (ratio < 1 ? 1 : ratio > VALN.expensive ? -1 : 0) as 1 | 0 | -1;
   const pts = (v: 1 | 0 | -1) => v;
   // Screener's Median row needs VALN.peerMin peers, as ours does: a 2-company
   // median misled P/B (GESHIP 1.25 vs 1.18 → 0; reference +1, our 13-company
@@ -905,16 +918,16 @@ async function scoreValuation(
   const bvNow = bs ? latestFullYearBookValue(bs.dates, bs.book_value) : null;
   if (bvNow != null && bvNow <= 0) {
     // Negative equity: any P/B from Yahoo / Screener is meaningless. Score as expensive.
-    out.push({ id: "pb", label: "P/B peer valuation", rule: "≤ industry median +1 · > 2× −1", value: "Negative equity", points: -1, note: `book value ₹${Math.round(bvNow).toLocaleString("en-IN")} Cr (last full year): no P/B` });
+    out.push({ id: "pb", label: "P/B peer valuation", rule: "< industry median +1 · > 2× −1", value: "Negative equity", points: -1, note: `book value ₹${Math.round(bvNow).toLocaleString("en-IN")} Cr (last full year): no P/B` });
   } else if (pbUse != null && pbUse > 0 && spOk && sp?.pb_median != null && sp.pb_median > 0) {
-    out.push({ id: "pb", label: "P/B peer valuation", rule: "≤ industry median +1 · > 2× −1", value: `${pbUse.toFixed(2)} vs ${sp.pb_median.toFixed(2)}`, points: pts(band(pbUse / sp.pb_median)), note: spNote("P/B") });
+    out.push({ id: "pb", label: "P/B peer valuation", rule: "< industry median +1 · > 2× −1", value: `${pbUse.toFixed(2)} vs ${sp.pb_median.toFixed(2)}`, points: pts(band(pbUse / sp.pb_median)), note: spNote("P/B") });
   } else {
     const pm = ind ? peerMedian(ctx.peers.pb.get(ind), t) : null;
     const pbOwn = mcap && bv && bv > 0 ? mcap / bv : ctx.htPb.get(t) ?? null;
     if (pbOwn != null && pbOwn > 0 && pm) {
       const pb = pbOwn;
-      out.push({ id: "pb", label: "P/B peer valuation", rule: "≤ industry median +1 · > 2× −1", value: `${pb.toFixed(2)} vs ${pm.m.toFixed(2)}`, points: pts(band(pb / pm.m)), note: `median P/B of ${pm.n} other companies · ${ind}` });
-    } else out.push({ id: "pb", label: "P/B peer valuation", rule: "≤ industry median +1 · > 2× −1", value: "—", points: null, note: pm ? "No book value" : `Fewer than ${VALN.peerMin} other companies with data${ind ? ` · ${ind}` : ""}` });
+      out.push({ id: "pb", label: "P/B peer valuation", rule: "< industry median +1 · > 2× −1", value: `${pb.toFixed(2)} vs ${pm.m.toFixed(2)}`, points: pts(band(pb / pm.m)), note: `median P/B of ${pm.n} other companies · ${ind}` });
+    } else out.push({ id: "pb", label: "P/B peer valuation", rule: "< industry median +1 · > 2× −1", value: "—", points: null, note: pm ? "No book value" : `Fewer than ${VALN.peerMin} other companies with data${ind ? ` · ${ind}` : ""}` });
   }
   // P/S: against the stock's own median P/S at its last 5 year-ends, as the
   // reference tool scores it (Alembic 12.92 vs own 11.97 → 0; LTM 2.96 vs 4.12 → +1).
@@ -928,21 +941,21 @@ async function scoreValuation(
     out.push({
       id: "ps",
       label: "P/S peer valuation",
-      rule: `≤ own ${VALN.psHistYears}-yr median P/S +1 · > 2× −1`,
+      rule: `< own ${VALN.psHistYears}-yr median P/S +1 · > 2× −1`,
       value: `${psUse.toFixed(2)} vs ${med.toFixed(2)}`,
       points: pts(band(psUse / med)),
       note: `own median P/S at year-ends ${span} (${psHist.map((x) => x.ps.toFixed(1)).join(", ")})`,
     });
   } else if (psUse != null && psUse > 0 && spOk && sp?.ps_median != null && sp.ps_median > 0) {
-    out.push({ id: "ps", label: "P/S peer valuation", rule: "≤ industry median +1 · > 2× −1", value: `${psUse.toFixed(2)} vs ${sp.ps_median.toFixed(2)}`, points: pts(band(psUse / sp.ps_median)), note: spNote("P/S") });
+    out.push({ id: "ps", label: "P/S peer valuation", rule: "< industry median +1 · > 2× −1", value: `${psUse.toFixed(2)} vs ${sp.ps_median.toFixed(2)}`, points: pts(band(psUse / sp.ps_median)), note: spNote("P/S") });
   } else {
     const pm = ind ? peerMedian(ctx.peers.ps.get(ind), t) : null;
     const q4 = recentQuarters(t);
     const salesUse = sales ?? (q4 && q4.every((x) => x.revenue != null) ? q4.reduce((a, x) => a + (x.revenue as number), 0) : null);
     if (mcap && salesUse && salesUse > 0 && pm) {
       const ps = mcap / salesUse;
-      out.push({ id: "ps", label: "P/S peer valuation", rule: "≤ industry median +1 · > 2× −1", value: `${ps.toFixed(2)} vs ${pm.m.toFixed(2)}`, points: pts(band(ps / pm.m)), note: `median P/S of ${pm.n} other companies · ${ind}` });
-    } else out.push({ id: "ps", label: "P/S peer valuation", rule: "≤ industry median +1 · > 2× −1", value: "—", points: null, note: pm ? "No sales" : `Fewer than ${VALN.peerMin} other companies with data${ind ? ` · ${ind}` : ""}` });
+      out.push({ id: "ps", label: "P/S peer valuation", rule: "< industry median +1 · > 2× −1", value: `${ps.toFixed(2)} vs ${pm.m.toFixed(2)}`, points: pts(band(ps / pm.m)), note: `median P/S of ${pm.n} other companies · ${ind}` });
+    } else out.push({ id: "ps", label: "P/S peer valuation", rule: "< industry median +1 · > 2× −1", value: "—", points: null, note: pm ? "No sales" : `Fewer than ${VALN.peerMin} other companies with data${ind ? ` · ${ind}` : ""}` });
   }
   // EPS (TTM from quarters, else latest annual) and book value per share
   const shares = mcap && price ? mcap / price : null; // crore shares

@@ -21,6 +21,8 @@ export type ScreenerPeers = {
   ps_own: number | null;
   pb_median: number | null;
   ps_median: number | null;
+  /** Screener's own 3-year change in promoter holding (percentage points), when the account shows that column. */
+  prom3y_own?: number | null;
   /** The stock's own Cash Equivalents and Debt (₹ Cr), when the account shows those columns. Missing on older saved tables. */
   cash_own?: number | null;
   debt_own?: number | null;
@@ -102,7 +104,7 @@ const text = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 const num = (s: string | undefined) => {
-  const v = Number((s ?? "").replace(/,/g, ""));
+  const v = Number((s ?? "").replace(/,/g, "").replace(/%$/, ""));
   return s && s.trim() !== "" && Number.isFinite(v) ? v : null;
 };
 
@@ -125,6 +127,7 @@ export function parsePeersTable(
   const psCol = heads.findIndex((h) => h.includes("cmp / sales") || h.includes("price to sales"));
   if (pbCol < 0 && psCol < 0) return null;
   const cashCol = heads.findIndex((h) => h.includes("cash equivalents"));
+  const prom3yCol = heads.findIndex((h) => h.includes("change in promoter holding 3years"));
   // "Rs.Cr. Debt" — not "Debt to equity".
   const debtCol = heads.findIndex((h) => /(^|\s)debt$/.test(h));
   const t = ticker.toUpperCase();
@@ -156,6 +159,7 @@ export function parsePeersTable(
     ps_own: at(own, psCol),
     pb_median: at(median, pbCol),
     ps_median: at(median, psCol),
+    prom3y_own: at(own, prom3yCol),
     cash_own: at(own, cashCol),
     debt_own: at(own, debtCol),
   };
