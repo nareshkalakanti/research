@@ -24,7 +24,13 @@ import {
   ingestShareholdingHtml,
   shareholdingFetchedWithin,
 } from "./screener-shareholding";
-import { fetchScreenerPeers, rememberWarehouseFromHtml, screenerPeerColumnsMissingSince } from "./screener-peers";
+import {
+  fetchScreenerPeers,
+  rememberPeersFromHtml,
+  rememberWarehouseFromHtml,
+  screenerPeerColumnsMissingSince,
+  screenerPeersFresh,
+} from "./screener-peers";
 import {
   fetchScreenerCompanyHtml,
   markScreenerInteractive,
@@ -39,7 +45,8 @@ import { roce3yFromAnnual, sales3yFromAnnual } from "./value-legs-math";
 
 /**
  * Portfolio review: your stocks, each with a Fundamental score out of 6
- * (+1 per check passed), from Screener's company page (cached).
+ * (+1 per check passed; Quality turnover −1 when it fails), from Screener's
+ * company page (cached).
  *
  *   Book value growth   10-year CAGR > 10%, per share (book value ÷ equity capital,
  *                       so new share issues don't count as growth)
@@ -47,7 +54,7 @@ import { roce3yFromAnnual, sales3yFromAnnual } from "./value-legs-math";
  *   ROCE                10-year average > 10%
  *   Interest coverage   (PBT + interest) ÷ interest > 5, latest year (no interest = pass)
  *   Capex (net block)   net block more than 2× the previous year
- *   Quality turnover    other income ÷ total revenue (sales + other income) < 10%
+ *   Quality turnover    other income ÷ total revenue (sales + other income) < 10% (+1, else −1)
  *
  * Stocks are stored in data/portfolio_review.db.
  * Canonical bag is `portfolio` (dedicated Portfolio page). Legacy bags
@@ -413,7 +420,8 @@ async function warmScreenerForReview(ticker: string, opts?: { force?: boolean })
   if (screenerPausedUntil()) return;
   const fresh = annualCachesFresh(t);
   const shFresh = shareholdingFetchedWithin(t);
-  if (!opts?.force && fresh.annual && fresh.pl && fresh.bs && shFresh) return;
+  // The peer table is on the same page: a stale one is reason enough to fetch it.
+  if (!opts?.force && fresh.annual && fresh.pl && fresh.bs && shFresh && screenerPeersFresh(t)) return;
   // Hold the lane so Value/baskets bulk fills do not run on top of this.
   markScreenerInteractive(90_000);
   try {
@@ -430,6 +438,7 @@ async function warmScreenerForReview(ticker: string, opts?: { force?: boolean })
     const got = ingestCompanyPageHtml(t, html);
     ingestShareholdingHtml(t, html);
     rememberWarehouseFromHtml(t, html);
+    rememberPeersFromHtml(t, html);
     const cached = await fetchScreenerAnnual(t, { cacheOnly: true });
     const salesN = got.annual
       ? cached.sales.filter((s) => s != null && s > 0).length
@@ -496,12 +505,27 @@ const OLD_BV_DILUTION = /Not comparable: share capital \+\d+% \(shares issued\)/
  * fetch) and save it back. Returns the bundle unchanged otherwise.
  */
 function migrateBvCheck(ticker: string, v: ScoreBundle): ScoreBundle {
+  v = migrateTurnoverCheck(ticker, v);
   const i = v.checks.findIndex((c) => c.id === "bv");
   if (i < 0 || !OLD_BV_DILUTION.test(v.checks[i]!.note ?? "")) return v;
   const { pl, bs } = cachedAnnualPlBs(ticker);
   if (!pl?.dates.length || !bs?.dates.length) return v;
   const checks = [...v.checks];
   checks[i] = bookValueCheck(pl, bs, businessBreak(pl.dates, pl.revenue));
+  const next = { ...v, checks };
+  writeDiskScore(ticker, next);
+  return next;
+}
+
+/**
+ * A saved score from before a failed Quality turnover counted −1: same check,
+ * failure now −1 (no fetch). Saved back so it is changed once.
+ */
+function migrateTurnoverCheck(ticker: string, v: ScoreBundle): ScoreBundle {
+  const i = v.checks.findIndex((c) => c.id === "turnover" && c.points === 0);
+  if (i < 0) return v;
+  const checks = [...v.checks];
+  checks[i] = { ...checks[i]!, points: -1, rule: `other income < ${FUND.otherIncomeMax}% of revenue +1 · else −1` };
   const next = { ...v, checks };
   writeDiskScore(ticker, next);
   return next;
@@ -582,9 +606,9 @@ async function scoreFundamental(t: string): Promise<FundCheck[]> {
       checks.push({
         id: "turnover",
         label: "Quality turnover",
-        rule: `other income < ${FUND.otherIncomeMax}% of revenue`,
+        rule: `other income < ${FUND.otherIncomeMax}% of revenue +1 · else −1`,
         value: pct(share),
-        points: share < FUND.otherIncomeMax ? 1 : 0,
+        points: share < FUND.otherIncomeMax ? 1 : -1,
         note: `FY ${pl!.dates[i]!.slice(0, 4)} · other income ₹${Math.round(oi).toLocaleString("en-IN")} Cr of ₹${Math.round(rev + Math.max(0, oi)).toLocaleString("en-IN")} Cr`,
       });
     }
@@ -771,7 +795,7 @@ async function scoreValuation(
     fetchScreenerAnnual(t).catch(() => null),
     fetchScreenerAnnualPl(t).catch(() => null),
     fetchScreenerAnnualBs(t).catch(() => null),
-    // Screener's own peer table (its industry + Median row) — preferred for P/B, P/S.
+    // Screener's own peer table (its industry + Median row), saved from the company page — preferred for P/B, P/S.
     fetchScreenerPeers(t).catch(() => null),
   ]);
   const out: FundCheck[] = [];

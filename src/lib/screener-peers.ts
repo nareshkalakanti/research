@@ -6,10 +6,10 @@
  *
  * Needs SCREENER_SESSIONID and the account's peer columns to include
  * "Price to book value" (CMP / BV) and "Price to Sales" (CMP / Sales).
- * Cached per stock for 7 days in metrics.db (screener_peers_cache); a stock
- * whose table lacks the columns is retried after a day.
+ * Read from the company page Portfolio review already fetches (the table is
+ * part of that page). Saved per stock in metrics.db (screener_peers_cache),
+ * re-read after 7 days; when the columns are missing, after a day.
  */
-import { fetchScreenerCompanyHtml, fetchScreenerPeersHtml, stockBlockedUntil } from "./screener-fetch";
 import { openSqliteNamed } from "./sqlite-utils";
 
 export type ScreenerPeers = {
@@ -88,7 +88,7 @@ export function screenerPeerColumnsMissingSince(): string | null {
 export function peersTableLacksColumns(html: string): boolean {
   if (!/data-row-company-id|\/company\//i.test(html)) return false;
   const heads = [...html.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => text(m[1]!).toLowerCase());
-  return !heads.some((h) => h.startsWith("cmp / bv") || h.startsWith("price to book") || h.startsWith("cmp / sales") || h.startsWith("price to sales"));
+  return !heads.some((h) => ["cmp / bv", "price to book", "cmp / sales", "price to sales"].some((k) => h.includes(k)));
 }
 
 const text = (s: string) =>
@@ -113,12 +113,13 @@ export function parseCompanyMeta(html: string): { warehouseId: string | null; in
 /** Own row (by ticker in the company link) and the Median row of the peers table. */
 export function parsePeersTable(html: string, ticker: string): Omit<ScreenerPeers, "industry"> | null {
   const heads = [...html.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => text(m[1]!).toLowerCase());
-  const pbCol = heads.findIndex((h) => h.startsWith("cmp / bv") || h.startsWith("price to book"));
-  const psCol = heads.findIndex((h) => h.startsWith("cmp / sales") || h.startsWith("price to sales"));
+  // Headings carry a unit and a tooltip ("Rs. CMP / BV Price to book value").
+  const pbCol = heads.findIndex((h) => h.includes("cmp / bv") || h.includes("price to book"));
+  const psCol = heads.findIndex((h) => h.includes("cmp / sales") || h.includes("price to sales"));
   if (pbCol < 0 && psCol < 0) return null;
   const t = ticker.toUpperCase();
   // The company link spells the ticker as-is, HTML-escaped (ARE&amp;M) or URL-encoded (ARE%26M).
-  const spellings = [t, t.replace(/&/g, "&amp;"), encodeURIComponent(t)].map((x) => `/company/${x.toUpperCase()}/`);
+  const spellings = [t, t.replace(/&/g, "&amp;"), encodeURIComponent(t)].map((x) => `/COMPANY/${x.toUpperCase()}/`);
   const isOwn = (raw: string) => {
     const up = raw.toUpperCase();
     return spellings.some((x) => up.includes(x));
@@ -129,16 +130,20 @@ export function parsePeersTable(html: string, ticker: string): Omit<ScreenerPeer
     const raw = tr[1]!;
     const cells = [...raw.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => text(m[1]!));
     if (!cells.length) continue;
-    if (/^median/i.test(cells[1] ?? "")) median = cells;
+    if (cells.slice(0, 2).some((c) => /^median/i.test(c))) median = cells;
     else if (isOwn(raw)) own = cells;
   }
   if (!median) return null;
+  // Rows can have fewer cells than headings (merged name / note cells), but the
+  // number columns always end the row: count them from the right.
+  const at = (cells: string[] | null, col: number) =>
+    cells && col >= 0 ? num(cells[cells.length - (heads.length - col)]) : null;
   return {
-    n: num(median[1]?.match(/(\d+)\s*Co/i)?.[1]),
-    pb_own: own && pbCol >= 0 ? num(own[pbCol]) : null,
-    ps_own: own && psCol >= 0 ? num(own[psCol]) : null,
-    pb_median: pbCol >= 0 ? num(median[pbCol]) : null,
-    ps_median: psCol >= 0 ? num(median[psCol]) : null,
+    n: num(median.slice(0, 2).join(" ").match(/(\d+)\s*Co/i)?.[1]),
+    pb_own: at(own, pbCol),
+    ps_own: at(own, psCol),
+    pb_median: at(median, pbCol),
+    ps_median: at(median, psCol),
   };
 }
 
@@ -160,74 +165,57 @@ export function rememberWarehouseFromHtml(ticker: string, html: string): string 
   return meta.warehouseId;
 }
 
+/** The "Peer comparison" section of a company page; null when the page has none. */
+export function peersSection(html: string): string | null {
+  const at = html.indexOf('id="peers"');
+  if (at < 0) return null;
+  const end = html.indexOf("</section>", at);
+  return html.slice(at, end < 0 ? undefined : end);
+}
+
 /**
- * Screener peer medians for one stock (cache first). null when there is no
- * login, Screener is paused/blocked, or the table lacks the P/B / P/S columns.
+ * Save the peer table from a company page already fetched (the table is part
+ * of the page; Screener no longer serves it on its own). Notes when the
+ * account's columns lack P/B and P/S, so later pages are not re-fetched for it.
+ */
+export function rememberPeersFromHtml(ticker: string, html: string): boolean {
+  const t = ticker.trim().toUpperCase();
+  const section = t && html ? peersSection(html) : null;
+  if (!section) return false;
+  const prev = readRow(t);
+  const meta = parseCompanyMeta(html);
+  const industry = meta.industry ?? prev?.industry ?? null;
+  const base = { ticker: t, warehouse_id: meta.warehouseId ?? prev?.warehouse_id ?? null, industry, blocked_until: null };
+  if (peersTableLacksColumns(section)) {
+    const now = new Date().toISOString();
+    writeRow({ ticker: COLUMNS_MARK, warehouse_id: null, industry: null, peers_json: null, fetched_at: now, blocked_until: null });
+    writeRow({ ...base, peers_json: null, fetched_at: now });
+    return false;
+  }
+  const parsed = parsePeersTable(section, t);
+  if (parsed) withDb((db) => db.prepare(`DELETE FROM screener_peers_cache WHERE ticker = ?`).run(COLUMNS_MARK));
+  writeRow({
+    ...base,
+    peers_json: parsed ? JSON.stringify({ industry, ...parsed } satisfies ScreenerPeers) : null,
+    fetched_at: new Date().toISOString(),
+  });
+  return !!parsed;
+}
+
+/** True when the saved peer table is recent enough, or the account has no P/B / P/S columns. */
+export function screenerPeersFresh(ticker: string): boolean {
+  if (screenerPeerColumnsMissingSince()) return true;
+  const r = readRow(ticker.trim().toUpperCase());
+  if (!r) return false;
+  const age = Date.now() - Date.parse(r.fetched_at);
+  return age < (r.peers_json ? CACHE_MS : EMPTY_RETRY_MS);
+}
+
+/**
+ * Saved Screener peer medians for one stock (filled from the company page by
+ * rememberPeersFromHtml). null when none is saved or the table lacks P/B / P/S.
  */
 export async function fetchScreenerPeers(ticker: string): Promise<ScreenerPeers | null> {
-  const t = ticker.trim().toUpperCase();
-  if (!t || !(process.env.SCREENER_SESSIONID || "").trim()) return null;
-  const now = Date.now();
-  const prev = readRow(t);
-  if (prev?.blocked_until && Date.parse(prev.blocked_until) > now) return null;
-  if (prev && now - Date.parse(prev.fetched_at) < CACHE_MS) {
-    if (prev.peers_json) return JSON.parse(prev.peers_json) as ScreenerPeers;
-    if (now - Date.parse(prev.fetched_at) < EMPTY_RETRY_MS) return null;
-  }
-  // Account's peer columns lack P/B / P/S: no point asking for each stock.
-  if (screenerPeerColumnsMissingSince()) return prev?.peers_json ? (JSON.parse(prev.peers_json) as ScreenerPeers) : null;
-  try {
-    let warehouseId = prev?.warehouse_id ?? null;
-    let industry = prev?.industry ?? null;
-    // Prefer a warehouse id already saved from a Portfolio warm / earlier page.
-    // Only hit the company page when that is missing — never both cons + stand
-    // unless the consolidated page had no id.
-    if (!warehouseId) {
-      const meta = parseCompanyMeta(await fetchScreenerCompanyHtml(t, { consolidated: true }));
-      warehouseId = meta.warehouseId;
-      industry = meta.industry;
-      if (!warehouseId) {
-        const solo = parseCompanyMeta(await fetchScreenerCompanyHtml(t, { consolidated: false }));
-        warehouseId = solo.warehouseId;
-        industry = industry ?? solo.industry;
-      }
-    }
-    if (!warehouseId) {
-      writeRow({ ticker: t, warehouse_id: null, industry, peers_json: null, fetched_at: new Date().toISOString(), blocked_until: null });
-      return null;
-    }
-    const html = await fetchScreenerPeersHtml(warehouseId);
-    if (html && peersTableLacksColumns(html)) {
-      writeRow({ ticker: COLUMNS_MARK, warehouse_id: null, industry: null, peers_json: null, fetched_at: new Date().toISOString(), blocked_until: null });
-      // Keep the warehouse id; an older table stays in use.
-      writeRow({ ticker: t, warehouse_id: warehouseId, industry, peers_json: prev?.peers_json ?? null, fetched_at: prev?.fetched_at ?? new Date(0).toISOString(), blocked_until: null });
-      return prev?.peers_json ? (JSON.parse(prev.peers_json) as ScreenerPeers) : null;
-    }
-    const parsed = html ? parsePeersTable(html, t) : null;
-    if (parsed) withDb((db) => db.prepare(`DELETE FROM screener_peers_cache WHERE ticker = ?`).run(COLUMNS_MARK));
-    const peers: ScreenerPeers | null = parsed ? { industry, ...parsed } : null;
-    writeRow({
-      ticker: t,
-      warehouse_id: warehouseId,
-      industry,
-      peers_json: peers ? JSON.stringify(peers) : null,
-      fetched_at: new Date().toISOString(),
-      blocked_until: null,
-    });
-    return peers;
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    if (/blocked|paused|429|403|captcha/i.test(msg)) {
-      writeRow({
-        ticker: t,
-        warehouse_id: prev?.warehouse_id ?? null,
-        industry: prev?.industry ?? null,
-        peers_json: prev?.peers_json ?? null,
-        fetched_at: prev?.fetched_at ?? new Date(0).toISOString(),
-        blocked_until: stockBlockedUntil(),
-      });
-    }
-    // Keep serving an older cached table rather than nothing.
-    return prev?.peers_json ? (JSON.parse(prev.peers_json) as ScreenerPeers) : null;
-  }
+  const r = readRow(ticker.trim().toUpperCase());
+  return r?.peers_json ? (JSON.parse(r.peers_json) as ScreenerPeers) : null;
 }
