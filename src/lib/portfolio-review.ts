@@ -1,4 +1,4 @@
-import { adjustedShareCount, annualPoints, bookValuePerShare, businessBreak, cagrCheck, ROCE_MIN, roceAverage } from "./napkin/quality-flags";
+import { annualPoints, bookValuePerShare, businessBreak, cagrCheck, ROCE_MIN, roceAverage } from "./napkin/quality-flags";
 import { runConcurrent } from "./scrape-pool";
 import { buildScannerData } from "./scanner";
 import { loadScreenerIndustryMap, resolveScreenerSectorIndustry } from "./screener-industries";
@@ -111,7 +111,10 @@ export type ReviewRow = {
   rating: "Excellent" | "Good" | "Average" | "Poor" | "Incomplete" | "No data";
 };
 
-export const MGMT = { pledgeMax: 0, institutionalMin: 1 } as const;
+/** offCycleDays: an off-cycle shareholding filing this soon after a quarter end is left out. */
+/** prom3yMin: promoter stake must be up at least this many percentage points over 3 years (reference: LTM +0.37 → 0, Alembic +0.52 → +1). */
+export const MGMT = { pledgeMax: 0, institutionalMin: 1, offCycleDays: 15, prom3yMin: 0.5 } as const;
+const PROM3Y_RULE = `up ≥ ${MGMT.prom3yMin} pp vs 3 yrs ago`;
 export const VALN = { peerMin: 3, expensive: 2, growthCap: 20 } as const;
 /** Final rating on the total (out of 17): Excellent 13+ · Good 9–12 · Average 5–8 · Poor ≤ 4. */
 export const RATING = { excellent: 13, good: 9, average: 5 } as const;
@@ -483,17 +486,17 @@ function cagrFundCheck(
 }
 
 /**
- * Book value per share growth (shared rule, see bookValuePerShare). Shares
- * really issued in the window (placements, rights, debt converted) make the
- * per-share history not comparable: marked "not scored". Bonus issues are not
- * dilution (see adjustedShareCount).
+ * Book value per share growth (shared rule, see bookValuePerShare). Scored
+ * even when shares were issued in the window, as the reference tool does
+ * (LTM after the LTI–Mindtree merger: +1): the figure is already per share.
+ * Napkin's quality flags keep their own "not comparable" rule.
  */
 function bookValueCheck(
   pl: Parameters<typeof bookValuePerShare>[0],
   bs: (NonNullable<Parameters<typeof bookValuePerShare>[1]> & { dates: string[] }) | null | undefined,
   brk: ReturnType<typeof businessBreak>,
 ): FundCheck {
-  return cagrFundCheck("bv", "Book value growth (per share)", bs?.dates, bookValuePerShare(pl, bs), adjustedShareCount(pl, bs), brk);
+  return cagrFundCheck("bv", "Book value growth (per share)", bs?.dates, bookValuePerShare(pl, bs), undefined, brk);
 }
 
 /** Saved before bonus issues stopped counting as dilution (25 Nov 2026). */
@@ -506,6 +509,7 @@ const OLD_BV_DILUTION = /Not comparable: share capital \+\d+% \(shares issued\)/
  */
 function migrateBvCheck(ticker: string, v: ScoreBundle): ScoreBundle {
   v = migrateTurnoverCheck(ticker, v);
+  v = migrateProm3yCheck(ticker, v);
   const i = v.checks.findIndex((c) => c.id === "bv");
   if (i < 0 || !OLD_BV_DILUTION.test(v.checks[i]!.note ?? "")) return v;
   const { pl, bs } = cachedAnnualPlBs(ticker);
@@ -527,6 +531,18 @@ function migrateTurnoverCheck(ticker: string, v: ScoreBundle): ScoreBundle {
   const checks = [...v.checks];
   checks[i] = { ...checks[i]!, points: -1, rule: `other income < ${FUND.otherIncomeMax}% of revenue +1 · else −1` };
   const next = { ...v, checks };
+  writeDiskScore(ticker, next);
+  return next;
+}
+
+/** A saved score from before the 3-year promoter check needed MGMT.prom3yMin pp: re-score that check (no fetch). */
+function migrateProm3yCheck(ticker: string, v: ScoreBundle): ScoreBundle {
+  const i = v.m.findIndex((c) => c.id === "prom3y" && c.points === 1);
+  const ch = i < 0 ? NaN : Number(v.m[i]!.value.replace(/[^0-9.+-]/g, ""));
+  if (!(ch < MGMT.prom3yMin)) return v;
+  const m = [...v.m];
+  m[i] = { ...m[i]!, points: 0, rule: PROM3Y_RULE };
+  const next = { ...v, m };
   writeDiskScore(ticker, next);
   return next;
 }
@@ -622,7 +638,7 @@ async function scoreFundamental(t: string): Promise<FundCheck[]> {
  *                           listing when younger (stronger hands)
  *   Pledged percentage      promoter pledge is 0%
  *   Holding investor        FII + DII hold 1% or more
- *   Promoter holding, 3 yrs promoter stake higher than 3 years ago (unchanged = 0)
+ *   Promoter holding, 3 yrs promoter stake up ≥ 0.5 pp on 3 years ago
  *   Promoter holding, qtr   promoter stake higher than last quarter (unchanged = 0)
  */
 type DatedPoint = { d: string; v: number };
@@ -660,11 +676,17 @@ export function previousFiling(s: DatedPoint[]): DatedPoint | null {
 async function scoreManagement(t: string): Promise<FundCheck[]> {
   const sh = await fetchScreenerShareholding(t).catch(() => null);
   const out: FundCheck[] = [];
-  // Screener sometimes adds an off-cycle filing column (e.g. PVRINOX "2026-10-01"
-  // one day after the Sep quarter): compare quarter-end filings only, as the
-  // reference tool does, when the stock has any.
+  // Screener adds off-cycle filing columns. One just after a quarter end
+  // (PVRINOX "2026-10-01", a day after Sep) is left out, as the reference tool
+  // does; a later one is a real new filing and counts (GESHIP "2026-11-02",
+  // promoters 30.08% → 30.91%, scored up by the reference).
   const QUARTER_END = /-(03-31|06-30|09-30|12-31)$/;
-  const keep = (sh?.dates ?? []).some((d) => QUARTER_END.test(d)) ? (d: string) => QUARTER_END.test(d) : () => true;
+  const quarterEnds = (sh?.dates ?? []).filter((d) => QUARTER_END.test(d)).map((d) => Date.parse(d));
+  const keep = (d: string) => {
+    if (QUARTER_END.test(d)) return true;
+    const at = Date.parse(d);
+    return !quarterEnds.some((q) => at > q && at - q <= MGMT.offCycleDays * 86_400_000);
+  };
   const seq = (vals: Array<number | null> | undefined) =>
     (sh?.dates ?? [])
       .map((d, i) => ({ d, v: vals?.[i] ?? null }))
@@ -744,12 +766,12 @@ async function scoreManagement(t: string): Promise<FundCheck[]> {
         out.push({
           id: "prom3y",
           label: "Change in promoter holding (3 years)",
-          rule: "up vs 3 yrs ago",
+          rule: PROM3Y_RULE,
           value: `${ch3 >= 0 ? "+" : ""}${ch3.toFixed(2)} pp`,
-          points: ch3 > 0 ? 1 : 0,
+          points: ch3 >= MGMT.prom3yMin - 1e-9 ? 1 : 0,
           note: `${ago3.v.toFixed(2)}% (${q(ago3.d)}) → ${now.v.toFixed(2)}% (${q(now.d)})${back.partial ? ` · only ${span} months of data` : ""}`,
         });
-      } else out.push({ id: "prom3y", label: "Change in promoter holding (3 years)", rule: "up vs 3 yrs ago", value: "—", points: null, note: "No promoter history" });
+      } else out.push({ id: "prom3y", label: "Change in promoter holding (3 years)", rule: PROM3Y_RULE, value: "—", points: null, note: "No promoter history" });
       const prev = previousFiling(s);
       if (prev) {
         const chq = now.v - prev.v;
@@ -766,10 +788,10 @@ async function scoreManagement(t: string): Promise<FundCheck[]> {
     } else if (now) {
       // One filing only (new listing): show the holding, nothing to compare yet.
       const note = `promoters hold ${now.v.toFixed(2)}% (${q(now.d)}) · only one filing on Screener, nothing to compare`;
-      out.push({ id: "prom3y", label: "Change in promoter holding (3 years)", rule: "up vs 3 yrs ago", value: `${now.v.toFixed(2)}%`, points: null, note });
+      out.push({ id: "prom3y", label: "Change in promoter holding (3 years)", rule: PROM3Y_RULE, value: `${now.v.toFixed(2)}%`, points: null, note });
       out.push({ id: "promq", label: "Change in promoter holding (quarterly)", rule: "up vs last quarter", value: `${now.v.toFixed(2)}%`, points: null, note });
     } else {
-      out.push({ id: "prom3y", label: "Change in promoter holding (3 years)", rule: "up vs 3 yrs ago", value: "—", points: null, note: "No promoter history" });
+      out.push({ id: "prom3y", label: "Change in promoter holding (3 years)", rule: PROM3Y_RULE, value: "—", points: null, note: "No promoter history" });
       out.push({ id: "promq", label: "Change in promoter holding (quarterly)", rule: "up vs last quarter", value: "—", points: null, note: "No promoter history" });
     }
   }
@@ -809,8 +831,10 @@ async function scoreValuation(
   const sales = last(pl?.revenue ?? annual?.sales);
   const band = (ratio: number) => (ratio <= 1 ? 1 : ratio > VALN.expensive ? -1 : 0) as 1 | 0 | -1;
   const pts = (v: 1 | 0 | -1) => v;
-  // Screener's median needs as many peers as ours (VALN.peerMin) to count.
-  const spOk = (sp?.n ?? 0) >= VALN.peerMin;
+  // Screener's Median row counts however few peers it has, as in the reference
+  // tool (JMFINANCIL: 2 peers, P/S 2.48 vs 1.75 → 0). Our own industry median
+  // still needs VALN.peerMin companies.
+  const spOk = (sp?.n ?? 0) >= 1;
   const spNote = (what: string) => `Screener peer median ${what}${sp?.n ? ` (${sp.n} cos)` : ""}${sp?.industry ? ` · ${sp.industry}` : ""}`;
   // P/B peers: Screener's own P/B vs its peer median; else our industry median.
   const pbMine = mcap && bv && bv > 0 ? mcap / bv : ctx.htPb.get(t) ?? null;
