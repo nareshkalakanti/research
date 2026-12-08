@@ -1159,6 +1159,14 @@ function kickScoreJob(
     });
   })().finally(() => {
     if (scoreJobs.get(bag) === job) scoreJobs.delete(bag);
+    // Stocks added while this job ran were skipped by the "already running" guard: score them now.
+    // Only names this job did not just try (a failed try is not retried in a tight loop).
+    const tried = new Set(need.map((n) => n.ticker));
+    const scan = new Map(buildScannerData().rows.map((r) => [r.t.toUpperCase(), r.market]));
+    const more = tickersNeedingScore(listReviewTickers(bag))
+      .filter((t) => !tried.has(t))
+      .map((t) => ({ ticker: t, market: scan.get(t) ?? "NSE" }));
+    if (more.length) kickScoreJob(bag, more);
   });
   scoreJobs.set(bag, job);
 }

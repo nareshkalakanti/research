@@ -80,7 +80,9 @@ export async function POST(req: NextRequest) {
     const inputs = (body.add ?? []).map(String).filter((s) => s.trim()).slice(0, 500);
     const { found, missing } = resolveTickers(inputs);
     const added = addToReview(found, bag);
-    return NextResponse.json({ ok: true, bag, added, found, missing });
+    // Score new names straight away, wherever they were added from (+ on Value, Trend, …).
+    const job = added ? startReviewScoring(bag) : null;
+    return NextResponse.json({ ok: true, bag, added, found, missing, running: job?.running ?? false });
   } catch (e) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

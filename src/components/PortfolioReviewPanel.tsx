@@ -142,11 +142,34 @@ export function PortfolioReviewPanel({
     const id = window.setInterval(() => void load(), 3000);
     return () => window.clearInterval(id);
   }, [scoring, load]);
+  // Names still without a score (Screener slow or paused on the last try): try again every 5 minutes
+  // while the page is open (an empty try is kept 5 minutes on the server).
+  const unscored = (rows ?? []).filter((r) => r.scored < 0).length;
+  useEffect(() => {
+    if (!unscored || scoring) return;
+    const id = window.setInterval(() => {
+      void (async () => {
+        try {
+          const res = await fetch("/api/portfolio-review", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ score: true, bag }),
+          });
+          const j = (await res.json()) as { running?: boolean };
+          if (j.running) setScoring(true);
+        } catch {
+          /* next tick */
+        }
+      })();
+    }, 5 * 60_000 + 5_000);
+    return () => window.clearInterval(id);
+  }, [unscored, scoring, bag]);
   // + / ✓ on this page — reload when that bag's membership changes.
   useEffect(() => {
     let t: number | null = null;
     return subscribeReviewMembership(() => {
       if (t != null) window.clearTimeout(t);
+      // The server starts scoring on add; the reload picks up "scoring" and polls until scores land.
       t = window.setTimeout(() => void load(), 150);
     }, bag);
   }, [load, bag]);
