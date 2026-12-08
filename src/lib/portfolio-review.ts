@@ -927,6 +927,10 @@ async function scoreValuation(
     if (pbOwn != null && pbOwn > 0 && pm) {
       const pb = pbOwn;
       out.push({ id: "pb", label: "P/B peer valuation", rule: "< industry median +1 · > 2× −1", value: `${pb.toFixed(2)} vs ${pm.m.toFixed(2)}`, points: pts(band(pb / pm.m)), note: `median P/B of ${pm.n} other companies · ${ind}` });
+    } else if (pbUse != null && pbUse > 0 && sp?.pb_median != null && sp.pb_median > 0) {
+      // Neither median has VALN.peerMin companies (ARE&M: Screener 2, ours fewer):
+      // Screener's small median beats no score.
+      out.push({ id: "pb", label: "P/B peer valuation", rule: "< industry median +1 · > 2× −1", value: `${pbUse.toFixed(2)} vs ${sp.pb_median.toFixed(2)}`, points: pts(band(pbUse / sp.pb_median)), note: spNote("P/B") });
     } else out.push({ id: "pb", label: "P/B peer valuation", rule: "< industry median +1 · > 2× −1", value: "—", points: null, note: pm ? "No book value" : `Fewer than ${VALN.peerMin} other companies with data${ind ? ` · ${ind}` : ""}` });
   }
   // P/S: against the stock's own median P/S at its last 5 year-ends, as the
@@ -937,14 +941,14 @@ async function scoreValuation(
   const psHist = psUse != null && psUse > 0 && pl ? await ownPsHistory(t, market, pl) : [];
   if (psUse != null && psUse > 0 && psHist.length >= VALN.psHistMin) {
     const med = median(psHist.map((x) => x.ps));
-    const span = `FY${psHist[0]!.fy.slice(2)}–FY${psHist.at(-1)!.fy.slice(2)}`;
     out.push({
       id: "ps",
       label: "P/S peer valuation",
       rule: `< own ${VALN.psHistYears}-yr median P/S +1 · > 2× −1`,
       value: `${psUse.toFixed(2)} vs ${med.toFixed(2)}`,
       points: pts(band(psUse / med)),
-      note: `own median P/S at year-ends ${span} (${psHist.map((x) => x.ps.toFixed(1)).join(", ")})`,
+      // Years can be missing (Valiant: 4 of 5): name each one, not a span.
+      note: `own median P/S at ${psHist.length} year-ends (${psHist.map((x) => `FY${x.fy.slice(2)} ${x.ps.toFixed(1)}`).join(", ")})`,
     });
   } else if (psUse != null && psUse > 0 && spOk && sp?.ps_median != null && sp.ps_median > 0) {
     out.push({ id: "ps", label: "P/S peer valuation", rule: "< industry median +1 · > 2× −1", value: `${psUse.toFixed(2)} vs ${sp.ps_median.toFixed(2)}`, points: pts(band(psUse / sp.ps_median)), note: spNote("P/S") });
