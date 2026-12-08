@@ -404,7 +404,11 @@ export function listingQueryMatches(
  * Former names / brands / about corpus (e.g. "barbeque" → United Foodbrands).
  * Single tokens must be long enough to avoid "nation"/"india" noise.
  */
-export function listingCorpusMatches(q: string, corpus: string): boolean {
+export function listingCorpusMatches(
+  q: string,
+  corpus: string,
+  opts?: { /** Typeahead: the last word may be a word still being typed ("cementa" → "cementation"). */ prefix?: boolean },
+): boolean {
   const key = companyLabelKey(q);
   if (!key) return false;
   const blob = companyLabelKey(corpus);
@@ -412,14 +416,16 @@ export function listingCorpusMatches(q: string, corpus: string): boolean {
   const qTok = key.split(" ").filter((w) => w.length > 1);
   const blobTok = new Set(blob.split(" ").filter(Boolean));
   if (qTok.length === 0) return false;
+  const has = (w: string, last: boolean) =>
+    blobTok.has(w) || (!!opts?.prefix && last && w.length >= 5 && [...blobTok].some((t) => t.startsWith(w)));
   if (qTok.length === 1) {
     const w = qTok[0]!;
-    if (w.length < 7) return false;
-    return blobTok.has(w);
+    if (w.length < (opts?.prefix ? 5 : 7)) return false;
+    return has(w, true);
   }
   const strong = qTok.filter((w) => w.length >= 4);
   if (strong.length < 2) return false;
-  return strong.every((w) => blobTok.has(w));
+  return strong.every((w, i) => has(w, i === strong.length - 1 && w === qTok.at(-1)));
 }
 
 export function listingQualityPenalty(ticker: string, name: string): number {

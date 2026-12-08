@@ -105,20 +105,21 @@ function localHits(q: string, limit: number): TickerHit[] {
       corpus || null,
     );
   }
-  // Former-name / brand corpus: only when ticker/name miss (e.g. "barbeque").
+  // Former-name / brand corpus: only when ticker/name miss (e.g. "barbeque";
+  // "cementa" while typing → Cemindia Projects, formerly ITD Cementation).
   // Skip when pass1 already found listings — keeps typeahead snappy.
   const corpusKey = companyLabelKey(q);
   const wantCorpus =
     hits.length === 0 &&
     (corpusKey.includes(" ") ||
-      corpusKey.split(" ").some((w) => w.length >= 7));
+      corpusKey.split(" ").some((w) => w.length >= 5));
   if (wantCorpus) {
     for (const c of companies) {
       const ticker = String(c.ticker || "").toUpperCase();
       if (!ticker || have.has(ticker)) continue;
       const name = String(c.name || "").trim();
       const corpus = String(c.search_text || "");
-      if (!corpus || !listingCorpusMatches(q, corpus)) continue;
+      if (!corpus || !listingCorpusMatches(q, corpus, { prefix: true })) continue;
       push(
         {
           ticker,

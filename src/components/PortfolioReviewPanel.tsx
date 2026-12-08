@@ -7,6 +7,13 @@ import { napkinUrl, tradingviewUrl } from "@/lib/links";
 import { PORTFOLIO_BAG, type ReviewBag } from "@/lib/portfolio-review-types";
 import { checkBubbleTone, finalRatingTone, tablePillTone } from "@/lib/review-score-tone";
 
+/** Suggestion name: no "Limited" / "Ltd", and ALL-CAPS names in normal case. */
+function displayName(name: string): string {
+  const n = name.replace(/\s+(limited|ltd\.?)$/i, "").trim();
+  if (n !== n.toUpperCase()) return n;
+  return n.toLowerCase().replace(/\b([a-z])/g, (c) => c.toUpperCase());
+}
+
 function PortfolioDrawerPortal({ children }: { children: React.ReactNode }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -357,6 +364,35 @@ export function PortfolioReviewPanel({
     await add([h.t]);
   };
 
+  /** Enter before suggestions arrived: ask the ticker search directly, add its top hit. */
+  const addTopMatch = async (needle: string) => {
+    // Several codes at once ("TCS, INFY") go straight in.
+    if (/[,\s]/.test(needle) && needle.split(/[,\s]+/).every((x) => /^[A-Z0-9&-]+$/i.test(x) && x.length <= 12)) {
+      await add([needle]);
+      return;
+    }
+    setBusy(true);
+    setMsg(`Searching “${needle}”…`);
+    type Api = { hits?: Array<{ ticker: string; name: string; market: string; source?: string }> };
+    const ask = async (remote: 0 | 1) =>
+      ((await (await fetch(`/api/tickers?q=${encodeURIComponent(needle)}&limit=1&remote=${remote}`)).json()) as Api).hits ?? [];
+    let top: Api["hits"] extends Array<infer T> | undefined ? T | undefined : never;
+    try {
+      top = (await ask(0))[0] ?? (await ask(1))[0];
+    } catch {
+      top = undefined;
+    }
+    setBusy(false);
+    if (top) {
+      await pick({
+        t: top.ticker.toUpperCase(),
+        name: top.name,
+        market: top.market || "NSE",
+        remote: top.source === "groww" || top.source === "bse",
+      });
+    } else await add([needle]);
+  };
+
   const FUND_MAX = 6;
   const MGMT_MAX = 5;
   const QUALITY_MAX = 11;
@@ -373,13 +409,19 @@ export function PortfolioReviewPanel({
             className="vx-add"
             onSubmit={(e) => {
               e.preventDefault();
-              // Enter adds the highlighted suggestion; with none, the typed code(s).
-              const h = showSuggest ? suggestions[hi] : null;
+              // Enter adds the highlighted suggestion. With none yet (search still
+              // running, or the list closed), search now and add the top match;
+              // only with no match at all is the typed code(s) tried as is.
+              const h = suggestions.length ? suggestions[Math.min(hi, suggestions.length - 1)] : null;
               if (h) void pick(h);
-              else if (q.trim()) void add([q]);
+              else if (q.trim()) void addTopMatch(q.trim());
             }}
           >
             <label className="vx-field vx-field--grow">
+              <svg className="an-search-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="7" cy="7" r="4.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                <path d="M10.5 10.5 14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
               <input
                 value={q}
                 onChange={(e) => {
@@ -402,7 +444,7 @@ export function PortfolioReviewPanel({
                   }
                 }}
                 disabled={busy}
-                placeholder="Add a stock: name or code (Reliance, TCS, 500325)"
+                placeholder="Search a stock to add: name, ticker or BSE code"
                 aria-label="Add a stock"
                 autoComplete="off"
                 role="combobox"
@@ -421,11 +463,15 @@ export function PortfolioReviewPanel({
                         onMouseEnter={() => setHi(i)}
                         onClick={() => void pick(r)}
                       >
-                        <strong>{r.name}</strong>
-                        <span>
-                          {r.t} · {r.market}
-                          {r.mcap ? ` · ₹${Math.round(r.mcap).toLocaleString("en-IN")} Cr` : ""}
-                          {inList.has(r.t) ? " · in your list" : ""}
+                        <span className="an-sg-main">
+                          <strong title={r.name}>{displayName(r.name)}</strong>
+                          <small>
+                            {r.t} · {r.market}
+                          </small>
+                        </span>
+                        <span className="an-sg-side">
+                          {inList.has(r.t) ? <em>In list</em> : null}
+                          {r.mcap ? `₹${Math.round(r.mcap).toLocaleString("en-IN")} Cr` : ""}
                         </span>
                       </button>
                     </li>
