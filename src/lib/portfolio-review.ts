@@ -894,10 +894,10 @@ async function scoreValuation(
   const sales = last(pl?.revenue ?? annual?.sales);
   const band = (ratio: number) => (ratio <= 1 ? 1 : ratio > VALN.expensive ? -1 : 0) as 1 | 0 | -1;
   const pts = (v: 1 | 0 | -1) => v;
-  // Screener's Median row counts however few peers it has, as in the reference
-  // tool (JMFINANCIL: 2 peers, P/S 2.48 vs 1.75 → 0). Our own industry median
-  // still needs VALN.peerMin companies.
-  const spOk = (sp?.n ?? 0) >= 1;
+  // Screener's Median row needs VALN.peerMin peers, as ours does: a 2-company
+  // median misled P/B (GESHIP 1.25 vs 1.18 → 0; reference +1, our 13-company
+  // median 1.72).
+  const spOk = (sp?.n ?? 0) >= VALN.peerMin;
   const spNote = (what: string) => `Screener peer median ${what}${sp?.n ? ` (${sp.n} cos)` : ""}${sp?.industry ? ` · ${sp.industry}` : ""}`;
   // P/B peers: Screener's own P/B vs its peer median; else our industry median.
   const pbMine = mcap && bv && bv > 0 ? mcap / bv : ctx.htPb.get(t) ?? null;
