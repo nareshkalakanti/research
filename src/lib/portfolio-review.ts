@@ -38,6 +38,7 @@ import {
 } from "./screener-fetch";
 import { loadHtIvMap } from "./strategy/ht-store";
 import { fetchCashDebt } from "./yfinance";
+import { rotationCloses } from "./rotation-bars";
 import { trailingYear } from "./ttm";
 import { latestAnnualEpsPat, pickCurrentEps } from "./napkin/current-eps";
 import { openSqliteNamed } from "./sqlite-utils";
@@ -121,7 +122,7 @@ const PROM3Y_RULE = `up ≥ ${MGMT.prom3yMin} pp vs 3 yrs ago`;
  * ₹268 Cr < market cap → 0).
  */
 const CASH_RULE = "cash − debt > market cap +2 · debt > market cap −1";
-export const VALN = { peerMin: 3, expensive: 2, growthCap: 20 } as const;
+export const VALN = { peerMin: 3, expensive: 2, growthCap: 20, psHistYears: 5, psHistMin: 2 } as const;
 /** Final rating on the total (out of 17): Excellent 13+ · Good 9–12 · Average 5–8 · Poor ≤ 4. */
 export const RATING = { excellent: 13, good: 9, average: 5 } as const;
 
@@ -820,10 +821,49 @@ async function scoreManagement(t: string): Promise<FundCheck[]> {
   return out;
 }
 
+const median = (xs: number[]) => {
+  const v = [...xs].sort((a, b) => a - b);
+  const m = v.length >> 1;
+  return v.length % 2 ? v[m]! : (v[m - 1]! + v[m]!) / 2;
+};
+
+/**
+ * P/S at each of the last VALN.psHistYears financial-year ends: year-end close ×
+ * shares (profit ÷ EPS, else Screener's share count) ÷ that year's sales.
+ * Saved prices only fetch when the stock has none stored.
+ */
+async function ownPsHistory(
+  t: string,
+  market: string,
+  pl: { dates: string[]; revenue: Array<number | null>; pat: Array<number | null>; eps: Array<number | null>; shares_cr: Array<number | null> },
+): Promise<Array<{ fy: string; ps: number }>> {
+  const bars = await rotationCloses(t, market, 6).catch(() => []);
+  if (!bars.length) return [];
+  // Year-ends only: the month most columns end in (a half-year column is left out).
+  const months = new Map<string, number>();
+  for (const d of pl.dates) months.set(d.slice(5, 7), (months.get(d.slice(5, 7)) ?? 0) + 1);
+  const main = [...months].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const out: Array<{ fy: string; ps: number }> = [];
+  pl.dates.forEach((d, i) => {
+    if (d.slice(5, 7) !== main) return;
+    const rev = pl.revenue[i];
+    const pat = pl.pat[i];
+    const eps = pl.eps[i];
+    const shares = pat != null && eps != null && pat > 0 && eps > 0 ? pat / eps : pl.shares_cr[i];
+    if (!(rev != null && rev > 0 && shares != null && shares > 0)) return;
+    // Last close on or up to a week before the year-end (it can fall on a holiday).
+    const from = new Date(Date.parse(d) - 7 * 86_400_000).toISOString().slice(0, 10);
+    const bar = [...bars].reverse().find((b) => b.date <= d && b.date >= from);
+    if (bar) out.push({ fy: d.slice(0, 4), ps: (bar.close * shares) / rev });
+  });
+  return out.slice(-VALN.psHistYears);
+}
+
 /**
  * Valuation score (−5 … +6):
  *   P/B peer valuation   P/B ≤ industry median +1 · > 2× median −1
- *   P/S peer valuation   P/S ≤ industry median +1 · > 2× median −1
+ *   P/S valuation        P/S ≤ own median P/S at the last 5 year-ends +1 · > 2× −1
+ *                        (under 2 years of history: peer median as for P/B)
  *                        (Screener's peer table + Median row when logged in, else
  *                        our industry's median)
  *   Graham analysis      price < √(22.5 × EPS × book value per share) +1 · > 2× −1
@@ -876,10 +916,24 @@ async function scoreValuation(
       out.push({ id: "pb", label: "P/B peer valuation", rule: "≤ industry median +1 · > 2× −1", value: `${pb.toFixed(2)} vs ${pm.m.toFixed(2)}`, points: pts(band(pb / pm.m)), note: `median P/B of ${pm.n} other companies · ${ind}` });
     } else out.push({ id: "pb", label: "P/B peer valuation", rule: "≤ industry median +1 · > 2× −1", value: "—", points: null, note: pm ? "No book value" : `Fewer than ${VALN.peerMin} other companies with data${ind ? ` · ${ind}` : ""}` });
   }
-  // P/S peers: Screener first, as for P/B.
+  // P/S: against the stock's own median P/S at its last 5 year-ends, as the
+  // reference tool scores it (Alembic 12.92 vs own 11.97 → 0; LTM 2.96 vs 4.12 → +1).
+  // Under 2 years of history: Screener's peer median, else ours.
   const psMine = mcap && sales && sales > 0 ? mcap / sales : null;
   const psUse = sp?.ps_own ?? psMine;
-  if (psUse != null && psUse > 0 && spOk && sp?.ps_median != null && sp.ps_median > 0) {
+  const psHist = psUse != null && psUse > 0 && pl ? await ownPsHistory(t, market, pl) : [];
+  if (psUse != null && psUse > 0 && psHist.length >= VALN.psHistMin) {
+    const med = median(psHist.map((x) => x.ps));
+    const span = `FY${psHist[0]!.fy.slice(2)}–FY${psHist.at(-1)!.fy.slice(2)}`;
+    out.push({
+      id: "ps",
+      label: "P/S peer valuation",
+      rule: `≤ own ${VALN.psHistYears}-yr median P/S +1 · > 2× −1`,
+      value: `${psUse.toFixed(2)} vs ${med.toFixed(2)}`,
+      points: pts(band(psUse / med)),
+      note: `own median P/S at year-ends ${span} (${psHist.map((x) => x.ps.toFixed(1)).join(", ")})`,
+    });
+  } else if (psUse != null && psUse > 0 && spOk && sp?.ps_median != null && sp.ps_median > 0) {
     out.push({ id: "ps", label: "P/S peer valuation", rule: "≤ industry median +1 · > 2× −1", value: `${psUse.toFixed(2)} vs ${sp.ps_median.toFixed(2)}`, points: pts(band(psUse / sp.ps_median)), note: spNote("P/S") });
   } else {
     const pm = ind ? peerMedian(ctx.peers.ps.get(ind), t) : null;
