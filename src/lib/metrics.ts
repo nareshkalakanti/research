@@ -1,5 +1,4 @@
 import Database from "better-sqlite3";
-import { execSync } from "child_process";
 import fs from "fs";
 import path from "path";
 import { fetchLivePrices, type YfQuote } from "./yfinance";
@@ -106,9 +105,9 @@ function recreateEmptyMetricsDb(): void {
 
 /**
  * Recover a corrupt/orphan-WAL metrics.db without wiping good data.
- * 1) strip WAL sidecars  2) restore from git if tracked  3) empty recreate only if tiny/missing
+ * 1) strip WAL sidecars  2) else recreate empty (there are no backups)
  */
-function recoverMetricsDb(reason: string): "wal" | "git" | "empty" {
+function recoverMetricsDb(reason: string): "wal" | "empty" {
   invalidateMetricsDb();
   const size = fs.existsSync(METRICS_PATH)
     ? fs.statSync(METRICS_PATH).size
@@ -130,49 +129,6 @@ function recoverMetricsDb(reason: string): "wal" | "git" | "empty" {
       }
     } catch {
       /* still bad — fall through */
-    }
-  }
-
-  // Never destroy a populated DB for one bad write — restore the backed-up copy.
-  if (size > 64_000) {
-    const tmp = path.join(DATA_DIR, ".metrics-restore.tmp");
-    try {
-      // Newest verified copy from the Cloudflare R2 backup (databases are no
-      // longer committed to git — see scripts/db-backup.sh).
-      execSync(`scripts/db-restore.sh --to ${JSON.stringify(tmp)} metrics.db`, {
-        cwd: process.cwd(),
-        stdio: ["ignore", "pipe", "ignore"],
-        timeout: 120_000,
-      });
-      if (fs.existsSync(tmp) && fs.statSync(tmp).size > 64_000) {
-        const bak = path.join(
-          DATA_DIR,
-          `.corrupt-bak/metrics.db.${new Date().toISOString().replace(/[:.]/g, "-")}`,
-        );
-        fs.mkdirSync(path.dirname(bak), { recursive: true });
-        try {
-          fs.renameSync(METRICS_PATH, bak);
-        } catch {
-          fs.copyFileSync(METRICS_PATH, bak);
-        }
-        fs.renameSync(tmp, METRICS_PATH);
-        removeWalSidecars(METRICS_PATH);
-        console.warn("[metrics] restored data/metrics.db from the R2 backup");
-        return "git";
-      }
-      if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
-    } catch (e) {
-      if (fs.existsSync(tmp)) {
-        try {
-          fs.unlinkSync(tmp);
-        } catch {
-          /* ignore */
-        }
-      }
-      console.warn(
-        "[metrics] R2 restore failed:",
-        e instanceof Error ? e.message : e,
-      );
     }
   }
 

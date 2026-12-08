@@ -45,8 +45,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# SQLite — databases live on this machine and are backed up to Cloudflare R2
-# (npm run db:backup / db:restore, hourly with dev:bg), not committed to git.
+# SQLite — databases live only on this machine, not committed to git (no backups).
 # Seed snapshots in data/seeds/ stay in git. Never commit WAL sidecars.
 /data/*.db
 **/*.db-wal
@@ -105,5 +104,3 @@ next-env.d.ts
 data/.recovered-*
 data/.corrupt-bak/
 
-# Copies kept by db:restore (data/.pre-restore/<time>/) — local only.
-/data/.pre-restore/
