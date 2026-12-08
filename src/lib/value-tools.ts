@@ -9,7 +9,6 @@ import { loadCachedQuartersSeries } from "./screener-quarters";
 import { rotationFetchYears } from "./sector-rotation-series";
 import { govGroupForTicker, govGroupsForUniverse } from "./gov-company-groups";
 import { loadScreenerIndustryMap } from "./screener-industries";
-import { loadStockMaster } from "./stock-master";
 import { loadHtIvMap } from "./strategy/ht-store";
 import { isRightsOrPartlyPaid } from "./listing-name-match";
 import { runConcurrent } from "./scrape-pool";
@@ -464,6 +463,7 @@ export function clearValueCaches(): void {
   windCache = null;
   marketScoreCache.clear();
   cycleCache = null;
+  pricedCache = null;
   valCache = null;
 }
 
@@ -526,19 +526,19 @@ export async function buildMarketScoreHistory(opts?: {
     if (hit && Date.now() - hit.at < 60 * 60_000) return hit.data;
   }
 
-  const master = loadStockMaster();
+  // Same companies as the Market cycle and Industry cycle pages (Value universe).
   const screener = loadScreenerIndustryMap();
-  const stocks = [...master.entries()].filter(([t, m]) => {
-    if (!m.tracked || !m.active || isRightsOrPartlyPaid(t, m.name)) return false;
-    const tax = valueTaxonomy(t, screener);
+  const stocks = buildScannerData().rows.filter((r) => {
+    if (isRightsOrPartlyPaid(r.t, r.name)) return false;
+    const tax = valueTaxonomy(r.t, screener);
     if (!tax) return false;
     if (isMarket) return true;
     return tax.industry === industry;
   });
   const years = rotationFetchYears();
-  const seriesList = await runConcurrent(stocks, 8, async ([t, m]) => {
+  const seriesList = await runConcurrent(stocks, 8, async (r) => {
     try {
-      const bars = await rotationCloses(t, m.exchange || "NSE", years);
+      const bars = await rotationCloses(r.t, r.market || "NSE", years);
       if (bars.length < WIND.smaDays + 5) return null;
       const last = bars[bars.length - 1]!;
       if (Date.now() - Date.parse(`${last.date}T12:00:00Z`) > 21 * 86_400_000) return null;
@@ -637,6 +637,45 @@ function median(xs: number[]): number | null {
   return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 }
 
+type PricedStock = { t: string; industry: string; sector: string | null; bars: Array<{ date: string; close: number }> };
+let pricedCache: { at: number; rows: PricedStock[]; as_of: string | null } | null = null;
+
+/**
+ * The companies both cycle pages count: the Value universe (Scanner rows with a
+ * Screener industry, no rights / partly-paid lines) that have recent prices
+ * (traded in the last 3 weeks) and enough of them for a 50-day average.
+ * One list, so an industry has the same company count on both pages.
+ */
+async function pricedValueStocks(fresh?: boolean): Promise<{ rows: PricedStock[]; as_of: string | null }> {
+  if (!fresh && pricedCache && Date.now() - pricedCache.at < 10 * 60_000) return pricedCache;
+  const scan = buildScannerData();
+  const screener = loadScreenerIndustryMap();
+  const years = rotationFetchYears();
+  let asOf: string | null = null;
+  const got = await runConcurrent(scan.rows, 8, async (r) => {
+    if (isRightsOrPartlyPaid(r.t, r.name)) return null;
+    const tax = valueTaxonomy(r.t, screener);
+    if (!tax?.industry) return null;
+    try {
+      const bars = await rotationCloses(r.t, r.market || "NSE", years);
+      if (bars.length < 60) return null;
+      const last = bars[bars.length - 1]!;
+      if (!asOf || last.date > asOf) asOf = last.date;
+      // No trade for 3+ weeks (suspended / illiquid): not counted.
+      if (Date.now() - Date.parse(`${last.date}T12:00:00Z`) > 21 * 86_400_000) return null;
+      if (smaCalendar(bars, bars.length - 1) == null) return null;
+      return { t: r.t, industry: tax.industry, sector: tax.sector, bars };
+    } catch {
+      return null;
+    }
+  });
+  const rows: PricedStock[] = [];
+  for (const x of got) if (x) rows.push(x);
+  const out = { at: Date.now(), rows, as_of: asOf as string | null };
+  pricedCache = out;
+  return out;
+}
+
 /**
  * Breadth per Screener.in leaf: share of stocks trading above their 50-day
  * average minus the share below it. +1 = every stock rising, −1 = every stock
@@ -644,39 +683,16 @@ function median(xs: number[]): number | null {
  */
 export async function buildHeadwinds(opts?: { fresh?: boolean }): Promise<{ rows: WindRow[]; as_of: string | null }> {
   if (!opts?.fresh && windCache && Date.now() - windCache.at < 10 * 60_000) return windCache.data;
-  const master = loadStockMaster();
-  const screener = loadScreenerIndustryMap();
-  const stocks = [...master.entries()].filter(
-    ([t, m]) => m.tracked && m.active && !isRightsOrPartlyPaid(t, m.name) && valueTaxonomy(t, screener),
-  );
-  const years = rotationFetchYears();
-  let asOf: string | null = null;
-  const stats = await runConcurrent(stocks, 8, async ([t, m]) => {
-    try {
-      const tax = valueTaxonomy(t, screener);
-      if (!tax) return null;
-      const bars = await rotationCloses(t, m.exchange || "NSE", years);
-      if (bars.length < WIND.smaDays + 5) return null;
-      const last = bars[bars.length - 1]!;
-      if (!asOf || last.date > asOf) asOf = last.date;
-      // Skip stocks with no trade for 3+ weeks (suspended / illiquid).
-      if (Date.now() - Date.parse(`${last.date}T12:00:00Z`) > 21 * 86_400_000) return null;
-      // Real calendar time: thinly traded stocks' last 50 closes can span months.
-      const sma = smaCalendar(bars, bars.length - 1);
-      if (sma == null) return null;
-      return {
-        industry: tax.industry,
-        sector: tax.sector,
-        up: last.close > sma,
-        ret3m: ret3mCalendar(bars),
-      };
-    } catch {
-      return null;
-    }
-  });
+  const priced = await pricedValueStocks(opts?.fresh);
+  const asOf = priced.as_of;
+  const stats = priced.rows.map(({ industry, sector, bars }) => ({
+    industry,
+    sector,
+    up: bars[bars.length - 1]!.close > smaCalendar(bars, bars.length - 1)!,
+    ret3m: ret3mCalendar(bars),
+  }));
   const by = new Map<string, { sector: string | null; up: number; down: number; rets: number[] }>();
   for (const s of stats) {
-    if (!s) continue;
     const e = by.get(s.industry) ?? { sector: s.sector, up: 0, down: 0, rets: [] };
     if (s.up) e.up++;
     else e.down++;
@@ -1133,7 +1149,7 @@ export const CYCLE = {
   extremeHot5y: 35,
   hot3y: 25,
 } as const;
-export type CycleStatus = "deep_out" | "out" | "extreme_hot" | "hot" | "neutral";
+export type CycleStatus = "deep_out" | "out" | "extreme_hot" | "hot" | "neutral" | "few" | "no_history";
 export type CycleRow = {
   industry: string;
   status: CycleStatus;
@@ -1161,60 +1177,30 @@ let cycleCache: { at: number; data: { rows: CycleRow[]; as_of: string | null } }
  */
 export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ rows: CycleRow[]; as_of: string | null }> {
   if (!opts?.fresh && cycleCache && Date.now() - cycleCache.at < 30 * 60_000) return cycleCache.data;
-  const scan = buildScannerData();
-  const screener = loadScreenerIndustryMap();
-  const years = rotationFetchYears();
-  let asOf: string | null = null;
-  const rows0 = scan.rows
-    .filter((r) => !isRightsOrPartlyPaid(r.t, r.name))
-    .map((r) => {
-      const tax = valueTaxonomy(r.t, screener);
-      return tax ? { ...r, industry: tax.industry, sector: tax.sector } : null;
-    })
-    .filter((r): r is NonNullable<typeof r> => !!r && !!r.industry);
-  const per = await runConcurrent(rows0, 8, async (r) => {
-    if (!r.industry) return null;
-    try {
-      const bars = await rotationCloses(r.t, r.market || "NSE", years);
-      if (bars.length < 60) return null;
-      const last = bars[bars.length - 1]!;
-      if (Date.now() - Date.parse(`${last.date}T12:00:00Z`) > 21 * 86_400_000) return null;
-      if (!asOf || last.date > asOf) asOf = last.date;
-      const at = (y: number) => {
-        const d = new Date(`${last.date}T00:00:00Z`);
-        d.setUTCFullYear(d.getUTCFullYear() - y);
-        const want = d.toISOString().slice(0, 10);
-        // First bar on/after the date, but only if the series really starts by then
-        // and has no hole there (SICAGEN's "5-year" start was 7 months ago).
-        if (bars[0]!.date > want) return null;
-        const b = bars.find((x) => x.date >= want);
-        if (!b || !(b.close > 0)) return null;
-        const lateDays = (Date.parse(`${b.date}T00:00:00Z`) - Date.parse(`${want}T00:00:00Z`)) / 86_400_000;
-        return lateDays <= CYCLE_START_SLACK_DAYS ? b.close : null;
-      };
-      const c3 = at(3);
-      const c5 = at(5);
-      return {
-        industry: r.industry,
-        r3: c3 ? (Math.pow(last.close / c3, 1 / 3) - 1) * 100 : null,
-        r5: c5 ? (Math.pow(last.close / c5, 1 / 5) - 1) * 100 : null,
-      };
-    } catch {
-      return null;
-    }
-  });
+  const priced = await pricedValueStocks(opts?.fresh);
+  const asOf = priced.as_of;
   const by = new Map<string, { n: number; r3: number[]; r5: number[] }>();
-  for (const r of rows0) {
-    if (!r.industry) continue;
-    const e = by.get(r.industry) ?? { n: 0, r3: [], r5: [] };
+  for (const { industry, bars } of priced.rows) {
+    const last = bars[bars.length - 1]!;
+    const at = (y: number) => {
+      const d = new Date(`${last.date}T00:00:00Z`);
+      d.setUTCFullYear(d.getUTCFullYear() - y);
+      const want = d.toISOString().slice(0, 10);
+      // First bar on/after the date, but only if the series really starts by then
+      // and has no hole there (SICAGEN's "5-year" start was 7 months ago).
+      if (bars[0]!.date > want) return null;
+      const b = bars.find((x) => x.date >= want);
+      if (!b || !(b.close > 0)) return null;
+      const lateDays = (Date.parse(`${b.date}T00:00:00Z`) - Date.parse(`${want}T00:00:00Z`)) / 86_400_000;
+      return lateDays <= CYCLE_START_SLACK_DAYS ? b.close : null;
+    };
+    const c3 = at(3);
+    const c5 = at(5);
+    const e = by.get(industry) ?? { n: 0, r3: [], r5: [] };
     e.n++;
-    by.set(r.industry, e);
-  }
-  for (const p of per) {
-    if (!p) continue;
-    const e = by.get(p.industry)!;
-    if (p.r3 != null) e.r3.push(p.r3);
-    if (p.r5 != null) e.r5.push(p.r5);
+    if (c3) e.r3.push((Math.pow(last.close / c3, 1 / 3) - 1) * 100);
+    if (c5) e.r5.push((Math.pow(last.close / c5, 1 / 5) - 1) * 100);
+    by.set(industry, e);
   }
   const median = (xs: number[]) => {
     if (!xs.length) return null;
@@ -1226,7 +1212,6 @@ export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ 
   for (const [industry, e] of by) {
     const ret3y = median(e.r3);
     const ret5y = median(e.r5);
-    if (ret3y == null && ret5y == null) continue;
     // A horizon only counts when enough of the industry has that much history
     // (≥ 3 stocks and ≥ half of them): one old stock must not label a group of
     // recent listings (e.g. New age Platform E Retail = Nykaa + 5 new IPOs).
@@ -1234,7 +1219,11 @@ export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ 
     const c3 = e.r3.length >= need ? ret3y : null;
     const c5 = e.r5.length >= need ? ret5y : null;
     const status: CycleStatus =
-      c5 != null && c5 < CYCLE.deepOut5y
+      e.n < WIND.minStocks
+        ? "few"
+        : c3 == null && c5 == null
+          ? "no_history"
+          : c5 != null && c5 < CYCLE.deepOut5y
         ? "deep_out"
         : c3 != null && c3 < CYCLE.out3y
           ? "out"

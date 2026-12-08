@@ -700,10 +700,10 @@ export function MicrocapSectorsPanel() {
       .filter((s) => s.industries.length > 0);
   }, [data, activeIndustries]);
 
-  /** Top tab: sectors with a positive median (in rank order) → each sector’s High industry. */
+  /** Top tab: each sector’s High industry whose own median is rising (sectors in rank order). */
   const topHighRows = useMemo(() => {
     const rows: { sector: MicrocapSectorReturn; high: NonNullable<MicrocapSectorReturn["high"]> }[] = [];
-    for (const s of sectors) if (med(s) > 0 && s.high) rows.push({ sector: s, high: s.high });
+    for (const s of sectors) if (s.high && med(s.high) > 0) rows.push({ sector: s, high: s.high });
     return rows;
   }, [sectors]);
 
@@ -852,7 +852,7 @@ export function MicrocapSectorsPanel() {
         <div className="mm-card mm-empty">{emptyReason(data)}</div>
       ) : panelTab === "top" ? (
         !topHighRows.length ? (
-          <div className="mm-card mm-empty">No sector has a rising median with a High industry in this band.</div>
+          <div className="mm-card mm-empty">No sector has a High industry with a rising median in this band.</div>
         ) : (
           <div className={`mm-card${boardLoading ? " is-updating" : ""}`} aria-label="Top High industries by sector 12M">
             <table className="mm-tbl mm-top">
@@ -867,7 +867,7 @@ export function MicrocapSectorsPanel() {
               <thead>
                 <tr>
                   <th className="num">#</th>
-                  <th title="Best industry of each sector with a rising median, in sector order">High industry</th>
+                  <th title="Best industry of each sector, where that industry’s median is rising; in sector order">High industry</th>
                   <th title="Median 12-month return of the industry’s companies">12M median</th>
                   <th className="num" title="Share of the industry’s companies with a 12-month gain">Up</th>
                   <th className="num" title="Median 12-month return of the whole sector">Sector 12M</th>
