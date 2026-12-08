@@ -28533,3 +28533,4 @@ html[data-theme="light"] .vx-suggest { background: var(--surface, #fff); box-sha
 .vx-wind .vx-cyc {
   justify-self: start;
 }
+.an-card tr.an-wait td { opacity: 0.45; transition: opacity 0.3s; }

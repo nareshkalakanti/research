@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { subscribeReviewMembership } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
@@ -76,6 +76,10 @@ export function PortfolioReviewPanel({
   /** Background "Score now" job running, and saved scores past their refresh time. */
   const [scoring, setScoring] = useState(false);
   const [stale, setStale] = useState(0);
+  /** The running job: stocks in it, done so far, and those still waiting (dimmed in the table). */
+  const [progress, setProgress] = useState<{ total: number; done: number; waiting: string[] } | null>(null);
+  /** Set while a Refresh runs, so its end can be announced. */
+  const refreshing = useRef(false);
 
   const load = useCallback(async (opts?: { fresh?: boolean }) => {
     try {
@@ -90,11 +94,17 @@ export function PortfolioReviewPanel({
         screener_paused_until?: string | null;
         peer_columns_missing?: boolean;
         scoring?: boolean;
+        progress?: { total: number; done: number; waiting: string[] } | null;
         stale?: number;
       };
       if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
       setErr(null);
       setScoring(!!j.scoring);
+      setProgress(j.scoring ? j.progress ?? null : null);
+      if (!j.scoring && refreshing.current) {
+        refreshing.current = false;
+        setMsg(`Refreshed ${(j.rows ?? []).length} from Screener · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
+      }
       setStale(j.stale ?? 0);
       setRows(j.rows ?? []);
       setPausedUntil(j.screener_paused_until ?? null);
@@ -449,7 +459,11 @@ export function PortfolioReviewPanel({
                   const j = (await post({ score: true, all: true })) as { ok?: boolean; started?: number; running?: boolean; error?: string };
                   if (j.ok === false) throw new Error(j.error);
                   setScoring(!!j.running);
-                  setMsg(j.started ? `Refreshing ${j.started} from Screener` : "Already scoring, try again when it finishes");
+                  if (j.started) {
+                    refreshing.current = true;
+                    setProgress({ total: j.started, done: 0, waiting: rows?.map((r) => r.t) ?? [] });
+                    setMsg(null);
+                  } else setMsg("Already scoring, try again when it finishes");
                 } catch (e) {
                   setMsg(e instanceof Error ? e.message : String(e));
                 } finally {
@@ -457,7 +471,7 @@ export function PortfolioReviewPanel({
                 }
               }}
             >
-              {scoring ? "Scoring…" : "Refresh"}
+              {scoring ? (progress ? `Scoring ${progress.done} / ${progress.total}…` : "Scoring…") : "Refresh"}
             </button>
             {rows?.length ? (
               <button
@@ -519,7 +533,11 @@ export function PortfolioReviewPanel({
                 </tr>
               ) : (
                 rows.map((r) => (
-                  <tr key={r.t}>
+                  <tr
+                    key={r.t}
+                    className={progress?.waiting.includes(r.t) ? "an-wait" : undefined}
+                    title={progress?.waiting.includes(r.t) ? "Being scored again from Screener: scores shown are the previous ones" : undefined}
+                  >
                     <td>
                       <a className="vx-co" href={tradingviewUrl(r.t, r.market)} target="_blank" rel="noopener noreferrer">
                         {r.name}

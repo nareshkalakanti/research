@@ -116,7 +116,7 @@ export type ReviewRow = {
 /** prom3yMin: promoter stake must be up at least this many percentage points over 3 years (reference: LTM +0.37 → 0, Alembic +0.52 → +1). */
 export const MGMT = { pledgeMax: 0, institutionalMin: 1, offCycleDays: 15, prom3yMin: 0.5 } as const;
 const PROM3Y_RULE = `up ≥ ${MGMT.prom3yMin} pp vs 3 yrs ago`;
-const HOLDERS_RULE = "number of shareholders down vs the previous filing";
+const HOLDERS_RULE = "number of shareholders down vs the previous filing or a year ago";
 /**
  * Debt above the market cap scores −1, as in the reference tool (JMFINANCIL:
  * debt ₹11,430 Cr > market cap ₹10,327 Cr → −1; UTSSAV: net debt but debt
@@ -716,21 +716,29 @@ async function scoreManagement(t: string): Promise<FundCheck[]> {
       .map((d, i) => ({ d, v: vals?.[i] ?? null }))
       .filter((x): x is { d: string; v: number } => x.v != null && keep(x.d));
   const q = (d: string) => d.slice(0, 7);
-  // 1) Shareholder variation: latest filing vs the one before, as the reference
-  //    tool scores it (ZYDUSWELL: up 11.6% on a year but down on the quarter → +1).
+  // 1) Shareholder variation: down vs the previous filing or vs a year ago, as
+  //    the reference tool scores it (ZYDUSWELL: up 11.6% on a year but down on
+  //    the quarter → +1; ROUTE: up 0.1% on the quarter but down on a year → +1).
   {
     const s = seq(sh?.shareholders);
     const prev = previousFiling(s);
     if (prev) {
       const now = s[s.length - 1]!;
-      const ch = ((now.v - prev.v) / prev.v) * 100;
+      const yr = pointMonthsBack(s, 12);
+      const ago = yr && !yr.partial ? yr.p : null;
+      const pct = (from: number) => ((now.v - from) / from) * 100;
+      const fmt = (x: number) => `${x >= 0 ? "+" : ""}${x.toFixed(1)}%`;
+      const n = (x: { d: string; v: number }) => `${Math.round(x.v).toLocaleString("en-IN")} (${q(x.d)})`;
+      // Show the comparison that passes; the previous filing when neither does.
+      const useYear = now.v >= prev.v && ago != null && ago !== prev && now.v < ago.v;
+      const from = useYear ? ago! : prev;
       out.push({
         id: "holders",
         label: "Shareholder variation",
         rule: HOLDERS_RULE,
-        value: `${ch >= 0 ? "+" : ""}${ch.toFixed(1)}%`,
-        points: now.v < prev.v ? 1 : 0,
-        note: `${Math.round(prev.v).toLocaleString("en-IN")} (${q(prev.d)}) → ${Math.round(now.v).toLocaleString("en-IN")} (${q(now.d)})`,
+        value: fmt(pct(from.v)),
+        points: now.v < prev.v || (ago != null && now.v < ago.v) ? 1 : 0,
+        note: `${n(from)} → ${n(now)}${useYear ? ` · vs a year ago (previous filing ${n(prev)}, ${fmt(pct(prev.v))})` : ""}`,
       });
     } else out.push({ id: "holders", label: "Shareholder variation", rule: HOLDERS_RULE, value: "—", points: null, note: "No shareholder count" });
   }
@@ -1268,6 +1276,8 @@ function pendingRow(
 
 /** In-flight Screener scoring per bag — list paints first, scores fill in. */
 const scoreJobs = new Map<ReviewBag, Promise<void>>();
+/** The running job's stocks: how many, and which are still to be scored (shown on screen). */
+const scoreProgress = new Map<ReviewBag, { total: number; waiting: Set<string> }>();
 
 function kickScoreJob(
   bag: ReviewBag,
@@ -1275,6 +1285,8 @@ function kickScoreJob(
   opts?: { force?: boolean },
 ): void {
   if (!need.length || scoreJobs.has(bag)) return;
+  const progress = { total: need.length, waiting: new Set(need.map((n) => n.ticker)) };
+  scoreProgress.set(bag, progress);
   const job = (async () => {
     let peerCtx: ReturnType<typeof loadPeers> | null = null;
     const ctx = () => {
@@ -1288,9 +1300,13 @@ function kickScoreJob(
       } catch {
         /* next poll retries via empty TTL */
       }
+      progress.waiting.delete(ticker);
     });
   })().finally(() => {
-    if (scoreJobs.get(bag) === job) scoreJobs.delete(bag);
+    if (scoreJobs.get(bag) === job) {
+      scoreJobs.delete(bag);
+      scoreProgress.delete(bag);
+    }
     // Stocks added while this job ran were skipped by the "already running" guard: score them now.
     // Only names this job did not just try (a failed try is not retried in a tight loop).
     const tried = new Set(need.map((n) => n.ticker));
@@ -1364,6 +1380,8 @@ export async function buildReview(opts?: {
   pending: number;
   /** A "Score now" job is running for this list. */
   scoring?: boolean;
+  /** That job's progress: stocks in it, and those not scored yet. */
+  progress?: { total: number; done: number; waiting: string[] } | null;
   /** Saved scores past their refresh time (shown as they are until scored again). */
   stale?: number;
   screener_paused_until: string | null;
@@ -1506,6 +1524,7 @@ export async function buildReview(opts?: {
     rows,
     pending: need.length,
     scoring: scoreJobs.has(bag),
+    progress: jobProgress(bag),
     stale: tickersNeedingScore(list.map((x) => x.ticker)).length - need.length,
     screener_paused_until: screenerPausedUntil(),
     peer_columns_missing: !!screenerPeerColumnsMissingSince(),
@@ -1517,6 +1536,11 @@ export async function buildReview(opts?: {
  * (never scored or past its refresh time). Saved to portfolio_scores as each finishes.
  * `all` (Refresh): every stock, re-read from Screener (about 2 pages a stock).
  */
+function jobProgress(bag: ReviewBag): { total: number; done: number; waiting: string[] } | null {
+  const p = scoreProgress.get(bag);
+  return p ? { total: p.total, done: p.total - p.waiting.size, waiting: [...p.waiting] } : null;
+}
+
 export function startReviewScoring(
   bag: ReviewBag = PORTFOLIO_BAG,
   opts?: { all?: boolean },
