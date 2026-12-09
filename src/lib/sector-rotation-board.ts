@@ -723,6 +723,30 @@ export type RotationWeight = "equal" | "cap";
 
 type PackedMember = { member: SectorMember; bars: Array<{ date: string; close: number }> };
 
+/** Days a stock's last close may trail the period end before it leaves the basket. */
+const STALE_MEMBER_DAYS = 10;
+
+/**
+ * Basket members as of the period end (the Nifty 500's last close):
+ * - closes after it are cut, so a basket and the Nifty end on the same day
+ *   (Yahoo's index can trail the stocks by a session: lines ran to 12-09
+ *   against a 12-08 benchmark);
+ * - a stock whose closes stop more than STALE_MEMBER_DAYS before it (delisted,
+ *   merged, suspended, or no longer updating: JBCHEPHARM stopped 2026-07-16)
+ *   is left out instead of counting at a frozen price.
+ */
+function fitToEnd(packed: PackedMember[], end: string): PackedMember[] {
+  if (!end) return packed;
+  const endMs = Date.parse(`${end}T00:00:00Z`);
+  return packed.map((p) => {
+    const bars = (p.bars[p.bars.length - 1]?.date ?? "") > end ? p.bars.filter((b) => b.date <= end) : p.bars;
+    const lastDate = bars[bars.length - 1]?.date;
+    const stale = !lastDate || endMs - Date.parse(`${lastDate}T00:00:00Z`) > STALE_MEMBER_DAYS * 86_400_000;
+    if (stale) return { member: p.member, bars: [] };
+    return bars === p.bars ? p : { member: p.member, bars };
+  });
+}
+
 /** Drop rights / partly-paid stubs so they don't dilute the sector line. */
 function coreMembers(packed: PackedMember[]): PackedMember[] {
   const core = packed.filter(
@@ -856,7 +880,7 @@ async function cardWithSeries(
   // (the card's count already does); membership fields stay whole.
   const packed = await memberBars(bandMembers(members, metrics, band), years);
   const { windowed, long: seriesLong } = sectorWindow(
-    packed,
+    fitToEnd(packed, benchLong[benchLong.length - 1]?.date ?? ""),
     start,
     lookback,
     weight,
@@ -981,7 +1005,7 @@ function pctByRange(
 }
 
 /** v4: includes `rollup:` StockScans-sector baskets (true ticker partition). */
-const RANK_DISK_VERSION = 4;
+const RANK_DISK_VERSION = 5; // 5: baskets end on the Nifty's last close; stale members left out
 
 type RankDiskFile = {
   v?: number;
@@ -1061,7 +1085,7 @@ async function buildRankSnapshot(
     else todo.push(sec);
   }
   const fresh = await runConcurrent(todo, 8, async (sec) => {
-    const packed = await memberBars(sec.members, years);
+    const packed = fitToEnd(await memberBars(sec.members, years), last);
     const pct: Record<string, number | null> = {};
     for (const r of ROTATION_RANGES) {
       const start = rotationWindowStart(last, r);
@@ -1088,7 +1112,7 @@ async function buildRankSnapshot(
     else rollupTodo.push(sec);
   }
   const rollupFresh = await runConcurrent(rollupTodo, 8, async (sec) => {
-    const packed = await memberBars(sec.members, years);
+    const packed = fitToEnd(await memberBars(sec.members, years), last);
     const pct: Record<string, number | null> = {};
     for (const r of ROTATION_RANGES) {
       const start = rotationWindowStart(last, r);
@@ -1258,7 +1282,10 @@ async function bandRankSnapshot(weight: RotationWeight, band: NonNullable<McapBa
     const bySector = new Map<string, RankEntry>();
     await runConcurrent(sectors, 8, async (sec) => {
       const members = bandMembers(sec.members, metrics, band);
-      const packed: PackedMember[] = await Promise.all(members.map(async (m) => ({ member: m, bars: await closes(m) })));
+      const packed = fitToEnd(
+        await Promise.all(members.map(async (m): Promise<PackedMember> => ({ member: m, bars: await closes(m) }))),
+        last,
+      );
       const pct: Record<string, number | null> = {};
       for (const r of ROTATION_RANGES) {
         const start = rotationWindowStart(last, r);
@@ -1382,7 +1409,7 @@ export async function buildRotationDetail(
   const inBandSet = new Set(bandMembers(sector.members, metrics, band).map((m) => m.ticker.toUpperCase()));
   const packedBand = band ? packed.filter((p) => inBandSet.has(p.member.ticker.toUpperCase())) : packed;
   const { windowed, long: seriesLong } = sectorWindow(
-    packedBand,
+    fitToEnd(packedBand, nifty[nifty.length - 1]?.date ?? ""),
     start,
     lookback,
     weight,
