@@ -1251,16 +1251,17 @@ const bandRankInflight = new Map<string, Promise<RankSnapshot>>();
  * Same method as rankSnapshot; kept per weight + range for RANK_TTL_MS.
  */
 async function bandRankSnapshot(weight: RotationWeight, band: NonNullable<McapBand>): Promise<RankSnapshot> {
-  const key = `${weight}|${band.min}|${band.max}`;
+  const years = rotationFetchYears();
+  const nifty = await niftyBarsOrThrow(years);
+  const last = nifty[nifty.length - 1]?.date || "";
+  // A new session is a new snapshot, whatever the TTL.
+  const key = `${weight}|${band.min}|${band.max}|${last}`;
   const hit = bandRankCache.get(key);
   if (hit && Date.now() - hit.at < RANK_TTL_MS) return hit;
   const running = bandRankInflight.get(key);
   if (running) return running;
   const job = (async (): Promise<RankSnapshot> => {
-    const years = rotationFetchYears();
     const metrics = loadMetricsMap();
-    const nifty = await niftyBarsOrThrow(years);
-    const last = nifty[nifty.length - 1]?.date || "";
     const benchLong = rebaseCloses(nifty, rotationMaxLookbackStart(last));
     const sectors = [
       ...listRotationSectors(),

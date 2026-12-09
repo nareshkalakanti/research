@@ -798,6 +798,38 @@ export async function fetchNiftyDailyBars(yearsBack = 2): Promise<Bar[]> {
   return [];
 }
 
+/**
+ * Yahoo leaves the latest session's close blank (open/high/low present) until
+ * its next update, for indices as for stocks; the chart's meta price for that
+ * same day is the close. Without it the Nifty 500 stopped a day behind the
+ * stocks (2026-12-09 blank), and Sector Trend's period end with it.
+ */
+function withLatestClose(
+  chart: { meta?: { regularMarketPrice?: number; regularMarketTime?: Date | number | string }; quotes?: Array<{ date?: Date; open?: number | null; high?: number | null; low?: number | null; close?: number | null; volume?: number | null }> },
+  bars: Bar[],
+): Bar[] {
+  const q = chart.quotes?.[chart.quotes.length - 1];
+  const px = chart.meta?.regularMarketPrice;
+  const t = chart.meta?.regularMarketTime;
+  if (!q?.date || q.close != null || px == null || !(px > 0) || t == null) return bars;
+  const istDay = (d: Date) => new Date(d.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  const metaDate = t instanceof Date ? t : new Date(typeof t === "number" ? t * 1000 : t);
+  const day = istDay(new Date(q.date));
+  if (!Number.isFinite(metaDate.getTime()) || istDay(metaDate) !== day) return bars;
+  if (bars.length && bars[bars.length - 1]!.date >= day) return bars;
+  return [
+    ...bars,
+    {
+      date: day,
+      open: q.open ?? px,
+      high: Math.max(q.high ?? px, px),
+      low: Math.min(q.low ?? px, px),
+      close: px,
+      volume: q.volume ?? 0,
+    },
+  ];
+}
+
 async function refreshNifty500DailyBars(years: number): Promise<Bar[]> {
   const now = Date.now();
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -808,7 +840,7 @@ async function refreshNifty500DailyBars(years: number): Promise<Bar[]> {
             period1: periodStart(y),
             interval: "1d",
           });
-          const bars = chartQuotesToBars(chart.quotes ?? []);
+          const bars = withLatestClose(chart as Parameters<typeof withLatestClose>[0], chartQuotesToBars(chart.quotes ?? []));
           if (bars.length >= 40) {
             const entry = { at: now, years: y, bars };
             nifty500DailyCache = entry;
