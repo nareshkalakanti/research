@@ -982,7 +982,9 @@ export function SectorRotationPanel() {
     });
   }, [range]);
 
-  // Apply the selected range’s returns from the one-shot rank table.
+  // Apply the selected range’s returns from the one-shot rank table — again
+  // whenever the board list loads (boardTick): a cached rank can land before
+  // the list, and the returns then never reached the cards.
   useEffect(() => {
     if (!rankTable || rankTable.weight !== weight || rankTable.band !== bandQs) return;
     const key = range.toUpperCase();
@@ -994,7 +996,7 @@ export function SectorRotationPanel() {
         bench_pct: bench,
       })),
     );
-  }, [rankTable, range, weight, bandQs]);
+  }, [rankTable, range, weight, bandQs, boardTick]);
 
   // Rebase open-sector member sparks when asOf / range is known.
   useEffect(() => {
@@ -1492,6 +1494,8 @@ export function SectorRotationPanel() {
     const industries = cards.map(withCapN);
 
     let rows: Card[];
+    /** All view: the sector cards, ranked apart from the industries (a sector is its industries rolled up). */
+    let sectorIds: Set<string> | null = null;
     if (typeFilter === "sector" || typeFilter === "all") {
       // Roll up from the full industry set first — applying minN on industries
       // before rollup dropped minority tickers and skewed Sectors Top/Bottom.
@@ -1515,6 +1519,7 @@ export function SectorRotationPanel() {
       } else {
         const indRows = nonemptyFirst(industries.filter(matchesFilters));
         const seen = new Set(sectorCards.map((c) => c.label.toLowerCase()));
+        sectorIds = new Set(sectorCards.map((c) => c.id));
         rows = [
           ...sectorCards,
           ...indRows.filter((c) => !seen.has(c.label.toLowerCase())),
@@ -1557,30 +1562,40 @@ export function SectorRotationPanel() {
           c.sector_pct < c.bench_pct,
       );
     }
-    // Top/Bottom always by period return, whatever the display sort.
-    if (crossRank && rankTable) {
-      const ret = (c: Card, k: string) => rankTable.byId[c.id]?.[k] ?? null;
-      const top20 = (k: string) =>
-        new Set(
-          rows
-            .filter((c) => ret(c, k) != null)
-            .sort((a, b) => ret(b, k)! - ret(a, k)!)
-            .slice(0, 20)
-            .map((c) => c.id),
-        );
-      const t3 = top20("3M");
-      const t6 = top20("6M");
-      if (boardFilter === "picking") {
-        const byId = new Map(rows.map((c) => [c.id, c] as const));
-        const pick = pickingUpIds([...byId.keys()], (id, k) => ret(byId.get(id)!, k));
-        rows = rows.filter((c) => pick.has(c.id)).sort((a, b) => ret(b, "3M")! - ret(a, "3M")!);
-      } else {
-        rows = rows.filter((c) => t6.has(c.id) && !t3.has(c.id)).sort((a, b) => ret(b, "6M")! - ret(a, "6M")!);
+    // Top/Bottom always by period return, whatever the display sort. In All,
+    // sectors and industries are ranked apart (sectors first), so a sector and
+    // its own industries never fill one Top 20 / Picking up / Fading list.
+    const rankList = (rows: Card[]): Card[] => {
+      if (crossRank && rankTable) {
+        const ret = (c: Card, k: string) => rankTable.byId[c.id]?.[k] ?? null;
+        const top20 = (k: string) =>
+          new Set(
+            rows
+              .filter((c) => ret(c, k) != null)
+              .sort((a, b) => ret(b, k)! - ret(a, k)!)
+              .slice(0, 20)
+              .map((c) => c.id),
+          );
+        const t3 = top20("3M");
+        const t6 = top20("6M");
+        if (boardFilter === "picking") {
+          const byId = new Map(rows.map((c) => [c.id, c] as const));
+          const pick = pickingUpIds([...byId.keys()], (id, k) => ret(byId.get(id)!, k));
+          rows = rows.filter((c) => pick.has(c.id)).sort((a, b) => ret(b, "3M")! - ret(a, "3M")!);
+        } else {
+          rows = rows.filter((c) => t6.has(c.id) && !t3.has(c.id)).sort((a, b) => ret(b, "6M")! - ret(a, "6M")!);
+        }
+      } else if (boardFilter === "top" || boardFilter === "bottom") {
+        const ranked = rows.filter((c) => c.sector_pct != null).sort(byReturn);
+        rows =
+          boardFilter === "top" ? ranked.slice(0, 20) : ranked.slice(-20).reverse();
       }
-    } else if (boardFilter === "top" || boardFilter === "bottom") {
-      const ranked = rows.filter((c) => c.sector_pct != null).sort(byReturn);
-      rows =
-        boardFilter === "top" ? ranked.slice(0, 20) : ranked.slice(-20).reverse();
+      return rows;
+    };
+    if ((crossRank && rankTable) || boardFilter === "top" || boardFilter === "bottom") {
+      rows = sectorIds
+        ? [...rankList(rows.filter((c) => sectorIds!.has(c.id))), ...rankList(rows.filter((c) => !sectorIds!.has(c.id)))]
+        : rankList(rows);
     } else if (sortKey === "return") {
       // After rollup: Map insertion order ≠ return order.
       rows.sort(byReturn);
@@ -1624,7 +1639,8 @@ export function SectorRotationPanel() {
   // list (Sectors + Industries) — no "24 of N" pager. Charts hydrate in chunks.
   const pageSize =
     boardFilter === "top" || boardFilter === "bottom" ? 20 : PAGE_SIZE;
-  const showAll = boardFilter !== "top" && boardFilter !== "bottom";
+  // All + Top / Bottom: 20 sectors and 20 industries, shown together.
+  const showAll = (boardFilter !== "top" && boardFilter !== "bottom") || typeFilter === "all";
   const shownCount = showAll
     ? sortedCards.length
     : Math.min(sortedCards.length, (page + 1) * pageSize);
