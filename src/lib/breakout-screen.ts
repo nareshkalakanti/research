@@ -35,6 +35,13 @@ function listingDates(): Map<string, string> {
  *   IPO base     listed &lt; 50 weeks, any qualifying base, holding 50-day (RS/200-day waived)
  *   VCP          3+ weeks, shallower pullbacks, ATR% + volume ≤ 0.9× first half
  *   Blue sky     all-time high pivot, 2+ years of history
+ *   Cup w/ handle  U-shaped base 12–35% deep, 7+ weeks, handle ≤ 12% in the cup's upper half; breaks the handle high
+ *   Flat base    5+ weeks, ≤ 15% deep, after a 20%+ advance
+ *   Double bottom  W: two lows 2+ weeks apart, the second within −5% … +2% of the first; breaks the middle peak
+ *   High tight flag  +90% in ≤ 8 weeks, then a 3–5 week flag 10–25% deep; breaks the flag high
+ *   Inverse H&S  three lows, the middle deepest, shoulders within 8%; breaks the neckline
+ *   Ascending base  three 8–22% pullbacks in 8–18 weeks, each low and high above the last; breaks the third high
+ *   Base on base  a 5+ week base sitting on an earlier base's pivot after a 3–25% advance within 8 weeks; breaks the upper base
  *   No named     any other qualifying base breakout
  * Plus Lockout rallies (liquidity only — see lockout.ts).
  */
@@ -74,11 +81,70 @@ export const BO_RULES = {
   withinHighPct: 30,
   sma50: 50,
   sma200: 200,
+  /** Cup with handle (closes only). */
+  cupMinDays: 35,
+  /** Cups and double bottoms longer than 65 weeks are long bases, not these patterns. */
+  patternMaxDays: 325,
+  cupMinDepthPct: 12,
+  cupMaxDepthPct: 35,
+  /** Right side back within this % of the left lip before the handle. */
+  cupRecoverPct: 10,
+  handleMinDays: 5,
+  handleMaxDays: 25,
+  handleMaxDepthPct: 12,
+  /** Flat base. */
+  flatMinDays: 25,
+  flatMaxDepthPct: 15,
+  /** Prior advance into a flat base: pivot ≥ this % above the low of the 3 months before it. */
+  flatPriorGainPct: 20,
+  /** Double bottom. */
+  dblMinDays: 35,
+  dblLowsApartDays: 10,
+  /** Second low vs first: from −5% (undercut) to +2%. */
+  dblUndercutPct: 5,
+  dblAbovePct: 2,
+  /** Middle peak at least this % above the lows. */
+  dblPeakPct: 8,
+  /** High tight flag. */
+  htfPoleGainPct: 90,
+  htfPoleMaxDays: 40,
+  htfFlagMinDays: 15,
+  htfFlagMaxDays: 25,
+  htfFlagMinDepthPct: 10,
+  htfFlagMaxDepthPct: 25,
+  /** Swing size for pattern turning points (closes). */
+  swingPct: 4,
+  /** Inverse head and shoulders. */
+  ihsMinDays: 30,
+  ihsShoulderPct: 8,
+  /** Head at least this % under both shoulders. */
+  ihsHeadPct: 3,
+  /** Neckline peaks at least this % above the shoulders. */
+  ihsPeakPct: 5,
+  ihsLegDays: 5,
+  /** Ascending base. */
+  ascMinDays: 40,
+  ascMaxDays: 90,
+  ascMinPullbackPct: 8,
+  ascMaxPullbackPct: 22,
+  /** Base on base. */
+  bobMinDays: 25,
+  bobMaxDepthPct: 25,
+  bobLowerMinDays: 25,
+  bobLowerMinDepthPct: 8,
+  bobLowerMaxDepthPct: 35,
+  /** Upper pivot 3–25% above the lower one; upper base low at most 7% under it. */
+  bobMinAdvancePct: 3,
+  bobMaxAdvancePct: 25,
+  bobSitPct: 7,
+  bobLookback: 200,
+  /** The upper base starts within this many sessions of the lower breakout. */
+  bobMaxRunDays: 40,
   /** Keep a breakout on the board this many sessions (today inclusive), like StockScans “All 3 days”. */
   freshSessions: 3,
 } as const;
 
-export type BoScreen = "multi" | "ipo" | "vcp" | "blue" | "none";
+export type BoScreen = "multi" | "ipo" | "vcp" | "blue" | "cup" | "flat" | "dbl" | "htf" | "ihs" | "asc" | "bob" | "none";
 
 export type BoRow = {
   ticker: string;
@@ -107,7 +173,12 @@ export type BoRow = {
   /** Closes for the sparkline (≤ 120 points) and where the base starts in it. */
   chart: number[];
   base_from: number;
+  /** Chart patterns' turning points, as [chart index, price], to draw as a dotted outline. */
+  shapes: Array<{ kind: BoScreen; pts: Array<[number, number]> }>;
 };
+
+/** A pattern's turning points by date (survives re-slicing the series). */
+type ShapeAt = { kind: BoScreen; pts: Array<{ d: string; v: number }> };
 
 export type BoResult = {
   date: string | null;
@@ -258,16 +329,274 @@ function isVcp(s: Close[], pivotIdx: number, t: number): boolean {
   return true;
 }
 
-function sparkline(s: Close[], from: number, baseIdx: number): { chart: number[]; base_from: number } {
+/** Index of the lowest close in [from, to). */
+function lowIdx(s: Close[], from: number, to: number): number {
+  let k = from;
+  for (let i = from + 1; i < to; i++) if (s[i]!.close < s[k]!.close) k = i;
+  return k;
+}
+
+/** Index of the highest close in [from, to). */
+function highIdx(s: Close[], from: number, to: number): number {
+  let k = from;
+  for (let i = from + 1; i < to; i++) if (s[i]!.close > s[k]!.close) k = i;
+  return k;
+}
+
+/**
+ * Cup with handle: base from the left lip (p) to today (t). The cup's low sits
+ * in its middle with time spent near it (a U, not a V); the right side climbs
+ * back within cupRecoverPct of the lip; then a handle of 1–5 weeks pulls back
+ * ≤ handleMaxDepthPct, staying in the cup's upper half; today closes above the
+ * handle high.
+ */
+function isCupHandle(s: Close[], p: number, t: number): number[] | null {
+  const R = BO_RULES;
+  if (t - p < R.cupMinDays || t - p > R.patternMaxDays) return null;
+  const lip = s[p]!.close;
+  const c = s[t]!.close;
+  // Handle: the right-side high before the last handleMinDays sessions, then the pullback after it.
+  for (let h = t - R.handleMinDays; h >= Math.max(p + 10, t - R.handleMaxDays); h--) {
+    const lo = lowIdx(s, p + 1, h);
+    const low = s[lo]!.close;
+    const depth = (1 - low / lip) * 100;
+    if (depth < R.cupMinDepthPct || depth > R.cupMaxDepthPct) continue;
+    const span = h - p;
+    // Low in the middle 70% of the cup, and 3+ sessions in its bottom third (U, not V).
+    if (lo < p + span * 0.15 || lo > p + span * 0.85) continue;
+    const third = low + (lip - low) / 3;
+    let bottom = 0;
+    for (let i = p; i <= h; i++) if (s[i]!.close <= third) bottom++;
+    if (bottom < 3) continue;
+    const hi = highIdx(s, lo, h + 1);
+    const right = s[hi]!.close;
+    if (hi < h - 2 || right < lip * (1 - R.cupRecoverPct / 100)) continue;
+    const hl = lowIdx(s, hi + 1, t);
+    const handleLow = s[hl]!.close;
+    const handleDepth = (1 - handleLow / right) * 100;
+    if (handleDepth < 1 || handleDepth > R.handleMaxDepthPct) continue;
+    if (handleLow < low + (lip - low) / 2) continue;
+    if (t - hi - 1 < R.handleMinDays) continue;
+    if (c > right) return [p, lo, hi, hl, t];
+  }
+  return null;
+}
+
+/** Flat base: 5+ weeks, ≤ 15% deep, after a 20%+ advance into the pivot. */
+function isFlatBase(s: Close[], p: number, t: number, depth: number): boolean {
+  const R = BO_RULES;
+  if (t - p < R.flatMinDays || depth > R.flatMaxDepthPct) return false;
+  const from = Math.max(0, p - 63);
+  if (p - from < 20) return false;
+  const priorLow = s[lowIdx(s, from, p)]!.close;
+  return s[p]!.close >= priorLow * (1 + R.flatPriorGainPct / 100);
+}
+
+/**
+ * Double bottom: two lows 2+ weeks apart inside the base, the second from 5%
+ * under to 2% over the first; the middle peak between them is 8%+ above the
+ * lows; today closes above that middle peak, first time since the second low.
+ */
+function isDoubleBottom(s: Close[], p: number, t: number): number[] | null {
+  const R = BO_RULES;
+  if (t - p < R.dblMinDays || t - p > R.patternMaxDays) return null;
+  const c = s[t]!.close;
+  for (let m = p + 5; m <= t - 5; m++) {
+    const a = lowIdx(s, p + 1, m);
+    const b = lowIdx(s, m, t);
+    if (b - a < R.dblLowsApartDays) continue;
+    const l1 = s[a]!.close;
+    const l2 = s[b]!.close;
+    if (l2 < l1 * (1 - R.dblUndercutPct / 100) || l2 > l1 * (1 + R.dblAbovePct / 100)) continue;
+    const mid = highIdx(s, a, b + 1);
+    const peak = s[mid]!.close;
+    if (peak < Math.max(l1, l2) * (1 + R.dblPeakPct / 100)) continue;
+    if (c <= peak) continue;
+    // First close through the middle peak since the second low.
+    let earlier = false;
+    for (let i = b + 1; i < t; i++) if (s[i]!.close > peak) earlier = true;
+    if (!earlier) return [p, a, mid, b, t];
+  }
+  return null;
+}
+
+type Swing = { i: number; v: number; hi: boolean };
+
+/**
+ * Turning points of the closes in [from, to]: a high (low) is confirmed once
+ * price falls (rises) pct% from it. The last point is the unconfirmed extreme.
+ */
+function swings(s: Close[], from: number, to: number, pct: number): Swing[] {
+  const r = pct / 100;
+  const out: Swing[] = [];
+  let dir = 0;
+  let ext = from;
+  for (let i = from + 1; i <= to; i++) {
+    const c = s[i]!.close;
+    if (dir === 0) {
+      if (c >= s[from]!.close * (1 + r)) {
+        out.push({ i: from, v: s[from]!.close, hi: false });
+        dir = 1;
+        ext = i;
+      } else if (c <= s[from]!.close * (1 - r)) {
+        out.push({ i: from, v: s[from]!.close, hi: true });
+        dir = -1;
+        ext = i;
+      }
+    } else if (dir === 1) {
+      if (c > s[ext]!.close) ext = i;
+      else if (c <= s[ext]!.close * (1 - r)) {
+        out.push({ i: ext, v: s[ext]!.close, hi: true });
+        dir = -1;
+        ext = i;
+      }
+    } else if (c < s[ext]!.close) ext = i;
+    else if (c >= s[ext]!.close * (1 + r)) {
+      out.push({ i: ext, v: s[ext]!.close, hi: false });
+      dir = 1;
+      ext = i;
+    }
+  }
+  if (dir !== 0) out.push({ i: ext, v: s[ext]!.close, hi: dir === 1 });
+  return out;
+}
+
+/**
+ * Inverse head and shoulders: the last five turning points before today's
+ * up-leg are low (left shoulder), high, low (head), high, low (right shoulder).
+ * Head 3%+ under both shoulders, shoulders within 8% of each other, the two
+ * highs 5%+ above them; today is the first close above the neckline through
+ * those highs.
+ */
+function isInverseHs(s: Close[], p: number, t: number): number[] | null {
+  const R = BO_RULES;
+  if (t - p < R.ihsMinDays || t - p > R.patternMaxDays) return null;
+  const sw = swings(s, p, t, R.swingPct);
+  const n = sw.length;
+  if (n < 6 || !sw[n - 1]!.hi || sw[n - 1]!.i !== t) return null;
+  const [ls, p1, hd, p2, rs] = sw.slice(n - 6, n - 1) as [Swing, Swing, Swing, Swing, Swing];
+  if (ls.hi || !p1.hi || hd.hi || !p2.hi || rs.hi) return null;
+  if (hd.v > ls.v * (1 - R.ihsHeadPct / 100) || hd.v > rs.v * (1 - R.ihsHeadPct / 100)) return null;
+  if (Math.abs(ls.v / rs.v - 1) * 100 > R.ihsShoulderPct) return null;
+  const sh = Math.max(ls.v, rs.v);
+  if (p1.v < sh * (1 + R.ihsPeakPct / 100) || p2.v < sh * (1 + R.ihsPeakPct / 100)) return null;
+  if (hd.i - ls.i < R.ihsLegDays || rs.i - hd.i < R.ihsLegDays) return null;
+  const neck = (i: number) => p1.v + ((p2.v - p1.v) * (i - p1.i)) / (p2.i - p1.i);
+  if (s[t]!.close <= neck(t)) return null;
+  for (let i = rs.i + 1; i < t; i++) if (s[i]!.close > neck(i)) return null;
+  return [ls.i, p1.i, hd.i, p2.i, rs.i, t];
+}
+
+/**
+ * Ascending base: in the last 8–18 weeks, three pullbacks of 8–22% (high,
+ * low × 3), each high and each low above the one before; today closes above
+ * the third high, the highest close since.
+ */
+function isAscendingBase(s: Close[], t: number): number[] | null {
+  const R = BO_RULES;
+  const from = Math.max(0, t - R.ascMaxDays - 10);
+  const sw = swings(s, from, t, R.swingPct);
+  const n = sw.length;
+  if (n < 8 || !sw[n - 1]!.hi || sw[n - 1]!.i !== t) return null;
+  const legs = sw.slice(n - 7, n - 1);
+  if (legs.some((x, k) => x.hi !== (k % 2 === 0))) return null;
+  const [h1, l1, h2, l2, h3, l3] = legs as [Swing, Swing, Swing, Swing, Swing, Swing];
+  if (!(h2.v > h1.v && h3.v > h2.v && l2.v > l1.v && l3.v > l2.v)) return null;
+  for (const [h, l] of [[h1, l1], [h2, l2], [h3, l3]] as const) {
+    const d = (1 - l.v / h.v) * 100;
+    if (d < R.ascMinPullbackPct || d > R.ascMaxPullbackPct) return null;
+  }
+  const span = t - h1.i;
+  if (span < R.ascMinDays || span > R.ascMaxDays) return null;
+  if (s[t]!.close <= h3.v) return null;
+  for (let i = h3.i + 1; i < t; i++) if (s[i]!.close > h3.v) return null;
+  return [h1.i, l1.i, h2.i, l2.i, h3.i, l3.i, t];
+}
+
+/**
+ * Base on base: the current base (5+ weeks, ≤ 25% deep) sits on an earlier
+ * base. The earlier base: a high (lower pivot) with 5+ weeks below it, 8–35%
+ * deep, then a close through it; the advance from there to the current pivot
+ * is only 3–25%, and the current base's low holds within 7% of the lower pivot.
+ */
+function isBaseOnBase(s: Close[], p: number, t: number, low: number): number[] | null {
+  const R = BO_RULES;
+  if (t - p < R.bobMinDays) return null;
+  const pivot = s[p]!.close;
+  if ((1 - low / pivot) * 100 > R.bobMaxDepthPct) return null;
+  for (let j = p - R.bobLowerMinDays; j >= Math.max(5, p - R.bobLookback); j--) {
+    const p0 = s[j]!.close;
+    if (pivot < p0 * (1 + R.bobMinAdvancePct / 100) || pivot > p0 * (1 + R.bobMaxAdvancePct / 100)) continue;
+    if (low < p0 * (1 - R.bobSitPct / 100)) continue;
+    // j is the high of its neighbourhood.
+    let peak = true;
+    for (let i = j - 5; i <= j + 5; i++) if (s[i]!.close > p0) peak = false;
+    if (!peak) continue;
+    let k = j + 1;
+    while (k < p && s[k]!.close <= p0) k++;
+    if (k >= p || k - j < R.bobLowerMinDays || p - k > R.bobMaxRunDays) continue;
+    // Only a small advance after the lower breakout: nothing above the upper pivot in between.
+    if (s[highIdx(s, k, p)]!.close > pivot) continue;
+    const lo = lowIdx(s, j + 1, k);
+    const d = (1 - s[lo]!.close / p0) * 100;
+    if (d < R.bobLowerMinDepthPct || d > R.bobLowerMaxDepthPct) continue;
+    return [j, lo, k, p, lowIdx(s, p + 1, t), t];
+  }
+  return null;
+}
+
+/** High tight flag: +90% in ≤ 8 weeks into the pivot, then a 3–5 week flag 10–25% deep. */
+function isHighTightFlag(s: Close[], p: number, t: number, depth: number): number[] | null {
+  const R = BO_RULES;
+  const flag = t - p;
+  if (flag < R.htfFlagMinDays || flag > R.htfFlagMaxDays) return null;
+  if (depth < R.htfFlagMinDepthPct || depth > R.htfFlagMaxDepthPct) return null;
+  const from = Math.max(0, p - R.htfPoleMaxDays);
+  if (p - from < 10) return null;
+  const pl = lowIdx(s, from, p);
+  if (s[p]!.close < s[pl]!.close * (1 + R.htfPoleGainPct / 100)) return null;
+  return [pl, p, lowIdx(s, p + 1, t), t];
+}
+
+function sparkline(
+  s: Close[],
+  from: number,
+  baseIdx: number,
+  shapes: ShapeAt[] = [],
+): { chart: number[]; base_from: number; shapes: BoRow["shapes"] } {
   const slice = s.slice(from).map((b) => b.close);
   const step = Math.max(1, Math.ceil(slice.length / 120));
   const chart: number[] = [];
   for (let i = 0; i < slice.length; i += step) chart.push(slice[i]!);
   if ((slice.length - 1) % step) chart.push(slice[slice.length - 1]!);
-  return { chart, base_from: Math.min(chart.length - 1, Math.round((baseIdx - from) / step)) };
+  // Chart x of a series index: the last point is the last close even when the step skips it.
+  const last = slice.length - 1;
+  const xOf = (i: number) => (i - from >= last ? chart.length - 1 : (i - from) / step);
+  const at = new Map(s.map((b, i) => [b.date, i] as const));
+  const mapped = shapes
+    .map((sh) => ({
+      kind: sh.kind,
+      pts: sh.pts
+        .map((p) => at.get(p.d))
+        .map((i, k) => (i == null || i < from ? null : ([xOf(i), sh.pts[k]!.v] as [number, number])))
+        .filter((x): x is [number, number] => x != null),
+    }))
+    .filter((sh) => sh.pts.length >= 2);
+  return { chart, base_from: Math.min(chart.length - 1, Math.round((baseIdx - from) / step)), shapes: mapped };
 }
 
-type Hit = Omit<BoRow, "ticker" | "name" | "market" | "industry" | "sector" | "website" | "mcap_cr" | "rs" | "lockout">;
+/** Earliest series index any shape needs (so the chart starts before it). */
+function shapesStart(s: Close[], shapes: ShapeAt[]): number {
+  let first = Infinity;
+  const at = new Map(s.map((b, i) => [b.date, i] as const));
+  for (const sh of shapes) for (const p of sh.pts) first = Math.min(first, at.get(p.d) ?? Infinity);
+  return first;
+}
+
+type Hit = Omit<BoRow, "ticker" | "name" | "market" | "industry" | "sector" | "website" | "mcap_cr" | "rs" | "lockout"> & {
+  /** Pattern turning points by date, to redraw them on a rebuilt chart (not sent). */
+  shapes_at?: ShapeAt[];
+};
 
 function dayStats(s: Close[]): { price: number; day_pct: number | null; rel_vol: number | null } {
   const t = s.length - 1;
@@ -360,6 +689,47 @@ export function detectBreakout(sIn: Close[], opts?: DetectOpts): Hit | null {
   if (isVcp(s, pivotIdx, t) && (rs == null || rs >= BO_RULES.universeRs)) tags.push("vcp");
   // Blue sky: all-time high with enough history, RS 70+.
   if (allTime && s.length >= BO_RULES.blueSkyMinBars && (rs == null || rs >= BO_RULES.blueSkyRs)) tags.push("blue");
+  // Named chart patterns (closes only), with their turning points for the chart.
+  const shapes: ShapeAt[] = [];
+  const shape = (kind: BoScreen, idx: number[]) =>
+    shapes.push({ kind, pts: idx.map((i) => ({ d: s[i]!.date, v: s[i]!.close })) });
+  const cup = isCupHandle(s, pivotIdx, t);
+  if (cup) {
+    tags.push("cup");
+    shape("cup", cup);
+  }
+  if (isFlatBase(s, pivotIdx, t, depth)) {
+    tags.push("flat");
+    // The base as a band: its high (the pivot) and its low.
+    const d0 = s[pivotIdx]!.date;
+    const d1 = s[t]!.date;
+    shapes.push({ kind: "flat", pts: [{ d: d0, v: pivot }, { d: d1, v: pivot }, { d: d1, v: low }, { d: d0, v: low }, { d: d0, v: pivot }] });
+  }
+  const dbl = isDoubleBottom(s, pivotIdx, t);
+  if (dbl) {
+    tags.push("dbl");
+    shape("dbl", dbl);
+  }
+  const htf = isHighTightFlag(s, pivotIdx, t, depth);
+  if (htf) {
+    tags.push("htf");
+    shape("htf", htf);
+  }
+  const ihs = isInverseHs(s, pivotIdx, t);
+  if (ihs) {
+    tags.push("ihs");
+    shape("ihs", ihs);
+  }
+  const asc = isAscendingBase(s, t);
+  if (asc) {
+    tags.push("asc");
+    shape("asc", asc);
+  }
+  const bob = isBaseOnBase(s, pivotIdx, t, low);
+  if (bob) {
+    tags.push("bob");
+    shape("bob", bob);
+  }
 
   // Prefer IPO over generic tags for young listings.
   if (ipoOk) {
@@ -369,7 +739,7 @@ export function detectBreakout(sIn: Close[], opts?: DetectOpts): Hit | null {
   }
   const screen: BoScreen = tags[0] ?? "none";
 
-  const from = Math.max(0, pivotIdx - Math.max(15, Math.round(baseDays * 0.3)));
+  const from = Math.max(0, Math.min(pivotIdx - Math.max(15, Math.round(baseDays * 0.3)), shapesStart(s, shapes) - 5));
   return {
     ...dayStats(s),
     pivot,
@@ -378,7 +748,8 @@ export function detectBreakout(sIn: Close[], opts?: DetectOpts): Hit | null {
     screen,
     also: tags.slice(1),
     breakout_date: s[t]!.date,
-    ...sparkline(s, from, pivotIdx),
+    ...sparkline(s, from, pivotIdx, shapes),
+    shapes_at: shapes,
   };
 }
 
@@ -401,12 +772,13 @@ export function detectFreshBreakout(s: Close[], opts?: DetectOpts): Hit | null {
       if (Math.abs(s[i]!.close - hit.pivot) < 1e-6) pivotIdx = i;
     }
     if (pivotIdx < 0) pivotIdx = Math.max(0, end - (hit.base_weeks ?? 3) * 5);
-    const from = Math.max(0, pivotIdx - Math.max(15, Math.round((end - pivotIdx) * 0.3)));
+    const at = hit.shapes_at ?? [];
+    const from = Math.max(0, Math.min(pivotIdx - Math.max(15, Math.round((end - pivotIdx) * 0.3)), shapesStart(s, at) - 5));
     return {
       ...hit,
       ...dayStats(s),
       breakout_date: s[end]!.date,
-      ...sparkline(s, from, pivotIdx),
+      ...sparkline(s, from, pivotIdx, at),
     };
   }
   return null;
@@ -542,7 +914,7 @@ export async function buildBreakouts(): Promise<BoResult> {
       mcap_cr: mcap,
       rs,
       lockout,
-      ...body,
+      ...(({ shapes_at: _drop, ...rest }) => rest)(body),
     });
   });
   rows.sort((a, b) => (b.rs ?? -1) - (a.rs ?? -1) || (b.base_weeks ?? 0) - (a.base_weeks ?? 0));

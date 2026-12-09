@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "r
 import { PageScanButton } from "@/components/PageScanButton";
 import { tradingviewSymbol, tradingviewUrl, websiteUrl } from "@/lib/links";
 
-type Screen = "multi" | "ipo" | "vcp" | "blue" | "none";
+type Screen = "multi" | "ipo" | "vcp" | "blue" | "cup" | "flat" | "dbl" | "htf" | "ihs" | "asc" | "bob" | "none";
 
 type Row = {
   ticker: string;
@@ -31,6 +31,8 @@ type Row = {
   lockout: { green: number; gain_pct: number; start: string; from_price: number; weeks: number; base_weeks: number } | null;
   chart: number[];
   base_from: number;
+  /** Pattern turning points as [chart index, price]. */
+  shapes?: Array<{ kind: Screen; pts: Array<[number, number]> }>;
 };
 
 type Data = {
@@ -43,7 +45,7 @@ type Data = {
 };
 
 type Group = Screen | "lockout";
-const SCREENS: { id: Group; label: string }[] = [
+const SCREENS: { id: Group; label: string; hint?: string }[] = [
   {
     id: "multi",
     label: "Multi-year breakout",
@@ -61,6 +63,41 @@ const SCREENS: { id: Group; label: string }[] = [
     label: "Blue sky",
   },
   {
+    id: "cup",
+    label: "Cup with handle",
+    hint: "U-shaped base 12–35% deep, 7–65 weeks; the right side climbs back within 10% of the left high, then a 1–5 week handle pulls back ≤ 12% in the cup's upper half. Breakout: close above the handle high.",
+  },
+  {
+    id: "flat",
+    label: "Flat base",
+    hint: "Sideways base of 5+ weeks, no more than 15% deep, after a 20%+ advance into it. Breakout: close above the base high.",
+  },
+  {
+    id: "dbl",
+    label: "Double bottom",
+    hint: "W: two lows 2+ weeks apart, the second from 5% under to 2% over the first, with a middle peak 8%+ above them; 7–65 weeks. Breakout: first close above the middle peak.",
+  },
+  {
+    id: "htf",
+    label: "High tight flag",
+    hint: "Price up 90%+ in 8 weeks or less, then a 3–5 week flag 10–25% deep. Breakout: close above the flag high.",
+  },
+  {
+    id: "ihs",
+    label: "Inverse H&S",
+    hint: "Inverse head and shoulders: three lows, the middle (head) 3%+ under the two shoulders, which are within 8% of each other; the highs between them are 5%+ above the shoulders. Breakout: first close above the neckline through those highs. Rare.",
+  },
+  {
+    id: "asc",
+    label: "Ascending base",
+    hint: "Three pullbacks of 8–22% over 8–18 weeks, each high and each low above the one before. Breakout: close above the third high. Rare.",
+  },
+  {
+    id: "bob",
+    label: "Base on base",
+    hint: "A 5+ week base (≤ 25% deep) sitting on an earlier base: the earlier base (5+ weeks, 8–35% deep) broke out but advanced only 3–25% within 8 weeks, and the new base holds within 7% of its high. Breakout: close above the upper base.",
+  },
+  {
     id: "none",
     label: "No named screen",
   },
@@ -71,7 +108,20 @@ const SCREENS: { id: Group; label: string }[] = [
 ];
 const inGroup = (r: Row, g: Group) =>
   g === "lockout" ? r.lockout != null : r.screen === g || (g !== "none" && r.also.includes(g));
-const LABEL: Record<Screen, string> = { multi: "Multi-year", ipo: "IPO base", vcp: "VCP", blue: "Blue sky", none: "Other" };
+const LABEL: Record<Screen, string> = {
+  multi: "Multi-year",
+  ipo: "IPO base",
+  vcp: "VCP",
+  blue: "Blue sky",
+  cup: "Cup with handle",
+  flat: "Flat base",
+  dbl: "Double bottom",
+  htf: "High tight flag",
+  ihs: "Inverse H&S",
+  asc: "Ascending base",
+  bob: "Base on base",
+  none: "Other",
+};
 
 
 const num = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -79,13 +129,16 @@ const pivotFmt = (v: number) => Math.round(v).toLocaleString("en-IN");
 const shortDay = (iso: string) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
-function Spark({ r }: { r: Row }) {
+function Spark({ r, group }: { r: Row; group: Group }) {
   const W = 300;
   const H = 90;
   const pts = r.chart;
+  // The section's pattern, else the stock's first one (e.g. a VCP that is also a cup).
+  const shape = r.shapes?.find((sh) => sh.kind === group) ?? r.shapes?.[0] ?? null;
   if (pts.length < 2) return <div className="bo-spark" />;
-  const lo = Math.min(...pts, r.pivot ?? Infinity);
-  const hi = Math.max(...pts, r.pivot ?? -Infinity);
+  const shapeVals = shape ? shape.pts.map((p) => p[1]) : [];
+  const lo = Math.min(...pts, ...shapeVals, r.pivot ?? Infinity);
+  const hi = Math.max(...pts, ...shapeVals, r.pivot ?? -Infinity);
   const span = hi - lo || 1;
   const x = (i: number) => 3 + (i / (pts.length - 1)) * (W - 6);
   const y = (v: number) => 5 + (1 - (v - lo) / span) * (H - 10);
@@ -103,12 +156,22 @@ function Spark({ r }: { r: Row }) {
       <rect className="bo-base" x={bx} y={py} width={W - 3 - bx} height={Math.max(2, by - py)} />
       {r.pivot != null ? <line className="bo-pivot" x1={0} x2={W} y1={py} y2={py} vectorEffect="non-scaling-stroke" /> : null}
       <path className="bo-line" d={d} vectorEffect="non-scaling-stroke" />
+      {shape ? (
+        <path
+          className="bo-shape"
+          d={shape.pts.map(([i, v], k) => `${k ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("")}
+          vectorEffect="non-scaling-stroke"
+        />
+      ) : null}
       <circle className="bo-end" cx={ex} cy={ey} r={3.2} vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
 
-function Card({ r, asOf }: { r: Row; asOf: string | null }) {
+function Card({ r, asOf, group }: { r: Row; asOf: string | null; group: Group }) {
+  // The other screens this stock fits: never the section it is shown in (a VCP
+  // in the Cup section reads "also VCP", not "also Cup with handle").
+  const others = [...(r.screen && r.screen !== "none" ? [r.screen] : []), ...r.also].filter((x) => x !== group);
   const web = websiteUrl(r.website);
   const tv = tradingviewUrl(r.ticker, r.market);
   const up = (r.day_pct ?? 0) >= 0;
@@ -135,7 +198,7 @@ function Card({ r, asOf }: { r: Row; asOf: string | null }) {
         ) : null}
       </div>
       <a className="bo-chart" href={tv} target="_blank" rel="noopener noreferrer" title="Open chart in TradingView">
-        <Spark r={r} />
+        <Spark r={r} group={group} />
       </a>
       <div className="bo-facts">
         {r.pivot != null ? (
@@ -149,7 +212,7 @@ function Card({ r, asOf }: { r: Row; asOf: string | null }) {
           <span>Lockout rally: {lockout}</span>
         )}
         {r.rs != null ? <span>RS {r.rs}</span> : null}
-        {r.also.map((a) => (
+        {others.map((a) => (
           <b key={a}>also {LABEL[a]}</b>
         ))}
         {r.pivot != null && r.lockout ? <b title={lockout ?? ""}>also Lockout {r.lockout.green}/8</b> : null}
@@ -157,8 +220,10 @@ function Card({ r, asOf }: { r: Row; asOf: string | null }) {
       <div className="bo-l4">
         <span className="bo-ind" title={[r.industry, r.sector].filter(Boolean).join(" · ")}>
           {r.industry ?? "—"}
-          {r.sector && r.sector !== r.industry ? <small className="ind-sector">{r.sector}</small> : null}
-          {r.market !== "NSE" ? ` · ${r.market}` : ""}
+          {/* Sector and exchange share the second line: every footer is two lines. */}
+          <small className="ind-sector">
+            {[r.sector && r.sector !== r.industry ? r.sector : null, r.market !== "NSE" ? r.market : null].filter(Boolean).join(" · ") || "\u00a0"}
+          </small>
         </span>
         <StockLinks ticker={r.ticker} />
         {web ? (
@@ -294,13 +359,9 @@ export function BreakoutsPanel() {
           </p>
         </div>
         <div className="bo-filters">
-          <PageScanButton
-            busy={loading}
-            onStart={startScan}
-            onScanned={rescan}
-            title="Rescan"
-          />
-          <StockFilterBar value={f} onChange={setF} rows={filterRows} />
+          <StockFilterBar value={f} onChange={setF} rows={filterRows}>
+            <PageScanButton busy={loading} onStart={startScan} onScanned={rescan} title="Rescan" />
+          </StockFilterBar>
         </div>
       </div>
 
@@ -318,6 +379,7 @@ export function BreakoutsPanel() {
             key={s.id}
             type="button"
             className={`bo-tab--${s.id}${only === s.id ? " on" : ""}`}
+            title={s.hint}
             onClick={() => setOnly(s.id)}
           >
             {s.label} <span>{rows.filter((r) => inGroup(r, s.id)).length}</span>
@@ -332,7 +394,7 @@ export function BreakoutsPanel() {
         return (
           <section key={s.id} className="bo-group" style={{ "--n": Math.min(list.length, 6) } as CSSProperties}>
             <div className="bo-group-head">
-              <span className="bo-group-title">
+              <span className="bo-group-title" title={s.hint}>
                 {s.label}
               </span>
               <span className="bo-count">{list.length}</span>
@@ -350,7 +412,7 @@ export function BreakoutsPanel() {
             </div>
             <div className="bo-grid">
               {list.map((r) => (
-                <Card key={r.ticker} r={r} asOf={data.date} />
+                <Card key={r.ticker} r={r} asOf={data.date} group={s.id} />
               ))}
             </div>
           </section>
