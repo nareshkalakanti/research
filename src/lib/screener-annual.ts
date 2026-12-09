@@ -494,10 +494,28 @@ function plUsable(pl: ScreenerAnnualPl): boolean {
   return true;
 }
 
+/**
+ * Columns with data in the newest unbroken run of years. A gap of more than
+ * ~18 months ends the run: ASALCBR's consolidated accounts are FY2006–07,
+ * FY2013–15 and FY2025–26 only, so they count 2, and the standalone FY2015–26
+ * (12) wins and a cached gapped series is refetched.
+ */
+function recentRunCount(dates: string[], has: (i: number) => boolean): number {
+  const ts = dates
+    .map((d, i) => (has(i) ? Date.parse(`${d}T00:00:00Z`) : NaN))
+    .filter((t) => Number.isFinite(t))
+    .sort((a, b) => b - a);
+  if (!ts.length) return 0;
+  let n = 1;
+  for (let k = 1; k < ts.length; k++) {
+    if (ts[k - 1]! - ts[k]! > 550 * 86_400_000) break;
+    n += 1;
+  }
+  return n;
+}
+
 function plYearCount(pl: ScreenerAnnualPl): number {
-  return pl.dates.filter(
-    (_, i) => pl.revenue[i] != null || pl.eps[i] != null || pl.pat[i] != null,
-  ).length;
+  return recentRunCount(pl.dates, (i) => pl.revenue[i] != null || pl.eps[i] != null || pl.pat[i] != null);
 }
 
 /** Newest column date (ISO) of an annual series, "" when none. */
@@ -541,8 +559,9 @@ export function pickRicherScreenerAnnualPl(
   return newerByYear(a, b) ?? (plYearCount(b) > plYearCount(a) ? b : a);
 }
 
-function seriesYearCount(s: ScreenerAnnualSeries): number {
-  return s.dates.filter((_, i) => s.sales[i] != null || s.eps[i] != null).length;
+/** Years in the newest unbroken run of sales / EPS columns (gaps end it). */
+export function seriesYearCount(s: ScreenerAnnualSeries): number {
+  return recentRunCount(s.dates, (i) => s.sales[i] != null || s.eps[i] != null);
 }
 
 function pickRicherScreenerAnnual(
@@ -899,9 +918,7 @@ function bsUsable(bs: ScreenerAnnualBs): boolean {
 }
 
 function bsYearCount(bs: ScreenerAnnualBs): number {
-  return bs.dates.filter(
-    (_, i) => bs.book_value[i] != null || bs.fixed_assets[i] != null,
-  ).length;
+  return recentRunCount(bs.dates, (i) => bs.book_value[i] != null || bs.fixed_assets[i] != null);
 }
 
 function pickRicherBs(a: ScreenerAnnualBs, b: ScreenerAnnualBs): ScreenerAnnualBs {
@@ -1337,13 +1354,10 @@ function cfUsable(cf: ScreenerAnnualCf): boolean {
 
 function cfYearCount(cf: ScreenerAnnualCf): number {
   const c = normalizeCf(cf);
-  return c.dates.filter(
-    (_, i) =>
-      c.cfo[i] != null ||
-      c.receivables[i] != null ||
-      c.payables[i] != null ||
-      c.tax_paid[i] != null,
-  ).length;
+  return recentRunCount(
+    c.dates,
+    (i) => c.cfo[i] != null || c.receivables[i] != null || c.payables[i] != null || c.tax_paid[i] != null,
+  );
 }
 
 function pickRicherCf(a: ScreenerAnnualCf, b: ScreenerAnnualCf): ScreenerAnnualCf {

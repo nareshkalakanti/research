@@ -241,6 +241,7 @@ const ICON: Partial<Record<AppTab, string>> = {
   picks: "M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2",
   scan: "M3 12h4l3-8 4 16 3-8h4",
   "momentum-money": "M3 17l5-5 4 4 9-9M14 7h7v7",
+  momentum: "M4 20V14M9 20V10M14 20V6M19 20V3",
   ipo2: "M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 18.2l.9-5.5-4-3.9 5.5-.8z",
   value: "M4 20V10M10 20V4M16 20v-7M22 20H2",
   breakouts: "M3 17l6-6 4 4 8-8M15 7h6v6",

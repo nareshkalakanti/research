@@ -12,6 +12,7 @@ import {
   ingestCompanyPageHtml,
   ingestRicherCompanyPageHtml,
   seriesStale,
+  seriesYearCount,
 } from "./screener-annual";
 import {
   loadCachedQuartersSeries,
@@ -451,10 +452,10 @@ async function warmScreenerForReview(ticker: string, opts?: { force?: boolean })
     rememberWarehouseFromHtml(t, html);
     rememberPeersFromHtml(t, html);
     const cached = await fetchScreenerAnnual(t, { cacheOnly: true });
-    const salesN = got.annual
-      ? cached.sales.filter((s) => s != null && s > 0).length
-      : 0;
-    // Short or stale consolidated (demerger: cons stops years ago) → standalone.
+    // Years in the newest unbroken run: ASALCBR's consolidated has 7 columns
+    // but FY2015 → FY2025 missing, so it counts 2 and standalone is read.
+    const salesN = got.annual ? seriesYearCount(cached) : 0;
+    // Short, gapped or stale consolidated (demerger: cons stops years ago) → standalone.
     if (salesN < 4 || seriesStale(cached.dates) || !got.pl || !got.bs) {
       try {
         const stand = await fetchScreenerCompanyHtml(t, { consolidated: false });

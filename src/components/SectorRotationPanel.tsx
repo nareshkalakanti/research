@@ -73,6 +73,29 @@ function mcapInBand(mcap: number | null | undefined, min: number, max: number): 
   return true;
 }
 
+/**
+ * Picking up: 3M rank at least PICK_JUMP places better than the 6M rank, and in
+ * the 3M top PICK_WITHIN (ranks among the given list; no 6M return counts as last).
+ * Returns the ids with their 3M rank.
+ */
+const PICK_JUMP = 20;
+const PICK_WITHIN = 50;
+function pickingUpIds(ids: string[], ret: (id: string, k: "3M" | "6M") => number | null): Map<string, number> {
+  const ranks = (k: "3M" | "6M") => {
+    const order = ids.filter((id) => ret(id, k) != null).sort((a, b) => ret(b, k)! - ret(a, k)!);
+    return new Map(order.map((id, i) => [id, i + 1]));
+  };
+  const r3 = ranks("3M");
+  const r6 = ranks("6M");
+  const out = new Map<string, number>();
+  for (const [id, a] of r3) {
+    if (a > PICK_WITHIN) continue;
+    const b = r6.get(id) ?? ids.length;
+    if (b - a >= PICK_JUMP) out.set(id, a);
+  }
+  return out;
+}
+
 type Member = {
   ticker: string;
   name: string;
@@ -1455,8 +1478,12 @@ export function SectorRotationPanel() {
     const picked = new Map<string, Card>();
     const info: Record<string, TrendTopInfo> = {};
     for (const c of pool) {
-      info[c.label] = { r3m: rank.returns?.[c.id]?.["3M"] ?? null, r6m: rank.returns?.[c.id]?.["6M"] ?? null, top3m: false, top6m: false, rank3m: null, rank6m: null };
+      info[c.label] = { r3m: rank.returns?.[c.id]?.["3M"] ?? null, r6m: rank.returns?.[c.id]?.["6M"] ?? null, top3m: false, top6m: false, rank3m: null, rank6m: null, picking: null };
     }
+    const eligible = pool.filter((c) => inBand(c).length >= minN);
+    const byId = new Map(eligible.map((c) => [c.id, c] as const));
+    const pickRanks = pickingUpIds([...byId.keys()], (id, k) => rank.returns?.[id]?.[k] ?? null);
+    for (const [id, r3] of pickRanks) info[byId.get(id)!.label]!.picking = r3;
     for (const key of ["3M", "6M"] as const) {
       pool
         .filter((c) => inBand(c).length >= minN && rank.returns?.[c.id]?.[key] != null)
@@ -1470,7 +1497,7 @@ export function SectorRotationPanel() {
         });
     }
     setTrendTop(info);
-    return picked;
+    return Object.assign(picked, { info, pickingUp: [...pickRanks.keys()].map((id) => byId.get(id)!) });
   }, [weight, cards, inBand, minN]);
   useEffect(() => {
     if (view !== "portfolio") return;
@@ -1485,14 +1512,21 @@ export function SectorRotationPanel() {
       window.clearTimeout(id);
     };
   }, [view, loadTop]);
-  const addTopToPortfolio = async () => {
+  /** "top": both Top 20s (3M + 6M) · "picking": Picking up only (3M Top 20, not 6M). */
+  const [pickOnly, setPickOnly] = useState(false);
+  const pickSet = useMemo(
+    () => (trendTop ? new Set(Object.entries(trendTop).filter(([, g]) => g.picking != null).map(([k]) => k)) : null),
+    [trendTop],
+  );
+  const addTopToPortfolio = async (kind: "top" | "picking" = "top", quiet = false) => {
     setTopBusy(true);
-    setTopMsg("Ranking 3M and 6M…");
+    setTopMsg(quiet ? null : "Ranking 3M and 6M…");
     try {
-      const picked = await loadTop();
+      const all = await loadTop();
+      const picked = kind === "top" ? all : new Map(all.pickingUp.map((c) => [c.id, c] as const));
       const codes = [...new Set([...picked.values()].flatMap((c) => (topScope === "band" ? inBand(c) : c.tickers || [])))];
-      if (!codes.length) throw new Error("No stocks in today's Top 20");
-      setTopMsg(`Adding ${codes.length} stocks from ${picked.size} industries…`);
+      if (!codes.length) throw new Error(kind === "top" ? "No stocks in today's Top 20" : "No Picking up industries today");
+      if (!quiet) setTopMsg(`Adding ${codes.length} stocks from ${picked.size} industries…`);
       const res = await fetch("/api/portfolio-review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1502,7 +1536,11 @@ export function SectorRotationPanel() {
       if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
       const had = (j.found?.length ?? 0) - (j.added ?? 0);
       setTopMsg(
-        `${picked.size} industries · ${j.added ?? 0} added${had ? ` · ${had} already in` : ""}${j.added ? " · scoring in the background" : ""}`,
+        quiet
+          ? j.added
+            ? `${picked.size} Picking up industries · ${j.added} new stocks added · scoring in the background`
+            : `${picked.size} Picking up industries`
+          : `${picked.size} industries · ${j.added ?? 0} added${had ? ` · ${had} already in` : ""}${j.added ? " · scoring in the background" : ""}`,
       );
       invalidateReviewMembership(ROTATION_PORTFOLIO_BAG);
       window.dispatchEvent(new CustomEvent("portfolio-review-changed"));
@@ -1636,10 +1674,13 @@ export function SectorRotationPanel() {
         );
       const t3 = top20("3M");
       const t6 = top20("6M");
-      rows =
-        boardFilter === "picking"
-          ? rows.filter((c) => t3.has(c.id) && !t6.has(c.id)).sort((a, b) => ret(b, "3M")! - ret(a, "3M")!)
-          : rows.filter((c) => t6.has(c.id) && !t3.has(c.id)).sort((a, b) => ret(b, "6M")! - ret(a, "6M")!);
+      if (boardFilter === "picking") {
+        const byId = new Map(rows.map((c) => [c.id, c] as const));
+        const pick = pickingUpIds([...byId.keys()], (id, k) => ret(byId.get(id)!, k));
+        rows = rows.filter((c) => pick.has(c.id)).sort((a, b) => ret(b, "3M")! - ret(a, "3M")!);
+      } else {
+        rows = rows.filter((c) => t6.has(c.id) && !t3.has(c.id)).sort((a, b) => ret(b, "6M")! - ret(a, "6M")!);
+      }
     } else if (boardFilter === "top" || boardFilter === "bottom") {
       const ranked = rows.filter((c) => c.sector_pct != null).sort(byReturn);
       rows =
@@ -1686,8 +1727,8 @@ export function SectorRotationPanel() {
   // Top / Bottom 20 always fit in one batch. Otherwise show the full filtered
   // list (Sectors + Industries) — no "24 of N" pager. Charts hydrate in chunks.
   const pageSize =
-    boardFilter === "top" || boardFilter === "bottom" || crossRank ? 20 : PAGE_SIZE;
-  const showAll = boardFilter !== "top" && boardFilter !== "bottom" && !crossRank;
+    boardFilter === "top" || boardFilter === "bottom" ? 20 : PAGE_SIZE;
+  const showAll = boardFilter !== "top" && boardFilter !== "bottom";
   const shownCount = showAll
     ? sortedCards.length
     : Math.min(sortedCards.length, (page + 1) * pageSize);
@@ -2062,7 +2103,7 @@ export function SectorRotationPanel() {
                 type="button"
                 title={
                   id === "picking"
-                    ? "In today's 3M Top 20 but not the 6M Top 20: newer moves, best 3M first. Confirmed when they reach the 6M Top 20."
+                    ? `3M rank at least ${PICK_JUMP} places better than the 6M rank, within the 3M top ${PICK_WITHIN}: new moves, best 3M first. Confirmed when they reach the 6M Top 20.`
                     : id === "fading"
                       ? "In today's 6M Top 20 but no longer in the 3M Top 20: momentum slowing, best 6M first. Careful adding."
                       : undefined
@@ -2161,6 +2202,7 @@ export function SectorRotationPanel() {
             scoreFilters
             groupByIndustry
             groupInfo={trendTop}
+            onlyIndustries={pickOnly ? pickSet : null}
             actions={
               <div className="an-top-add">
                 <button
@@ -2171,6 +2213,21 @@ export function SectorRotationPanel() {
                   title={`Add every stock of today's Top 20 industries for 3M and for 6M (industries with ${minN}+ stocks at ${bandLabel}). Stocks already in stay; nothing is removed.`}
                 >
                   {topBusy ? "Adding…" : "Add Top 20 · 3M + 6M"}
+                </button>
+                <button
+                  type="button"
+                  className={pickOnly ? "an-pick-toggle on" : "an-pick-toggle"}
+                  aria-pressed={pickOnly}
+                  disabled={topBusy}
+                  onClick={() => {
+                    const next = !pickOnly;
+                    setPickOnly(next);
+                    // Any Picking up stock not in the list yet is added (and scored) so the list is whole.
+                    if (next) void addTopToPortfolio("picking", true);
+                  }}
+                  title={`Show only today's Picking up industries (3M rank ${PICK_JUMP}+ places better than 6M, within the 3M top ${PICK_WITHIN}). Their stocks ${topScope === "band" ? `at ${bandLabel}` : "(all)"} that are missing are added.`}
+                >
+                  Picking up
                 </button>
                 <select
                   value={topScope}

@@ -30,6 +30,8 @@ export type TrendTopInfo = {
   /** Place in today's Top 20 (1 = best), null when outside it. */
   rank3m: number | null;
   rank6m: number | null;
+  /** Picking up (3M rank well ahead of 6M): its 3M rank; null when not. */
+  picking: number | null;
 };
 /**
  * Trend order, lower first:
@@ -38,11 +40,14 @@ export type TrendTopInfo = {
  * 3. not in Top 20 (the caller then orders by average score).
  */
 function trendOrder(g: TrendTopInfo | undefined): number {
+  if (g && g.rank3m == null && g.rank6m == null && g.picking != null) return 2500 + g.picking * 10;
   if (!g || (g.rank3m == null && g.rank6m == null)) return 3000;
   if (g.rank3m != null && g.rank6m != null) return 1000 + ((g.rank3m + g.rank6m) / 2) * 10 + (g.rank6m < g.rank3m ? 0 : 1);
   return g.rank6m != null ? 2000 + g.rank6m * 10 : 2000 + g.rank3m! * 10 + 1;
 }
 function trendTier(g: TrendTopInfo | undefined): { label: string; hint: string } | null {
+  if (g && !g.top3m && !g.top6m && g.picking != null)
+    return { label: "Picking up", hint: `3M rank #${g.picking}, well ahead of its 6M rank: a new move outside the Top 20s` };
   if (!g || (!g.top3m && !g.top6m)) return null;
   if (g.top3m && g.top6m) return { label: "Both", hint: "In today's Top 20 for 3M and for 6M: strong for 6 months and still strong" };
   return g.top6m
@@ -174,6 +179,7 @@ export function PortfolioReviewPanel({
   groupByIndustry = false,
   actions,
   groupInfo = null,
+  onlyIndustries = null,
 }: {
   universe?: ReviewUniverseStock[] | null;
   bag?: ReviewBag;
@@ -186,6 +192,8 @@ export function PortfolioReviewPanel({
   actions?: React.ReactNode;
   /** Trend: per industry, its 3M / 6M return and Top 20 status (stocks outside today's Top 20 are faded). */
   groupInfo?: Record<string, TrendTopInfo> | null;
+  /** Show only stocks of these industries (Trend's Picking up); null = all. */
+  onlyIndustries?: Set<string> | null;
 }) {
   const [rows, setRows] = useState<ReviewRow[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -531,11 +539,12 @@ export function PortfolioReviewPanel({
   const MGMT_MAX = 5;
   const QUALITY_MAX = 11;
 
-  const filtering = !!(fF || fM || fV || fT || find.trim());
+  const filtering = !!(fF || fM || fV || fT || find.trim() || onlyIndustries);
   const shown = useMemo(() => {
     if (!rows) return null;
     const needle = find.trim().toLowerCase();
     return rows.filter((r) => {
+      if (onlyIndustries && !onlyIndustries.has(r.sector?.industry || r.industry || "Other")) return false;
       if (needle && ![r.t, r.name, r.industry ?? "", r.sector?.sector ?? "", r.sector?.industry ?? ""].some((x) => x.toLowerCase().includes(needle))) return false;
       if ((fF || fM || fV || fT) && r.scored < 0) return false;
       return (
@@ -545,7 +554,7 @@ export function PortfolioReviewPanel({
         totalPass(fT, r.total)
       );
     });
-  }, [rows, fF, fM, fV, fT, find]);
+  }, [rows, fF, fM, fV, fT, find, onlyIndustries]);
   /** Industry groups, best average total first; inside, best total first (not yet scored last). */
   const groups = useMemo(() => {
     if (!shown || !groupByIndustry || !grouped) return null;
@@ -586,7 +595,7 @@ export function PortfolioReviewPanel({
   /** Industry no longer in today's Top 20 (3M or 6M); null when unknown. */
   const leftTop = (name: string): boolean => {
     const g = groupInfo?.[name];
-    return !!groupInfo && !!g && !g.top3m && !g.top6m;
+    return !!groupInfo && !!g && !g.top3m && !g.top6m && g.picking == null;
   };
 
   const rowEl = (r: ReviewRow) => (
