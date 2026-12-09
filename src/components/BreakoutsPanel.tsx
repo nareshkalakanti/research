@@ -175,7 +175,10 @@ function Card({ r, asOf, group }: { r: Row; asOf: string | null; group: Group })
   const web = websiteUrl(r.website);
   const tv = tradingviewUrl(r.ticker, r.market);
   const up = (r.day_pct ?? 0) >= 0;
-  const where = r.above_pct == null ? null : Math.abs(r.above_pct) < 1 ? "at its pivot" : `${Math.round(r.above_pct)}% above it`;
+  // Today's close vs the pivot (an earlier-session breakout may have moved on since).
+  const ap = r.above_pct;
+  const where = ap == null ? null : Math.abs(ap) < 1 ? "at its pivot" : ap < 0 ? `${Math.round(-ap)}% under it` : `${Math.round(ap)}% above it`;
+  const extended = ap != null && ap > 5;
   const lockout = r.lockout ? `${r.lockout.green}/8 green weeks · +${Math.round(r.lockout.gain_pct)}% since ${shortDay(r.lockout.start)} · out of a ${r.lockout.base_weeks}-week base` : null;
   const brokeEarlier = r.breakout_date && asOf && r.breakout_date !== asOf;
   return (
@@ -205,7 +208,10 @@ function Card({ r, asOf, group }: { r: Row; asOf: string | null; group: Group })
           <>
             <span>pivot {pivotFmt(r.pivot)}</span>
             <span>{r.base_weeks}-week base</span>
-            <span>{where}</span>
+            <span title={extended ? "Extended: more than 5% above the pivot, past the usual buy range" : undefined}>
+              {where}
+              {extended ? " · extended" : ""}
+            </span>
             {brokeEarlier ? <span>broke {shortDay(r.breakout_date!)}</span> : null}
           </>
         ) : (

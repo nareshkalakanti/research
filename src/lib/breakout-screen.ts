@@ -159,7 +159,7 @@ export type BoRow = {
   rel_vol: number | null;
   /** Breakout pivot; null when the stock is only in the list for a lockout rally. */
   pivot: number | null;
-  /** Close vs pivot on the breakout session, % (−1 … +5). */
+  /** Today's close vs the pivot, % (the breakout session's when that is today). */
   above_pct: number | null;
   base_weeks: number | null;
   rs: number | null;
@@ -766,6 +766,10 @@ export function detectFreshBreakout(s: Close[], opts?: DetectOpts): Hit | null {
     const hit = detectBreakout(s.slice(0, end + 1), opts);
     if (!hit || hit.pivot == null) continue;
     if (back === 0) return hit;
+    // An earlier breakout stays only while today's close holds the pivot (the
+    // breakout day's own −1% tolerance); back under it, it failed and drops off.
+    const today = s[n - 1]!.close;
+    if (today < hit.pivot * (1 - BO_RULES.belowPct / 100)) return null;
     // Rebuild sparkline through today so the card shows the move after the breakout day.
     let pivotIdx = -1;
     for (let i = 0; i <= end; i++) {
@@ -777,6 +781,7 @@ export function detectFreshBreakout(s: Close[], opts?: DetectOpts): Hit | null {
     return {
       ...hit,
       ...dayStats(s),
+      above_pct: (today / hit.pivot - 1) * 100,
       breakout_date: s[end]!.date,
       ...sparkline(s, from, pivotIdx, at),
     };
