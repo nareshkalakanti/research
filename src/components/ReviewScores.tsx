@@ -172,7 +172,7 @@ export function ReviewScoreDrawer({
         <span className="vx-label vx-drawer-k">Detailed checks checklist</span>
         <ul className="vx-checks">
           {list.map((c) => (
-            <li key={c.id}>
+            <li key={c.id} title={c.note ? `${c.rule}\n${c.note}` : c.rule}>
               <div>
                 <strong>{c.label}</strong>
                 <span className="vx-hint">

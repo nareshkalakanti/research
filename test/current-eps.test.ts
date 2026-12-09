@@ -2,7 +2,7 @@
  *   npx tsx test/current-eps.test.ts
  */
 import assert from "node:assert/strict";
-import { ttmEpsFromQuarters } from "../src/lib/napkin/current-eps";
+import { pickCurrentEps, ttmEpsFromQuarters } from "../src/lib/napkin/current-eps";
 
 const now = Date.parse("2026-10-01");
 const q = (date: string, eps: number | null) => ({ date, eps });
@@ -34,5 +34,10 @@ assert.equal(
   1,
   "losses are kept, not zeroed",
 );
+
+// Annual EPS on a pre-demerger share count (GSPLTRANS ₹58,140): profit ÷ shares in issue.
+assert.equal(pickCurrentEps({ quarters: [], annualEps: 58140, annualPat: 291, marketShares: 31.27 }).eps, 9.31);
+// Annual EPS that fits the shares in issue is kept.
+assert.equal(pickCurrentEps({ quarters: [], annualEps: 9.3, annualPat: 291, marketShares: 31.27 }).eps, 9.3);
 
 console.log("current-eps: ok");

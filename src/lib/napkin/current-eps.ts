@@ -113,18 +113,29 @@ export const EPS_PICK_LABEL: Record<EpsPickSource, string> = {
  *   4. latest annual EPS.
  * Quarterly profit may be in rupees (NSE/Yahoo series): any sales of ₹1 Cr+
  * written as a rupee amount (≥ 1e7) marks the series as rupees.
+ * With `marketShares` (crore): an annual EPS whose implied share count is more
+ * than 3× off the shares in issue is replaced by profit ÷ shares in issue
+ * (GSPLTRANS: EPS ₹58,140 on its pre-demerger share count; ₹291 Cr ÷ 31.3 Cr
+ * shares = ₹9.30).
  */
 export function pickCurrentEps(input: {
   quarters: ReadonlyArray<{ date: string; eps?: number | null; netIncome?: number | null; revenue?: number | null }>;
   annualEps: number | null | undefined;
   annualPat: number | null | undefined;
   yahooTtm?: number | null;
+  /** Shares in issue, crore (market cap ÷ price). */
+  marketShares?: number | null;
   now?: number;
 }): { eps: number | null; source: EpsPickSource | null; rejected_yahoo: number | null } {
   const now = input.now ?? Date.now();
   const fin = (v: number | null | undefined): v is number => v != null && Number.isFinite(v);
-  const annualEps = fin(input.annualEps) ? input.annualEps : null;
   const annualPat = fin(input.annualPat) ? input.annualPat : null;
+  const mShares = fin(input.marketShares) && input.marketShares > 0 ? input.marketShares : null;
+  let annualEps = fin(input.annualEps) ? input.annualEps : null;
+  if (mShares && annualEps != null && annualPat != null && annualEps > 0 && annualPat > 0) {
+    const implied = annualPat / annualEps;
+    if (implied / mShares > 3 || mShares / implied > 3) annualEps = Math.round((annualPat / mShares) * 100) / 100;
+  }
   const rupees = input.quarters.some((q) => fin(q.revenue) && Math.abs(q.revenue) >= 1e7);
   const qs = input.quarters.map((q) => ({
     date: q.date,

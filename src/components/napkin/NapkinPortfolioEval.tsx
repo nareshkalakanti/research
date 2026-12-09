@@ -313,7 +313,7 @@ export function NapkinPortfolioEval({
             <span className="vx-label vx-drawer-k">Detailed checks checklist</span>
             <ul className="vx-checks">
               {checks.map((c) => (
-                <li key={c.id}>
+                <li key={c.id} title={c.note ? `${c.rule}\n${c.note}` : c.rule}>
                   <div>
                     <strong>{c.label}</strong>
                     <span className="vx-hint">

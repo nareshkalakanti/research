@@ -674,7 +674,14 @@ export async function getStockData(ticker: string): Promise<NapkinStockJson> {
   // trailing EPS only when it agrees with the annual report (VBL: Yahoo ₹2.89
   // against ₹8.98 for the year).
   const { eps: annualEpsNow, pat: annualPatNow } = latestAnnualEpsPat(screenerPl);
-  const epsPick = pickCurrentEps({ quarters, annualEps: annualEpsNow, annualPat: annualPatNow, yahooTtm: trailingEps });
+  const sharesNow = num(stats.sharesOutstanding) ?? num(priceMod.sharesOutstanding);
+  const epsPick = pickCurrentEps({
+    quarters,
+    annualEps: annualEpsNow,
+    annualPat: annualPatNow,
+    yahooTtm: trailingEps,
+    marketShares: sharesNow != null ? sharesNow / 1e7 : null,
+  });
   let trailingEpsFill = epsPick.eps ?? trailingEps;
   const epsBasis = epsPick.source ? EPS_PICK_LABEL[epsPick.source] : trailingEps != null ? EPS_PICK_LABEL.yahoo_ttm : null;
   if (epsPick.rejected_yahoo != null) {

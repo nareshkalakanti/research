@@ -707,7 +707,7 @@ export function PortfolioReviewPanel({
               <span className="vx-label vx-drawer-k">Detailed checks checklist</span>
               <ul className="vx-checks">
                 {(drawer.kind === "fundamental" ? drawer.row.checks : drawer.kind === "management" ? drawer.row.m_checks : drawer.kind === "quality" ? [...drawer.row.checks, ...drawer.row.m_checks] : drawer.row.v_checks).map((c) => (
-                  <li key={c.id}>
+                  <li key={c.id} title={c.note ? `${c.rule}\n${c.note}` : c.rule}>
                     <div>
                       <strong>{c.label}</strong>
                       <span className="vx-hint">

@@ -24345,7 +24345,9 @@ html[data-theme="light"] .vx-drawer {
   color: var(--vx-muted);
 }
 
-.vx-pt--neg { background: var(--vx-red-soft); color: var(--vx-red); }
+/* Fallbacks: Napkin's checklist drawer sits outside .vx, where these are unset. */
+.vx-pt--neg { background: var(--vx-red-soft, rgba(255, 107, 125, 0.12)); color: var(--vx-red, #ff6b7d); }
+html[data-theme="light"] .vx-pt--neg { background: var(--vx-red-soft, rgba(214, 54, 73, 0.08)); color: var(--vx-red, #d63649); }
 
 /* ===== Top bar: clean and neat (logo · plain text tabs · gold active) ===== */
 html[data-theme] .topbar {

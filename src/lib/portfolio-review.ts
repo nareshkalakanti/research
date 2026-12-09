@@ -758,14 +758,23 @@ async function scoreManagement(t: string): Promise<FundCheck[]> {
           ? `of promoter shares · ≈ ${ofCompany.toFixed(1)}% of the company (promoters hold ${prom!.toFixed(1)}%)`
           : p === 0
             ? "no promoter shares pledged"
-            : undefined,
+            : p == null && sh && !seq(sh.promoters).length
+              ? "no promoter group (all shares with the public)"
+              : p == null
+                ? "No pledge data"
+                : undefined,
     });
   }
   // 3) Holding investor: FII + DII
   {
     const f = seq(sh?.fii).at(-1)?.v ?? null;
     const d = seq(sh?.dii).at(-1)?.v ?? null;
-    if (f == null && d == null) out.push({ id: "investor", label: "Holding investor", rule: `FII + DII ≥ ${MGMT.institutionalMin}%`, value: "—", points: null, note: "No shareholding data" });
+    // Screener leaves out the FII / DII rows when neither holds any shares
+    // (ADL: promoters 72.97% + public 27.03%): with a latest filing, that is 0%.
+    const filed = seq(sh?.public).length > 0 || seq(sh?.promoters).length > 0;
+    if (f == null && d == null && filed) {
+      out.push({ id: "investor", label: "Holding investor", rule: `FII + DII ≥ ${MGMT.institutionalMin}%`, value: "0.00%", points: 0, note: "no FII or DII holding (not listed in the shareholding pattern)" });
+    } else if (f == null && d == null) out.push({ id: "investor", label: "Holding investor", rule: `FII + DII ≥ ${MGMT.institutionalMin}%`, value: "—", points: null, note: "No shareholding data" });
     else {
       const inst = (f ?? 0) + (d ?? 0);
       out.push({
@@ -979,6 +988,7 @@ async function scoreValuation(
     quarters: loadCachedQuartersSeries(t) ?? [],
     annualEps: yearNow.eps ?? last(annual?.eps),
     annualPat: yearNow.pat,
+    marketShares: shares,
   }).eps;
   const bvps = bv && shares ? bv / shares : null;
   // Graham number

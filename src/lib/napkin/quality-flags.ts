@@ -214,7 +214,7 @@ export function cagrCheck(
   const rule = `≥ ${QF_RULES.cagr}% CAGR`;
   const pts = annualPoints(dates, vals);
   if (pts.length < QF_RULES.minYears + 1) {
-    return { id, label, rule, value: "—", verdict: "na", note: `Only ${Math.max(0, pts.length - 1)} years of data` };
+    return { id, label, rule, value: "—", verdict: "na", note: (() => { const n = Math.max(0, pts.length - 1); return n === 0 ? "No yearly history yet" : `Only ${n} year${n === 1 ? "" : "s"} of data`; })() };
   }
   const year = (d: string) => Number(d.slice(0, 4));
   const end = pts[pts.length - 1]!;
@@ -521,7 +521,13 @@ function buildPeg(
 
   // P/E: price ÷ current EPS — the same rule as Napkin's headline P/E.
   const lastFy = pts.at(-1)?.v ?? null;
-  const pick = pickCurrentEps({ quarters, annualEps: year.eps ?? lastFy, annualPat: year.pat });
+  const m = loadMetricsMap().get(ticker);
+  const pick = pickCurrentEps({
+    quarters,
+    annualEps: year.eps ?? lastFy,
+    annualPat: year.pat,
+    marketShares: m?.market_cap_cr && m.price ? m.market_cap_cr / m.price : null,
+  });
   const epsNow = pick.eps;
   const pe = price != null && epsNow != null && epsNow > 0 ? price / epsNow : null;
   const peBasis = `price ÷ ${pick.source ? EPS_PICK_LABEL[pick.source] : "latest annual EPS"}`;
