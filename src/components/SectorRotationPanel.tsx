@@ -1490,8 +1490,14 @@ export function SectorRotationPanel() {
       ...list.filter((c) => !(c.n > 0)),
     ];
 
-    // Industry baskets with mcap/index-adjusted headcounts.
-    const industries = cards.map(withCapN);
+    // Industry baskets with mcap/index-adjusted headcounts; returns read from the
+    // rank table once it is in (the cards get them an effect later).
+    const rankKey = range.toUpperCase();
+    const industries = cards.map((c) => {
+      const w = withCapN(c);
+      const pct = rankedReady && rankTable ? rankTable.byId[c.id]?.[rankKey] : undefined;
+      return pct === undefined || pct === w.sector_pct ? w : { ...w, sector_pct: pct };
+    });
 
     let rows: Card[];
     /** All view: the sector cards, ranked apart from the industries (a sector is its industries rolled up). */
@@ -1533,20 +1539,15 @@ export function SectorRotationPanel() {
     // Watchlist after rollup so sector cards (starred if any child is) filter correctly.
     if (watchOnly) rows = rows.filter((c) => c.starred);
 
-    // Top/Bottom / vs-Nifty need period returns.
-    // Sectors: wait for the rank table (rollup: ids) — hydrate pcts are industry-only.
-    // Industries: provisional hydrate returns are OK until the one-shot rank lands.
+    // Top/Bottom / vs-Nifty / Picking up / Fading need every basket's return:
+    // wait for the rank table. Ranking only the cards whose charts had loaded
+    // gave a wrong Top 20 for the first seconds.
     const needsRank =
       boardFilter === "top" ||
       boardFilter === "bottom" ||
-      vsNifty !== "all";
-    // Picking up compares 3M and 6M ranks: only from the rank table.
-    if (crossRank && !(rankedReady && rankTable)) return [];
-    if (needsRank && !rankedReady) {
-      const provisionalOk =
-        typeFilter === "industry" && rows.some((c) => c.sector_pct != null);
-      if (!provisionalOk) return [];
-    }
+      vsNifty !== "all" ||
+      crossRank;
+    if (needsRank && !(rankedReady && rankTable)) return [];
     if (vsNifty === "out") {
       rows = rows.filter(
         (c) =>
@@ -1609,12 +1610,9 @@ export function SectorRotationPanel() {
     return rows;
   }, [cards, filter, stockFilter, minN, minCapN, maxCapN, boardFilter, watchOnly, typeFilter, vsNifty, sortKey, rankedReady, rankTable, range, rollupExtra, pickedSec, n500Only, n500Set]);
 
-  /** Top/Bottom waiting on the one-shot rank pull (Sectors always; Industries if no hydrate pcts). */
+  /** Ranked lists (Top/Bottom, vs Nifty, Picking up, Fading) waiting on the one-shot rank pull. */
   const rankingWait =
-    ((boardFilter === "top" || boardFilter === "bottom" || vsNifty !== "all") &&
-      !rankedReady &&
-      !(typeFilter === "industry" && cards.some((c) => c.sector_pct != null))) ||
-    (crossRank && !rankedReady);
+    (boardFilter === "top" || boardFilter === "bottom" || vsNifty !== "all" || crossRank) && !rankedReady;
 
   // Single key so adding a filter later does not change useEffect dep length (HMR).
   const pageResetKey = [
