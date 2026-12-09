@@ -729,8 +729,9 @@ export function SectorRotationPanel() {
   const [maxCap, setMaxCap] = useState("");
   /** Optional multi-pick (advanced); primary filters are type + movers below. */
   const [pickedSec, setPickedSec] = useState<string[]>([]);
-  /** All / Top 20 / Bottom 20 by period return. */
-  const [boardFilter, setBoardFilter] = useState<"all" | "top" | "bottom">("all");
+  /** All / Top 20 / Bottom 20 by period return · Picking up: in the 3M Top 20, not (yet) in the 6M Top 20 · Fading: in the 6M Top 20, no longer in the 3M Top 20. */
+  const [boardFilter, setBoardFilter] = useState<"all" | "top" | "bottom" | "picking" | "fading">("all");
+  const crossRank = boardFilter === "picking" || boardFilter === "fading";
   /** Watchlist only (starred baskets). */
   const [watchOnly, setWatchOnly] = useState(false);
   /** Sectors (default) / Industries / All. */
@@ -1454,16 +1455,18 @@ export function SectorRotationPanel() {
     const picked = new Map<string, Card>();
     const info: Record<string, TrendTopInfo> = {};
     for (const c of pool) {
-      info[c.label] = { r3m: rank.returns?.[c.id]?.["3M"] ?? null, r6m: rank.returns?.[c.id]?.["6M"] ?? null, top3m: false, top6m: false };
+      info[c.label] = { r3m: rank.returns?.[c.id]?.["3M"] ?? null, r6m: rank.returns?.[c.id]?.["6M"] ?? null, top3m: false, top6m: false, rank3m: null, rank6m: null };
     }
     for (const key of ["3M", "6M"] as const) {
       pool
         .filter((c) => inBand(c).length >= minN && rank.returns?.[c.id]?.[key] != null)
         .sort((a, b) => rank.returns![b.id]![key]! - rank.returns![a.id]![key]!)
         .slice(0, 20)
-        .forEach((c) => {
+        .forEach((c, i) => {
           picked.set(c.id, c);
-          info[c.label]![key === "3M" ? "top3m" : "top6m"] = true;
+          const gi = info[c.label]!;
+          if (key === "3M") Object.assign(gi, { top3m: true, rank3m: i + 1 });
+          else Object.assign(gi, { top6m: true, rank6m: i + 1 });
         });
     }
     setTrendTop(info);
@@ -1598,6 +1601,8 @@ export function SectorRotationPanel() {
       boardFilter === "top" ||
       boardFilter === "bottom" ||
       vsNifty !== "all";
+    // Picking up compares 3M and 6M ranks: only from the rank table.
+    if (crossRank && !(rankedReady && rankTable)) return [];
     if (needsRank && !rankedReady) {
       const provisionalOk =
         typeFilter === "industry" && rows.some((c) => c.sector_pct != null);
@@ -1619,7 +1624,23 @@ export function SectorRotationPanel() {
       );
     }
     // Top/Bottom always by period return, whatever the display sort.
-    if (boardFilter === "top" || boardFilter === "bottom") {
+    if (crossRank && rankTable) {
+      const ret = (c: Card, k: string) => rankTable.byId[c.id]?.[k] ?? null;
+      const top20 = (k: string) =>
+        new Set(
+          rows
+            .filter((c) => ret(c, k) != null)
+            .sort((a, b) => ret(b, k)! - ret(a, k)!)
+            .slice(0, 20)
+            .map((c) => c.id),
+        );
+      const t3 = top20("3M");
+      const t6 = top20("6M");
+      rows =
+        boardFilter === "picking"
+          ? rows.filter((c) => t3.has(c.id) && !t6.has(c.id)).sort((a, b) => ret(b, "3M")! - ret(a, "3M")!)
+          : rows.filter((c) => t6.has(c.id) && !t3.has(c.id)).sort((a, b) => ret(b, "6M")! - ret(a, "6M")!);
+    } else if (boardFilter === "top" || boardFilter === "bottom") {
       const ranked = rows.filter((c) => c.sector_pct != null).sort(byReturn);
       rows =
         boardFilter === "top" ? ranked.slice(0, 20) : ranked.slice(-20).reverse();
@@ -1638,9 +1659,10 @@ export function SectorRotationPanel() {
 
   /** Top/Bottom waiting on the one-shot rank pull (Sectors always; Industries if no hydrate pcts). */
   const rankingWait =
-    (boardFilter === "top" || boardFilter === "bottom" || vsNifty !== "all") &&
-    !rankedReady &&
-    !(typeFilter === "industry" && cards.some((c) => c.sector_pct != null));
+    ((boardFilter === "top" || boardFilter === "bottom" || vsNifty !== "all") &&
+      !rankedReady &&
+      !(typeFilter === "industry" && cards.some((c) => c.sector_pct != null))) ||
+    (crossRank && !rankedReady);
 
   // Single key so adding a filter later does not change useEffect dep length (HMR).
   const pageResetKey = [
@@ -1664,8 +1686,8 @@ export function SectorRotationPanel() {
   // Top / Bottom 20 always fit in one batch. Otherwise show the full filtered
   // list (Sectors + Industries) — no "24 of N" pager. Charts hydrate in chunks.
   const pageSize =
-    boardFilter === "top" || boardFilter === "bottom" ? 20 : PAGE_SIZE;
-  const showAll = boardFilter !== "top" && boardFilter !== "bottom";
+    boardFilter === "top" || boardFilter === "bottom" || crossRank ? 20 : PAGE_SIZE;
+  const showAll = boardFilter !== "top" && boardFilter !== "bottom" && !crossRank;
   const shownCount = showAll
     ? sortedCards.length
     : Math.min(sortedCards.length, (page + 1) * pageSize);
@@ -1955,7 +1977,7 @@ export function SectorRotationPanel() {
           </button>
         </div>
       </header>
-      {loading || (ranking && (boardFilter === "top" || boardFilter === "bottom")) || detailLoading ? (
+      {loading || (ranking && (boardFilter === "top" || boardFilter === "bottom" || crossRank)) || detailLoading ? (
         <div
           className="rot-progress"
           role="status"
@@ -2031,11 +2053,20 @@ export function SectorRotationPanel() {
                 ["all", "All"],
                 ["top", "Top 20"],
                 ["bottom", "Bottom 20"],
+                ["picking", "Picking up"],
+                ["fading", "Fading"],
               ] as const
             ).map(([id, label]) => (
               <button
                 key={id}
                 type="button"
+                title={
+                  id === "picking"
+                    ? "In today's 3M Top 20 but not the 6M Top 20: newer moves, best 3M first. Confirmed when they reach the 6M Top 20."
+                    : id === "fading"
+                      ? "In today's 6M Top 20 but no longer in the 3M Top 20: momentum slowing, best 6M first. Careful adding."
+                      : undefined
+                }
                 className={boardFilter === id ? "on" : ""}
                 aria-pressed={boardFilter === id}
                 onClick={() => {

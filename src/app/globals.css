@@ -28760,3 +28760,9 @@ html[data-theme] .topbar .btn-logout { height: 34px; padding: 0 12px; border-rad
   font: inherit; font-size: 0.78rem; font-weight: 600; color: var(--muted); cursor: pointer;
 }
 .an-view button.on { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
+.an-tier {
+  padding: 2px 9px; border-radius: 999px; font-size: 0.66rem; font-weight: 700;
+  letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted);
+  border: 1px solid var(--line);
+}
+.an-tier.both { color: var(--surface, #fff); background: var(--ink); border-color: var(--ink); }

@@ -22,7 +22,33 @@ function PortfolioDrawerPortal({ children }: { children: React.ReactNode }) {
 }
 
 /** Trend: an industry's 3M / 6M return and whether it is in today's Top 20 for each. */
-export type TrendTopInfo = { r3m: number | null; r6m: number | null; top3m: boolean; top6m: boolean };
+export type TrendTopInfo = {
+  r3m: number | null;
+  r6m: number | null;
+  top3m: boolean;
+  top6m: boolean;
+  /** Place in today's Top 20 (1 = best), null when outside it. */
+  rank3m: number | null;
+  rank6m: number | null;
+};
+/**
+ * Trend order, lower first:
+ * 1. in both Top 20s (strong for 6 months and still strong), by the average of the two ranks;
+ * 2. in one Top 20 only, by that rank (3M and 6M mixed; 6M first on a tie);
+ * 3. not in Top 20 (the caller then orders by average score).
+ */
+function trendOrder(g: TrendTopInfo | undefined): number {
+  if (!g || (g.rank3m == null && g.rank6m == null)) return 3000;
+  if (g.rank3m != null && g.rank6m != null) return 1000 + ((g.rank3m + g.rank6m) / 2) * 10 + (g.rank6m < g.rank3m ? 0 : 1);
+  return g.rank6m != null ? 2000 + g.rank6m * 10 : 2000 + g.rank3m! * 10 + 1;
+}
+function trendTier(g: TrendTopInfo | undefined): { label: string; hint: string } | null {
+  if (!g || (!g.top3m && !g.top6m)) return null;
+  if (g.top3m && g.top6m) return { label: "Both", hint: "In today's Top 20 for 3M and for 6M: strong for 6 months and still strong" };
+  return g.top6m
+    ? { label: "6M only", hint: "In the 6M Top 20 but not the 3M: momentum may be fading" }
+    : { label: "3M only", hint: "In the 3M Top 20 but not the 6M: a newer move" };
+}
 
 const fmtRet = (v: number | null) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`);
 
@@ -87,18 +113,36 @@ const VALUATION_OPTS: PickOpt[] = [
 /** Total out of 17, by the rating cuts: Excellent 13+ · Good 9–12 · Average 5–8 · Poor ≤ 4. */
 const TOTAL_OPTS: PickOpt[] = [
   { v: "", label: "All" },
-  { v: ">=13", label: "13+ Excellent" },
-  { v: ">=9", label: "9+ Good or better" },
-  { v: ">=5", label: "5+ Average or better" },
-  { v: "<5", label: "Below 5 Poor" },
+  { v: ">=13", label: "13+" },
+  { v: ">=9", label: "9+" },
+  { v: ">=5", label: "5+" },
+  { v: "<5", label: "Below 5" },
 ];
+type SavedFilters = { f: string; m: string; v: string; t: string; grouped: boolean };
+function readSavedFilters(bag: string): SavedFilters {
+  const none: SavedFilters = { f: "", m: "", v: "", t: "", grouped: true };
+  try {
+    const j = JSON.parse(window.localStorage.getItem(`review-filters:${bag}`) || "null") as Partial<SavedFilters> | null;
+    if (!j) return none;
+    const ok = (x: unknown, opts: PickOpt[]) => (typeof x === "string" && opts.some((o) => o.v === x) ? x : "");
+    return {
+      f: ok(j.f, atLeast(6)),
+      m: ok(j.m, atLeast(5)),
+      v: ok(j.v, VALUATION_OPTS),
+      t: ok(j.t, TOTAL_OPTS),
+      grouped: j.grouped !== false,
+    };
+  } catch {
+    return none;
+  }
+}
 function totalPass(f: string, total: number): boolean {
   if (!f) return true;
   return f === "<5" ? total < 5 : total >= Number(f.slice(2));
 }
-function ScorePick({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: PickOpt[] }) {
+function ScorePick({ label, value, onChange, options, hint }: { label: string; value: string; onChange: (v: string) => void; options: PickOpt[]; hint?: string }) {
   return (
-    <label className={value ? "an-pick on" : "an-pick"}>
+    <label className={value ? "an-pick on" : "an-pick"} title={hint}>
       <span>{label}</span>
       <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={`${label} score`}>
         {options.map((o) => (
@@ -157,14 +201,24 @@ export function PortfolioReviewPanel({
   /** The running job: stocks in it, done so far, and those still waiting (dimmed in the table). */
   const [progress, setProgress] = useState<{ total: number; done: number; waiting: string[] } | null>(null);
   /** Score filters: "" = all, ">=k" = at least k, "<0" = below zero. */
-  const [fF, setFF] = useState("");
-  const [fM, setFM] = useState("");
-  const [fV, setFV] = useState("");
-  const [fT, setFT] = useState("");
+  // Remembered per list in this browser (the panel only renders on the client).
+  const saved = useMemo(() => readSavedFilters(bag), [bag]);
+  const [fF, setFF] = useState(saved.f);
+  const [fM, setFM] = useState(saved.m);
+  const [fV, setFV] = useState(saved.v);
+  const [fT, setFT] = useState(saved.t);
   const [find, setFind] = useState("");
   const [closed, setClosed] = useState<Set<string>>(() => new Set());
   /** Grouped by industry, or one list ranked by total. */
-  const [grouped, setGrouped] = useState(true);
+  const [grouped, setGrouped] = useState(saved.grouped);
+  useEffect(() => {
+    if (!scoreFilters) return;
+    try {
+      window.localStorage.setItem(`review-filters:${bag}`, JSON.stringify({ f: fF, m: fM, v: fV, t: fT, grouped }));
+    } catch {
+      /* private mode: keep for this visit */
+    }
+  }, [scoreFilters, bag, fF, fM, fV, fT, grouped]);
   /** Set while a Refresh runs, so its end can be announced. */
   const refreshing = useRef(false);
 
@@ -513,8 +567,13 @@ export function PortfolioReviewPanel({
           rows: [...list].sort((a, b) => (b.scored < 0 ? -99 : b.total) - (a.scored < 0 ? -99 : a.total)),
         };
       })
-      .sort((a, b) => (b.avg ?? -99) - (a.avg ?? -99) || a.name.localeCompare(b.name));
-  }, [shown, groupByIndustry, grouped]);
+      .sort(
+        (a, b) =>
+          (groupInfo ? trendOrder(groupInfo[a.name]) - trendOrder(groupInfo[b.name]) : 0) ||
+          (b.avg ?? -99) - (a.avg ?? -99) ||
+          a.name.localeCompare(b.name),
+      );
+  }, [shown, groupByIndustry, grouped, groupInfo]);
   /** Flat view: best total first, not yet scored last. */
   const flat = useMemo(
     () =>
@@ -794,10 +853,10 @@ export function PortfolioReviewPanel({
                 <ScorePick label="Fundamental" value={fF} onChange={setFF} options={atLeast(FUND_MAX)} />
                 <ScorePick label="Management" value={fM} onChange={setFM} options={atLeast(MGMT_MAX)} />
                 <ScorePick label="Valuation" value={fV} onChange={setFV} options={VALUATION_OPTS} />
-                <ScorePick label="Total" value={fT} onChange={setFT} options={TOTAL_OPTS} />
+                <ScorePick label="Total" value={fT} onChange={setFT} options={TOTAL_OPTS} hint="Out of 17 · Excellent 13+ · Good 9–12 · Average 5–8 · Poor below 5" />
                 {groupByIndustry ? (
                   <div className="an-view" role="group" aria-label="List view">
-                    <button type="button" className={grouped ? "on" : ""} aria-pressed={grouped} onClick={() => setGrouped(true)} title="Grouped by industry, best average first">
+                    <button type="button" className={grouped ? "on" : ""} aria-pressed={grouped} onClick={() => setGrouped(true)} title={groupInfo ? "Grouped by industry in Trend order: in both Top 20s first (by average rank), then in one Top 20 (by rank), then the rest" : "Grouped by industry, best average first"}>
                       By industry
                     </button>
                     <button type="button" className={grouped ? "" : "on"} aria-pressed={!grouped} onClick={() => setGrouped(false)} title="One list, best total first">
@@ -904,6 +963,14 @@ export function PortfolioReviewPanel({
                           </span>
                           {groupInfo?.[g.name] ? (
                             <span className="an-group-trend">
+                              {(() => {
+                                const tier = trendTier(groupInfo[g.name]);
+                                return tier ? (
+                                  <span className={tier.label === "Both" ? "an-tier both" : "an-tier"} title={tier.hint}>
+                                    {tier.label}
+                                  </span>
+                                ) : null;
+                              })()}
                               {(["3M", "6M"] as const).map((k) => {
                                 const gi = groupInfo[g.name]!;
                                 const v = k === "3M" ? gi.r3m : gi.r6m;
@@ -912,11 +979,11 @@ export function PortfolioReviewPanel({
                                   <span
                                     key={k}
                                     className={top ? "an-ret top" : "an-ret"}
-                                    title={`${k} return of the industry${top ? ` · in today's Top 20 for ${k}` : ""}`}
+                                    title={`${k} return of the industry${top ? ` · #${k === "3M" ? gi.rank3m : gi.rank6m} in today's Top 20 for ${k}` : ""}`}
                                   >
                                     <em>{k}</em>
                                     <b className={v == null ? undefined : v >= 0 ? "pos" : "neg"}>{fmtRet(v)}</b>
-                                    {top ? <i>Top 20</i> : null}
+                                    {top ? <i>#{k === "3M" ? gi.rank3m : gi.rank6m}</i> : null}
                                   </span>
                                 );
                               })}
