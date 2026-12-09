@@ -782,6 +782,34 @@ function memberMcaps(
   return members.map((m) => metrics.get(m.ticker.toUpperCase())?.market_cap_cr ?? null);
 }
 
+/** Market-cap range (₹ Cr, 0 = no bound), as the Trend page filters stocks. */
+export type McapBand = { min: number; max: number } | null;
+
+/** Same rule as the page: missing market cap counts as 0. */
+function inMcapBand(mcap: number | null | undefined, band: McapBand): boolean {
+  if (!band) return true;
+  const v = mcap ?? 0;
+  return !(band.min && v < band.min) && !(band.max && v > band.max);
+}
+
+/** Members inside the band (all when no band): the stocks a card's return is built from. */
+function bandMembers(
+  members: SectorMember[],
+  metrics: ReturnType<typeof loadMetricsMap>,
+  band: McapBand,
+): SectorMember[] {
+  return band ? members.filter((m) => inMcapBand(metrics.get(m.ticker.toUpperCase())?.market_cap_cr, band)) : members;
+}
+
+export function parseMcapBand(min: string | null, max: string | null): McapBand {
+  const n = (v: string | null) => {
+    const x = Number(v);
+    return v && Number.isFinite(x) && x > 0 ? x : 0;
+  };
+  const b = { min: n(min), max: n(max) };
+  return b.min || b.max ? b : null;
+}
+
 function liteCard(
   s: RotationSector,
   metrics: ReturnType<typeof loadMetricsMap>,
@@ -821,9 +849,12 @@ async function cardWithSeries(
   benchLong: SeriesPoint[],
   windowRange: string,
   spark = true,
+  band: McapBand = null,
 ): Promise<RotationSectorCard> {
   const members = s.members;
-  const packed = await memberBars(members, years);
+  // The line and return use only the stocks inside the page's market-cap range
+  // (the card's count already does); membership fields stay whole.
+  const packed = await memberBars(bandMembers(members, metrics, band), years);
   const { windowed, long: seriesLong } = sectorWindow(
     packed,
     start,
@@ -833,7 +864,7 @@ async function cardWithSeries(
     windowRange,
   );
   const benchWin = windowRebaseSeries(benchLong, start);
-  const day = dayStats(members, metrics, packed);
+  const day = band ? dayStats(members, metrics) : dayStats(members, metrics, packed);
   const tickers = members.map((m) => m.ticker.toUpperCase());
   return {
     id: s.id,
@@ -876,6 +907,7 @@ export async function hydrateRotationCards(
   ids: string[],
   range: string,
   weight: RotationWeight = "equal",
+  band: McapBand = null,
 ): Promise<{
   range: string;
   as_of: string | null;
@@ -896,7 +928,7 @@ export async function hydrateRotationCards(
   const lookback = rotationMaxLookbackStart(last);
   const benchLong = rebaseCloses(nifty, lookback);
   const cards = await runConcurrent(sectors, 3, (s) =>
-    cardWithSeries(s, years, start, lookback, weight, metrics, benchLong, (range || "6M").toUpperCase(), true),
+    cardWithSeries(s, years, start, lookback, weight, metrics, benchLong, (range || "6M").toUpperCase(), true, band),
   );
   return {
     range: (range || "6M").toUpperCase(),
@@ -1112,6 +1144,8 @@ async function rankSnapshot(weight: RotationWeight): Promise<RankSnapshot> {
 export function invalidateRotationRank(): void {
   rankCache.clear();
   rankInflight.clear();
+  bandRankCache.clear();
+  bandRankInflight.clear();
   try {
     if (fs.existsSync(RANK_DISK)) fs.unlinkSync(RANK_DISK);
   } catch {
@@ -1182,6 +1216,69 @@ export function syncMetricsFromBars(): { checked: number; updated: number; skipp
   return { checked, updated, skipped_ratio: skippedRatio };
 }
 
+const BAND_RANK_MAX = 6;
+const bandRankCache = new Map<string, RankSnapshot>();
+const bandRankInflight = new Map<string, Promise<RankSnapshot>>();
+
+/**
+ * Ranks built from only the stocks inside a market-cap range (the page's
+ * ≥ ₹200 Cr): an industry's count left out small stocks while its return still
+ * had them (Auto Wheels +29% on all 4 stocks; its 2 in range −14%).
+ * Same method as rankSnapshot; kept per weight + range for RANK_TTL_MS.
+ */
+async function bandRankSnapshot(weight: RotationWeight, band: NonNullable<McapBand>): Promise<RankSnapshot> {
+  const key = `${weight}|${band.min}|${band.max}`;
+  const hit = bandRankCache.get(key);
+  if (hit && Date.now() - hit.at < RANK_TTL_MS) return hit;
+  const running = bandRankInflight.get(key);
+  if (running) return running;
+  const job = (async (): Promise<RankSnapshot> => {
+    const years = rotationFetchYears();
+    const metrics = loadMetricsMap();
+    const nifty = await niftyBarsOrThrow(years);
+    const last = nifty[nifty.length - 1]?.date || "";
+    const benchLong = rebaseCloses(nifty, rotationMaxLookbackStart(last));
+    const sectors = [
+      ...listRotationSectors(),
+      ...stockscansSectorLabels()
+        .map((label) => resolveRotationSector(`${ROLLUP_ID_PREFIX}${label}`))
+        .filter((s): s is RotationSector => Boolean(s)),
+    ];
+    // A stock sits in an industry and its sector rollup: read its bars once.
+    const barsBy = new Map<string, Promise<Array<{ date: string; close: number }>>>();
+    const closes = (m: SectorMember) => {
+      const k = `${m.ticker.toUpperCase()}|${m.market}`;
+      let p = barsBy.get(k);
+      if (!p) {
+        p = rotationCloses(m.ticker, m.market, years).catch(() => []);
+        barsBy.set(k, p);
+      }
+      return p;
+    };
+    const bySector = new Map<string, RankEntry>();
+    await runConcurrent(sectors, 8, async (sec) => {
+      const members = bandMembers(sec.members, metrics, band);
+      const packed: PackedMember[] = await Promise.all(members.map(async (m) => ({ member: m, bars: await closes(m) })));
+      const pct: Record<string, number | null> = {};
+      for (const r of ROTATION_RANGES) {
+        const start = rotationWindowStart(last, r);
+        const use = packed.length ? coreMembers(packed).filter((p) => barsCoverWindow(p.bars, start, r)) : [];
+        pct[r] = use.length ? rangeSeriesReturnPct(sectorIndex(use, start, weight, metrics), r) : null;
+      }
+      bySector.set(sec.id, { sig: sectorSig(sec), pct });
+    });
+    return { at: Date.now(), last, bench: pctByRange(benchLong, last), bySector };
+  })()
+    .then((snap) => {
+      bandRankCache.set(key, snap);
+      while (bandRankCache.size > BAND_RANK_MAX) bandRankCache.delete(bandRankCache.keys().next().value!);
+      return snap;
+    })
+    .finally(() => bandRankInflight.delete(key));
+  bandRankInflight.set(key, job);
+  return job;
+}
+
 /**
  * All range returns for every basket in one pull (no sparklines / no liteCard).
  * Client stores this once per weight and switches 1D…5Y locally.
@@ -1189,6 +1286,7 @@ export function syncMetricsFromBars(): { checked: number; updated: number; skipp
 export async function rankRotationBoard(
   range: string,
   weight: RotationWeight = "equal",
+  band: McapBand = null,
 ): Promise<{
   range: string;
   as_of: string | null;
@@ -1205,7 +1303,7 @@ export async function rankRotationBoard(
   }>;
 }> {
   const key = (range || "6M").toUpperCase();
-  const snap = await rankSnapshot(weight);
+  const snap = band ? await bandRankSnapshot(weight, band) : await rankSnapshot(weight);
   const returns: Record<string, Record<string, number | null>> = {};
   for (const [id, e] of snap.bySector) returns[id] = e.pct;
   const sectors = Object.entries(returns).map(([id, pct]) => ({
@@ -1244,6 +1342,7 @@ export async function buildRotationDetail(
   sector: RotationSector,
   range: string,
   weight: RotationWeight = "equal",
+  band: McapBand = null,
 ): Promise<{
   range: string;
   as_of: string | null;
@@ -1279,8 +1378,11 @@ export async function buildRotationDetail(
   const benchLong = rebaseCloses(nifty, lookback);
   const bench = windowRebaseSeries(benchLong, start);
   const rangeKey = (range || "6M").toUpperCase();
+  // Header return and line: stocks inside the page's market-cap range, as on the card.
+  const inBandSet = new Set(bandMembers(sector.members, metrics, band).map((m) => m.ticker.toUpperCase()));
+  const packedBand = band ? packed.filter((p) => inBandSet.has(p.member.ticker.toUpperCase())) : packed;
   const { windowed, long: seriesLong } = sectorWindow(
-    packed,
+    packedBand,
     start,
     lookback,
     weight,

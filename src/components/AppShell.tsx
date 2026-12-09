@@ -130,11 +130,6 @@ const MomentumMoneyPanel = dynamic(
   { loading: PanelFallback, ssr: false },
 );
 
-const MomentumPanel = dynamic(
-  () => import("@/components/MomentumPanel").then((m) => m.MomentumPanel),
-  { loading: PanelFallback, ssr: false },
-);
-
 const Ipo2Panel = dynamic(() => import("@/components/Ipo2Panel").then((m) => m.Ipo2Panel), {
   loading: PanelFallback,
   ssr: false,
@@ -161,7 +156,6 @@ const PANELS: Record<AppTab, ComponentType> = {
   "micro-sectors": MicrocapSectorsPanel,
   "micro-highlow": MicrocapHighLowPanel,
   "momentum-money": MomentumMoneyPanel,
-  momentum: MomentumPanel,
   picks: PicksTrackerPanel,
   ipo2: Ipo2Panel,
   research: ResearchPanel,

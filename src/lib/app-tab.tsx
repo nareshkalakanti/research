@@ -28,7 +28,6 @@ export type AppTab =
   | "micro-sectors"
   | "micro-highlow"
   | "momentum-money"
-  | "momentum"
   | "ipo2"
   | "picks"
   | "scanner"
@@ -48,7 +47,6 @@ export const APP_TABS: { id: AppTab; label: string; short: string }[] = [
   { id: "microcap", label: "Microcap", short: "Micro" },
   { id: "micro-sectors", label: "Micro Monopolies", short: "µMono" },
   { id: "momentum-money", label: "Money & Momentum", short: "M&M" },
-  { id: "momentum", label: "Momentum", short: "Mom" },
   { id: "ipo2", label: "IPO", short: "IPO" },
   { id: "picks", label: "Picks tracker", short: "Picks" },
   { id: "portfolio", label: "Portfolio", short: "Port" },
@@ -113,7 +111,6 @@ export const APP_GROUPS: AppGroup[] = [
       { id: "research", label: "Research" },
       { id: "price-action", label: "Price Action" },
       { id: "breakouts", label: "Breakouts" },
-      { id: "momentum", label: "Momentum" },
       { id: "momentum-money", label: "Money & Momentum" },
       { id: "concall-drift", label: "Concall Drift" },
       { id: "microcap", label: "Distribution" },
@@ -139,6 +136,7 @@ export function tabFromParam(raw: string | null): AppTab {
   // Removed tabs (Quality Growth, Shortlist, Smart Money, Special) open the Scanner.
   if (
     raw === "nano" ||
+    raw === "momentum" ||
     raw === "quality" ||
     raw === "shortlist" ||
     raw === "smart-money" ||

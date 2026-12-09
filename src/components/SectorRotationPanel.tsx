@@ -13,11 +13,7 @@ import {
 import { TickerSuggest, type TickerSuggestHit } from "@/components/TickerSuggest";
 import { isRightsOrPartlyPaid } from "@/lib/listing-name-match";
 import { napkinUrl, tradingviewUrl, websiteUrl } from "@/lib/links";
-import {
-  invalidateReviewMembership,
-  ReviewPlusButton,
-} from "@/components/ReviewPlusButton";
-import { PortfolioReviewPanel, type TrendTopInfo } from "@/components/PortfolioReviewPanel";
+import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { StockLinks } from "@/components/StockLinks";
 import {
   ROTATION_MA_PERIODS,
@@ -26,11 +22,6 @@ import {
   windowRebaseSeries,
   windowOrListingReturn,
 } from "@/lib/sector-rotation-series";
-import { useUrlEnumParam } from "@/lib/url-enum-param";
-
-/** Board = sector cards; portfolio = stocks added with + from this tool. */
-const ROTATION_VIEWS = ["board", "portfolio"] as const;
-const ROTATION_PORTFOLIO_BAG = "rotation" as const;
 
 type Point = { date: string; value: number };
 
@@ -257,7 +248,7 @@ function SectorStocksRow({
                           </a>
                           <span className="rot-sub-tk">{r.ticker}</span>
                           {r.market && r.market !== "NSE" ? <span className="rot-sub-ex">{r.market}</span> : null}
-                          <ReviewPlusButton ticker={r.ticker} bag={ROTATION_PORTFOLIO_BAG} />
+                          <ReviewPlusButton ticker={r.ticker} />
                           <a className="np-chip" href={napkinUrl(r.ticker)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
                             NP
                           </a>
@@ -750,6 +741,12 @@ export function SectorRotationPanel() {
   /** Market cap band (₹ Cr) — same defaults as Value ranking. */
   const [minCap, setMinCap] = useState("200");
   const [maxCap, setMaxCap] = useState("");
+  /** The cap range for the server: card returns are built from the stocks inside it, as the counts are. */
+  const bandQs = useMemo(() => {
+    const lo = Number(minCap) || 0;
+    const hi = Number(maxCap) || 0;
+    return lo || hi ? `&minCap=${lo}&maxCap=${hi}` : "";
+  }, [minCap, maxCap]);
   /** Optional multi-pick (advanced); primary filters are type + movers below. */
   const [pickedSec, setPickedSec] = useState<string[]>([]);
   /** All / Top 20 / Bottom 20 by period return · Picking up: in the 3M Top 20, not (yet) in the 6M Top 20 · Fading: in the 6M Top 20, no longer in the 3M Top 20. */
@@ -777,7 +774,6 @@ export function SectorRotationPanel() {
   const [maOn, setMaOn] = useState<number[]>([]);
   const [weight, setWeight] = useState<"equal" | "cap">("equal");
   const [memberQ, setMemberQ] = useState("");
-  const [view, setView] = useUrlEnumParam("rot", ROTATION_VIEWS, "board");
   const [page, setPage] = useState(0);
   const [boardTick, setBoardTick] = useState(0);
   const [hydrating, setHydrating] = useState(false);
@@ -786,6 +782,8 @@ export function SectorRotationPanel() {
   /** One pull per weight: all range chips’ returns. Range switches are local. */
   const [rankTable, setRankTable] = useState<{
     weight: string;
+    /** Cap range the returns were built for (bandQs). */
+    band: string;
     as_of: string | null;
     bench: Record<string, number | null>;
     byId: Record<string, Record<string, number | null>>;
@@ -869,7 +867,7 @@ export function SectorRotationPanel() {
       setDetailLoading(true);
       try {
         const res = await fetch(
-          `/api/sector-rotation?id=${encodeURIComponent(id)}&range=${encodeURIComponent(rangeRef.current)}&weight=${encodeURIComponent(weight)}`,
+          `/api/sector-rotation?id=${encodeURIComponent(id)}&range=${encodeURIComponent(rangeRef.current)}&weight=${encodeURIComponent(weight)}${bandQs}`,
           { cache: "no-store" },
         );
         const json = (await res.json()) as {
@@ -890,7 +888,7 @@ export function SectorRotationPanel() {
         if (gen === detailGen.current) setDetailLoading(false);
       }
     },
-    [weight],
+    [weight, bandQs],
   );
 
   const refreshBoard = useCallback(async () => {
@@ -914,6 +912,12 @@ export function SectorRotationPanel() {
       }
       // Reload detail after metrics upsert so price / today % / OHLC paint.
       if (openId) await loadDetail(openId);
+      // The server dropped its cached returns: pull the ranks again and redraw
+      // the charts, so period returns, Top 20 and Picking up use the new prices.
+      setRankTable(null);
+      const stale = <T extends { window_range?: string }>(c: T): T => ({ ...c, window_range: undefined });
+      setCards((prev) => prev.map(stale));
+      setRollupExtra((prev) => new Map([...prev].map(([k, c]) => [k, stale(c)] as const)));
       await loadBoard({ silent: true });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -923,9 +927,9 @@ export function SectorRotationPanel() {
   }, [openId, loadBoard, loadDetail]);
 
 
-  const rankedReady = rankTable?.weight === weight;
+  const rankedReady = rankTable?.weight === weight && rankTable.band === bandQs;
 
-  // Weight changes the basket index — drop ranks + series so we pull once again.
+  // Weight or cap range changes the basket index — drop ranks + series so we pull once again.
   useEffect(() => {
     setRankTable(null);
     setRollupExtra(new Map());
@@ -941,7 +945,7 @@ export function SectorRotationPanel() {
         window_range: undefined,
       })),
     );
-  }, [weight]);
+  }, [weight, bandQs]);
 
   // Range chip: only clear charts. Returns come from rankTable (one pull).
   useEffect(() => {
@@ -980,7 +984,7 @@ export function SectorRotationPanel() {
 
   // Apply the selected range’s returns from the one-shot rank table.
   useEffect(() => {
-    if (!rankTable || rankTable.weight !== weight) return;
+    if (!rankTable || rankTable.weight !== weight || rankTable.band !== bandQs) return;
     const key = range.toUpperCase();
     const bench = rankTable.bench[key] ?? null;
     setCards((prev) =>
@@ -990,7 +994,7 @@ export function SectorRotationPanel() {
         bench_pct: bench,
       })),
     );
-  }, [rankTable, range, weight]);
+  }, [rankTable, range, weight, bandQs]);
 
   // Rebase open-sector member sparks when asOf / range is known.
   useEffect(() => {
@@ -1023,13 +1027,13 @@ export function SectorRotationPanel() {
 
   // Pull board-wide returns once per weight (all range chips in one response).
   useEffect(() => {
-    if (rankTable?.weight === weight) return;
+    if (rankTable?.weight === weight && rankTable.band === bandQs) return;
     const gen = ++rankGen.current;
     setRanking(true);
     void (async () => {
       try {
         const res = await fetch(
-          `/api/sector-rotation?rank=1&weight=${encodeURIComponent(weight)}`,
+          `/api/sector-rotation?rank=1&weight=${encodeURIComponent(weight)}${bandQs}`,
           { cache: "no-store" },
         );
         const json = (await res.json()) as {
@@ -1061,6 +1065,7 @@ export function SectorRotationPanel() {
         }
         setRankTable({
           weight,
+          band: bandQs,
           as_of: json.as_of ?? null,
           bench,
           byId,
@@ -1072,7 +1077,7 @@ export function SectorRotationPanel() {
         if (gen === rankGen.current) setRanking(false);
       }
     })();
-  }, [rankTable, weight]);
+  }, [rankTable, weight, bandQs]);
 
   useEffect(() => {
     void loadBoard();
@@ -1441,115 +1446,6 @@ export function SectorRotationPanel() {
   const minCapN = Number(minCap) || 0;
   const maxCapN = Number(maxCap) || 0;
 
-  /**
-   * Portfolio: add every stock of today's Top 20 industries for 3M and for 6M
-   * (as the Board ranks them: industries with at least `minN` stocks in the
-   * page's market-cap range). `scope` "band": only those stocks; "all": every member.
-   */
-  const [topScope, setTopScope] = useState<"band" | "all">("band");
-  const [topBusy, setTopBusy] = useState(false);
-  const [topMsg, setTopMsg] = useState<string | null>(null);
-  const bandLabel =
-    minCapN && maxCapN
-      ? `₹${minCapN.toLocaleString("en-IN")}–${maxCapN.toLocaleString("en-IN")} Cr`
-      : minCapN
-        ? `≥ ₹${minCapN.toLocaleString("en-IN")} Cr`
-        : maxCapN
-          ? `≤ ₹${maxCapN.toLocaleString("en-IN")} Cr`
-          : "any market cap";
-  const [trendTop, setTrendTop] = useState<Record<string, TrendTopInfo> | null>(null);
-  const inBand = useCallback(
-    (c: Card) => {
-      const tickers = c.tickers || [];
-      const mcaps = c.mcaps || [];
-      return tickers.filter((_, i) => mcapInBand(mcaps[i] ?? null, minCapN, maxCapN));
-    },
-    [minCapN, maxCapN],
-  );
-  /** Today's Top 20 industries for 3M and 6M, and each industry's 3M / 6M return (by label, for Portfolio groups). */
-  const loadTop = useCallback(async () => {
-    const [rankRes, liteRes] = await Promise.all([
-      fetch(`/api/sector-rotation?rank=1&weight=${encodeURIComponent(weight)}`, { cache: "no-store" }),
-      cards.length ? null : fetch("/api/sector-rotation?lite=1", { cache: "no-store" }),
-    ]);
-    const rank = (await rankRes.json()) as { ok?: boolean; error?: string; returns?: Record<string, Record<string, number | null>> };
-    if (!rankRes.ok || rank.ok === false) throw new Error(rank.error || `HTTP ${rankRes.status}`);
-    const pool: Card[] = cards.length ? cards : (((await liteRes!.json()) as { sectors?: Card[] }).sectors ?? []);
-    const picked = new Map<string, Card>();
-    const info: Record<string, TrendTopInfo> = {};
-    for (const c of pool) {
-      info[c.label] = { r3m: rank.returns?.[c.id]?.["3M"] ?? null, r6m: rank.returns?.[c.id]?.["6M"] ?? null, top3m: false, top6m: false, rank3m: null, rank6m: null, picking: null };
-    }
-    const eligible = pool.filter((c) => inBand(c).length >= minN);
-    const byId = new Map(eligible.map((c) => [c.id, c] as const));
-    const pickRanks = pickingUpIds([...byId.keys()], (id, k) => rank.returns?.[id]?.[k] ?? null);
-    for (const [id, r3] of pickRanks) info[byId.get(id)!.label]!.picking = r3;
-    for (const key of ["3M", "6M"] as const) {
-      pool
-        .filter((c) => inBand(c).length >= minN && rank.returns?.[c.id]?.[key] != null)
-        .sort((a, b) => rank.returns![b.id]![key]! - rank.returns![a.id]![key]!)
-        .slice(0, 20)
-        .forEach((c, i) => {
-          picked.set(c.id, c);
-          const gi = info[c.label]!;
-          if (key === "3M") Object.assign(gi, { top3m: true, rank3m: i + 1 });
-          else Object.assign(gi, { top6m: true, rank6m: i + 1 });
-        });
-    }
-    setTrendTop(info);
-    return Object.assign(picked, { info, pickingUp: [...pickRanks.keys()].map((id) => byId.get(id)!) });
-  }, [weight, cards, inBand, minN]);
-  useEffect(() => {
-    if (view !== "portfolio") return;
-    let live = true;
-    const id = window.setTimeout(() => {
-      void loadTop().catch(() => {
-        if (live) setTrendTop(null);
-      });
-    }, 0);
-    return () => {
-      live = false;
-      window.clearTimeout(id);
-    };
-  }, [view, loadTop]);
-  /** "top": both Top 20s (3M + 6M) · "picking": Picking up only (3M Top 20, not 6M). */
-  const [pickOnly, setPickOnly] = useState(false);
-  const pickSet = useMemo(
-    () => (trendTop ? new Set(Object.entries(trendTop).filter(([, g]) => g.picking != null).map(([k]) => k)) : null),
-    [trendTop],
-  );
-  const addTopToPortfolio = async (kind: "top" | "picking" = "top", quiet = false) => {
-    setTopBusy(true);
-    setTopMsg(quiet ? null : "Ranking 3M and 6M…");
-    try {
-      const all = await loadTop();
-      const picked = kind === "top" ? all : new Map(all.pickingUp.map((c) => [c.id, c] as const));
-      const codes = [...new Set([...picked.values()].flatMap((c) => (topScope === "band" ? inBand(c) : c.tickers || [])))];
-      if (!codes.length) throw new Error(kind === "top" ? "No stocks in today's Top 20" : "No Picking up industries today");
-      if (!quiet) setTopMsg(`Adding ${codes.length} stocks from ${picked.size} industries…`);
-      const res = await fetch("/api/portfolio-review", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ add: codes, bag: ROTATION_PORTFOLIO_BAG }),
-      });
-      const j = (await res.json()) as { ok?: boolean; error?: string; added?: number; found?: string[] };
-      if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
-      const had = (j.found?.length ?? 0) - (j.added ?? 0);
-      setTopMsg(
-        quiet
-          ? j.added
-            ? `${picked.size} Picking up industries · ${j.added} new stocks added · scoring in the background`
-            : `${picked.size} Picking up industries`
-          : `${picked.size} industries · ${j.added ?? 0} added${had ? ` · ${had} already in` : ""}${j.added ? " · scoring in the background" : ""}`,
-      );
-      invalidateReviewMembership(ROTATION_PORTFOLIO_BAG);
-      window.dispatchEvent(new CustomEvent("portfolio-review-changed"));
-    } catch (e) {
-      setTopMsg(e instanceof Error ? e.message : String(e));
-    } finally {
-      setTopBusy(false);
-    }
-  };
 
   const sortedCards = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -1767,7 +1663,7 @@ export function SectorRotationPanel() {
         if (gen !== hydrateGen.current) return;
         const hydrateIds = chunk.join(",");
         const res = await fetch(
-          `/api/sector-rotation?hydrate=${encodeURIComponent(hydrateIds)}&range=${encodeURIComponent(range)}&weight=${encodeURIComponent(weight)}`,
+          `/api/sector-rotation?hydrate=${encodeURIComponent(hydrateIds)}&range=${encodeURIComponent(range)}&weight=${encodeURIComponent(weight)}${bandQs}`,
           { cache: "no-store" },
         );
         const json = (await res.json()) as {
@@ -1829,7 +1725,7 @@ export function SectorRotationPanel() {
         if (gen === hydrateGen.current) setHydrating(false);
       }
     })();
-  }, [pageIds, range, weight, boardTick]);
+  }, [pageIds, range, weight, bandQs, boardTick]);
 
   const stocksShown = useMemo(
     () => sortedCards.reduce((sum, c) => sum + (c.n || 0), 0),
@@ -2047,25 +1943,6 @@ export function SectorRotationPanel() {
               aria-label="Search sectors"
             />
           </label>
-          <div className="rot-seg" role="group" aria-label="Trend view">
-            {(
-              [
-                ["board", "Board"],
-                ["portfolio", "Portfolio"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={view === id ? "on" : ""}
-                aria-pressed={view === id}
-                onClick={() => setView(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {view === "board" ? (
           <div className="rot-seg" role="group" aria-label="Type">
             {(
               [
@@ -2085,8 +1962,6 @@ export function SectorRotationPanel() {
               </button>
             ))}
           </div>
-          ) : null}
-          {view === "board" ? (
             <>
           <div className="rot-seg" role="group" aria-label="Movers">
             {(
@@ -2144,9 +2019,7 @@ export function SectorRotationPanel() {
             </select>
           </label>
             </>
-          ) : null}
         </div>
-        {view === "board" ? (
         <div className="rot-bar-row rot-bar-row--period">
           <div className="rot-seg rot-seg--quiet rot-seg--period" role="group" aria-label="Period">
             {ROTATION_RANGES.map((r) => (
@@ -2192,64 +2065,9 @@ export function SectorRotationPanel() {
             ↻
           </button>
         </div>
-        ) : null}
       </div>
 
-      {view === "portfolio" ? (
-        <div className="rot-portfolio napkin-vx">
-          <PortfolioReviewPanel
-            bag={ROTATION_PORTFOLIO_BAG}
-            scoreFilters
-            groupByIndustry
-            groupInfo={trendTop}
-            onlyIndustries={pickOnly ? pickSet : null}
-            actions={
-              <div className="an-top-add">
-                <button
-                  type="button"
-                  className="vx-btn"
-                  disabled={topBusy}
-                  onClick={() => void addTopToPortfolio()}
-                  title={`Add every stock of today's Top 20 industries for 3M and for 6M (industries with ${minN}+ stocks at ${bandLabel}). Stocks already in stay; nothing is removed.`}
-                >
-                  {topBusy ? "Adding…" : "Add Top 20 · 3M + 6M"}
-                </button>
-                <button
-                  type="button"
-                  className={pickOnly ? "an-pick-toggle on" : "an-pick-toggle"}
-                  aria-pressed={pickOnly}
-                  disabled={topBusy}
-                  onClick={() => {
-                    const next = !pickOnly;
-                    setPickOnly(next);
-                    // Any Picking up stock not in the list yet is added (and scored) so the list is whole.
-                    if (next) void addTopToPortfolio("picking", true);
-                  }}
-                  title={`Show only today's Picking up industries (3M rank ${PICK_JUMP}+ places better than 6M, within the 3M top ${PICK_WITHIN}). Their stocks ${topScope === "band" ? `at ${bandLabel}` : "(all)"} that are missing are added.`}
-                >
-                  Picking up
-                </button>
-                <select
-                  value={topScope}
-                  onChange={(e) => setTopScope(e.target.value === "all" ? "all" : "band")}
-                  aria-label="Which stocks of the Top 20 industries"
-                  title="Which stocks of those industries to add"
-                >
-                  <option value="band">Stocks {bandLabel}</option>
-                  <option value="all">All stocks</option>
-                </select>
-                {topMsg ? <span className="vx-hint">{topMsg}</span> : null}
-              </div>
-            }
-            onMembershipChange={() => {
-              invalidateReviewMembership(ROTATION_PORTFOLIO_BAG);
-              window.dispatchEvent(new CustomEvent("portfolio-review-changed"));
-            }}
-          />
-        </div>
-      ) : null}
-
-      {view === "board" && adding ? (
+      {adding ? (
       <form
         className="fam-dash-create"
         onSubmit={(e) => {
@@ -2380,8 +2198,8 @@ export function SectorRotationPanel() {
       </form>
       ) : null}
 
-      {view === "board" && error ? <div className="table-meta">{error}</div> : null}
-      {view === "board" && notice ? (
+      {error ? <div className="table-meta">{error}</div> : null}
+      {notice ? (
         <div className="table-meta rot-notice">
           {notice}{" "}
           <button type="button" className="link-btn" onClick={() => setNotice(null)}>
@@ -2389,18 +2207,17 @@ export function SectorRotationPanel() {
           </button>
         </div>
       ) : null}
-      {view === "board" && rankingWait ? (
+      {rankingWait ? (
         <div className="table-meta">
           Pulling returns once for all periods… Top / Bottom unlocks when this finishes
           {ranking ? " (first run can take a minute)." : "."}
         </div>
-      ) : view === "board" && ranking ? (
+      ) : ranking ? (
         <div className="table-meta">
           Pulling returns once for all periods… range chips stay instant after.
         </div>
       ) : null}
 
-      {view === "board" ? (
       <div className={openId ? "rot-shell is-drawer" : "rot-shell"}>
         <div className="rot-shell-main">
           <div className="rot-pager">
@@ -2598,7 +2415,7 @@ export function SectorRotationPanel() {
                           {m.market && m.market !== "NSE" ? (
                             <span className="rot-muted">{m.market}</span>
                           ) : null}
-                          <ReviewPlusButton ticker={m.ticker} bag={ROTATION_PORTFOLIO_BAG} />
+                          <ReviewPlusButton ticker={m.ticker} />
                           <a
                             className="np-chip"
                             href={napkinUrl(m.ticker)}
@@ -2657,7 +2474,6 @@ export function SectorRotationPanel() {
           </>
         ) : null}
       </div>
-      ) : null}
     </section>
   );
 }

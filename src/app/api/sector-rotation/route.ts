@@ -28,6 +28,7 @@ import {
   refreshMissingHtIvForMembers,
   refreshRotationMemberMetrics,
   syncMetricsFromBars,
+  parseMcapBand,
 } from "@/lib/sector-rotation-board";
 
 import { syncRotationFromMaster } from "@/lib/stock-master";
@@ -40,6 +41,8 @@ export async function GET(req: NextRequest) {
   const range = sp.get("range") || "6M";
   const weight = sp.get("weight") === "cap" ? "cap" : "equal";
   const id = (sp.get("id") || "").trim();
+  // The page's market-cap range: returns are built from the stocks inside it.
+  const band = parseMcapBand(sp.get("minCap"), sp.get("maxCap"));
   try {
     if (sp.get("summary") === "1") {
       const rows = listRotationSectors().map((s) => ({
@@ -69,7 +72,7 @@ export async function GET(req: NextRequest) {
           sector: { ...sector, members: sector.members, n: sector.members.length },
         });
       }
-      const detail = await buildRotationDetail(sector, range, weight);
+      const detail = await buildRotationDetail(sector, range, weight, band);
       return NextResponse.json({ ok: true, ...detail });
     }
     if (sp.get("upcycle") === "1") {
@@ -83,13 +86,13 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: true, ...board });
     }
     if (sp.get("rank") === "1") {
-      const board = await rankRotationBoard(range, weight);
+      const board = await rankRotationBoard(range, weight, band);
       return NextResponse.json({ ok: true, ...board });
     }
     const hydrateRaw = (sp.get("hydrate") || "").trim();
     if (hydrateRaw) {
       const ids = hydrateRaw.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 24);
-      const board = await hydrateRotationCards(ids, range, weight);
+      const board = await hydrateRotationCards(ids, range, weight, band);
       return NextResponse.json({ ok: true, ...board });
     }
     const board = buildRotationLiteBoard();
