@@ -206,7 +206,13 @@ async function nseSmeCloses(ticker: string, years: number): Promise<Close[]> {
   return bars.map((b) => ({ date: b.date, close: b.close, volume: b.volume ?? 0 }));
 }
 
-/** Primary symbol, then NSE / SME / BSE aliases; first with enough fresh history wins. */
+/**
+ * Primary symbol, then NSE / SME / BSE aliases; the first with enough fresh
+ * history that also reaches back near the start asked for wins. A series that
+ * starts late (GNRL: NSE closes only since its Aug 2026 NSE listing, BSE since
+ * long before) makes the next aliases be tried, and the fresh one reaching
+ * furthest back is kept.
+ */
 async function directCloses(ticker: string, market: string | null | undefined, years: number): Promise<Close[]> {
   let best: Close[] = [];
   const mk = (market || "").trim().toUpperCase();
@@ -214,11 +220,19 @@ async function directCloses(ticker: string, market: string | null | undefined, y
     best = await nseSmeCloses(ticker, years);
     if (best.length >= 2 && isRecent(best)) return best;
   }
+  const wantFrom = Date.now() - years * 365.25 * 86_400_000;
+  const startsLate = (bars: Close[]) => Date.parse(`${bars[0]?.date ?? "2999-01-01"}T00:00:00Z`) - wantFrom > 60 * 86_400_000;
+  const better = (a: Close[], b: Close[]) => {
+    // Fresh beats stale; then the longer history; then more closes.
+    if (isRecent(a) !== isRecent(b)) return isRecent(a);
+    if (a.length && b.length && a[0]!.date !== b[0]!.date) return a[0]!.date < b[0]!.date;
+    return a.length > b.length;
+  };
   for (const sym of yfSymbolCandidates(ticker, market).slice(0, 4)) {
     try {
       const bars = await chartCloses(sym, years);
-      if (bars.length >= 60 && isRecent(bars)) return bars;
-      if (bars.length > best.length) best = bars;
+      if (bars.length >= 60 && isRecent(bars) && !startsLate(bars)) return bars;
+      if (bars.length >= 2 && (!best.length || better(bars, best))) best = bars;
     } catch {
       /* next alias */
     }

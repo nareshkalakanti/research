@@ -17,14 +17,14 @@ import {
   invalidateReviewMembership,
   ReviewPlusButton,
 } from "@/components/ReviewPlusButton";
-import { PortfolioReviewPanel } from "@/components/PortfolioReviewPanel";
+import { PortfolioReviewPanel, type TrendTopInfo } from "@/components/PortfolioReviewPanel";
 import { StockLinks } from "@/components/StockLinks";
 import {
   ROTATION_MA_PERIODS,
   ROTATION_RANGES,
   rotationWindowStart,
   windowRebaseSeries,
-  windowReturnPct,
+  windowOrListingReturn,
 } from "@/lib/sector-rotation-series";
 import { useUrlEnumParam } from "@/lib/url-enum-param";
 
@@ -81,6 +81,8 @@ type Member = {
   price: number | null;
   change_pct: number | null;
   window_pct: number | null;
+  /** Listed inside the window: window_pct is the return since this date. */
+  listed_since?: string | null;
   spark: Point[];
   spark_full?: Point[];
   tv_url: string;
@@ -737,6 +739,8 @@ export function SectorRotationPanel() {
   );
   /** Side drawer: show every member vs top 10. */
   const [drawerAll, setDrawerAll] = useState(false);
+  /** Drawer shows every member, ignoring the page's market cap / Nifty 500 / vs Nifty filters. */
+  const [drawerUnfiltered, setDrawerUnfiltered] = useState(false);
   /** Always show all vs Nifty 500 (benchmark); no Outperform/Underperform filter. */
   const [vsNifty] = useState<"all" | "out" | "under">("all");
   /** Universe is not restricted to Nifty 500; benchmark is always Nifty 500. */
@@ -978,12 +982,14 @@ export function SectorRotationPanel() {
         members: prev.members.map((m) => {
           const full =
             m.spark_full && m.spark_full.length > 0 ? m.spark_full : m.spark;
-          if (!full.length) return { ...m, window_pct: null };
+          if (!full.length) return { ...m, window_pct: null, listed_since: null };
+          // Blank when history is shorter than the range (since listing when it listed inside it), never last range's value.
+          const r = windowOrListingReturn(full, start, range);
           return {
             ...m,
             spark: windowRebaseSeries(full, start),
-            // Blank when history is shorter than the range, never last range's value.
-            window_pct: windowReturnPct(full, start, range),
+            window_pct: r.pct,
+            listed_since: r.since,
             spark_full: m.spark_full ?? full,
           };
         }),
@@ -1410,6 +1416,100 @@ export function SectorRotationPanel() {
   const openCard = detail?.card;
   const minCapN = Number(minCap) || 0;
   const maxCapN = Number(maxCap) || 0;
+
+  /**
+   * Portfolio: add every stock of today's Top 20 industries for 3M and for 6M
+   * (as the Board ranks them: industries with at least `minN` stocks in the
+   * page's market-cap range). `scope` "band": only those stocks; "all": every member.
+   */
+  const [topScope, setTopScope] = useState<"band" | "all">("band");
+  const [topBusy, setTopBusy] = useState(false);
+  const [topMsg, setTopMsg] = useState<string | null>(null);
+  const bandLabel =
+    minCapN && maxCapN
+      ? `₹${minCapN.toLocaleString("en-IN")}–${maxCapN.toLocaleString("en-IN")} Cr`
+      : minCapN
+        ? `≥ ₹${minCapN.toLocaleString("en-IN")} Cr`
+        : maxCapN
+          ? `≤ ₹${maxCapN.toLocaleString("en-IN")} Cr`
+          : "any market cap";
+  const [trendTop, setTrendTop] = useState<Record<string, TrendTopInfo> | null>(null);
+  const inBand = useCallback(
+    (c: Card) => {
+      const tickers = c.tickers || [];
+      const mcaps = c.mcaps || [];
+      return tickers.filter((_, i) => mcapInBand(mcaps[i] ?? null, minCapN, maxCapN));
+    },
+    [minCapN, maxCapN],
+  );
+  /** Today's Top 20 industries for 3M and 6M, and each industry's 3M / 6M return (by label, for Portfolio groups). */
+  const loadTop = useCallback(async () => {
+    const [rankRes, liteRes] = await Promise.all([
+      fetch(`/api/sector-rotation?rank=1&weight=${encodeURIComponent(weight)}`, { cache: "no-store" }),
+      cards.length ? null : fetch("/api/sector-rotation?lite=1", { cache: "no-store" }),
+    ]);
+    const rank = (await rankRes.json()) as { ok?: boolean; error?: string; returns?: Record<string, Record<string, number | null>> };
+    if (!rankRes.ok || rank.ok === false) throw new Error(rank.error || `HTTP ${rankRes.status}`);
+    const pool: Card[] = cards.length ? cards : (((await liteRes!.json()) as { sectors?: Card[] }).sectors ?? []);
+    const picked = new Map<string, Card>();
+    const info: Record<string, TrendTopInfo> = {};
+    for (const c of pool) {
+      info[c.label] = { r3m: rank.returns?.[c.id]?.["3M"] ?? null, r6m: rank.returns?.[c.id]?.["6M"] ?? null, top3m: false, top6m: false };
+    }
+    for (const key of ["3M", "6M"] as const) {
+      pool
+        .filter((c) => inBand(c).length >= minN && rank.returns?.[c.id]?.[key] != null)
+        .sort((a, b) => rank.returns![b.id]![key]! - rank.returns![a.id]![key]!)
+        .slice(0, 20)
+        .forEach((c) => {
+          picked.set(c.id, c);
+          info[c.label]![key === "3M" ? "top3m" : "top6m"] = true;
+        });
+    }
+    setTrendTop(info);
+    return picked;
+  }, [weight, cards, inBand, minN]);
+  useEffect(() => {
+    if (view !== "portfolio") return;
+    let live = true;
+    const id = window.setTimeout(() => {
+      void loadTop().catch(() => {
+        if (live) setTrendTop(null);
+      });
+    }, 0);
+    return () => {
+      live = false;
+      window.clearTimeout(id);
+    };
+  }, [view, loadTop]);
+  const addTopToPortfolio = async () => {
+    setTopBusy(true);
+    setTopMsg("Ranking 3M and 6M…");
+    try {
+      const picked = await loadTop();
+      const codes = [...new Set([...picked.values()].flatMap((c) => (topScope === "band" ? inBand(c) : c.tickers || [])))];
+      if (!codes.length) throw new Error("No stocks in today's Top 20");
+      setTopMsg(`Adding ${codes.length} stocks from ${picked.size} industries…`);
+      const res = await fetch("/api/portfolio-review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ add: codes, bag: ROTATION_PORTFOLIO_BAG }),
+      });
+      const j = (await res.json()) as { ok?: boolean; error?: string; added?: number; found?: string[] };
+      if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
+      const had = (j.found?.length ?? 0) - (j.added ?? 0);
+      setTopMsg(
+        `${picked.size} industries · ${j.added ?? 0} added${had ? ` · ${had} already in` : ""}${j.added ? " · scoring in the background" : ""}`,
+      );
+      invalidateReviewMembership(ROTATION_PORTFOLIO_BAG);
+      window.dispatchEvent(new CustomEvent("portfolio-review-changed"));
+    } catch (e) {
+      setTopMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setTopBusy(false);
+    }
+  };
+
   const sortedCards = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     const stock = stockFilter.trim().toLowerCase();
@@ -1685,13 +1785,13 @@ export function SectorRotationPanel() {
     const needle = memberQ.trim().toLowerCase();
     const bench = openCard?.bench_pct ?? null;
     let rows = byReturnMembers;
-    if (minCapN || maxCapN) {
+    if (!drawerUnfiltered && (minCapN || maxCapN)) {
       rows = rows.filter((m) => mcapInBand(m.mcap_cr, minCapN, maxCapN));
     }
-    if (n500Only && n500Set) {
+    if (!drawerUnfiltered && n500Only && n500Set) {
       rows = rows.filter((m) => n500Set.has(m.ticker.toUpperCase()));
     }
-    if (vsNifty !== "all" && bench != null) {
+    if (!drawerUnfiltered && vsNifty !== "all" && bench != null) {
       rows = rows.filter((m) => {
         if (m.window_pct == null) return false;
         return vsNifty === "out"
@@ -1714,6 +1814,7 @@ export function SectorRotationPanel() {
     n500Set,
     vsNifty,
     openCard?.bench_pct,
+    drawerUnfiltered,
   ]);
 
 
@@ -1726,10 +1827,12 @@ export function SectorRotationPanel() {
     setMemberQ("");
     setEditLabel("");
     setDrawerAll(false);
+    setDrawerUnfiltered(false);
   }, []);
 
   const openCardById = useCallback((c: Card) => {
     setDrawerAll(false);
+    setDrawerUnfiltered(false);
     // Sector rollups open as themselves (true StockScans-sector membership).
     setOpenId(c.id);
   }, []);
@@ -2024,6 +2127,32 @@ export function SectorRotationPanel() {
         <div className="rot-portfolio napkin-vx">
           <PortfolioReviewPanel
             bag={ROTATION_PORTFOLIO_BAG}
+            scoreFilters
+            groupByIndustry
+            groupInfo={trendTop}
+            actions={
+              <div className="an-top-add">
+                <button
+                  type="button"
+                  className="vx-btn"
+                  disabled={topBusy}
+                  onClick={() => void addTopToPortfolio()}
+                  title={`Add every stock of today's Top 20 industries for 3M and for 6M (industries with ${minN}+ stocks at ${bandLabel}). Stocks already in stay; nothing is removed.`}
+                >
+                  {topBusy ? "Adding…" : "Add Top 20 · 3M + 6M"}
+                </button>
+                <select
+                  value={topScope}
+                  onChange={(e) => setTopScope(e.target.value === "all" ? "all" : "band")}
+                  aria-label="Which stocks of the Top 20 industries"
+                  title="Which stocks of those industries to add"
+                >
+                  <option value="band">Stocks {bandLabel}</option>
+                  <option value="all">All stocks</option>
+                </select>
+                {topMsg ? <span className="vx-hint">{topMsg}</span> : null}
+              </div>
+            }
             onMembershipChange={() => {
               invalidateReviewMembership(ROTATION_PORTFOLIO_BAG);
               window.dispatchEvent(new CustomEvent("portfolio-review-changed"));
@@ -2339,6 +2468,24 @@ export function SectorRotationPanel() {
                   ? ` · ${(openCard.up ?? 0)} stocks up, ${(openCard.down ?? 0)} down`
                   : ""}
               </p>
+              {detail && !memberQ.trim() && (drawerUnfiltered || shownMembers.length < byReturnMembers.length) ? (
+                <p className="rot-drawer-sub rot-drawer-filtered">
+                  {drawerUnfiltered
+                    ? `All ${byReturnMembers.length} stocks · page filters ignored · `
+                    : `${shownMembers.length} of ${byReturnMembers.length} shown · ${[
+                        minCapN || maxCapN
+                          ? `market cap ${minCapN ? `≥ ₹${minCapN.toLocaleString("en-IN")}` : ""}${minCapN && maxCapN ? " and " : ""}${maxCapN ? `≤ ₹${maxCapN.toLocaleString("en-IN")}` : ""} Cr`
+                          : "",
+                        n500Only ? "Nifty 500 only" : "",
+                        vsNifty !== "all" ? (vsNifty === "out" ? "beating Nifty" : "behind Nifty") : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")} · `}
+                  <button type="button" className="link-btn" onClick={() => setDrawerUnfiltered((v) => !v)}>
+                    {drawerUnfiltered ? "Apply page filters" : `Show all ${byReturnMembers.length}`}
+                  </button>
+                </p>
+              ) : null}
             </div>
             {detailLoading && !detail ? (
               <Loading label="Loading stocks" variant="block" />
@@ -2386,6 +2533,14 @@ export function SectorRotationPanel() {
                         }
                       >
                         {fmtPct(m.window_pct)}
+                        {m.listed_since && m.window_pct != null ? (
+                          <small
+                            className="rot-drawer-since"
+                            title={`Listed ${m.listed_since}: return since listing, not the full ${range}`}
+                          >
+                            since {new Date(`${m.listed_since}T12:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                          </small>
+                        ) : null}
                       </span>
                       <span className="rot-drawer-price">
                         {m.price == null

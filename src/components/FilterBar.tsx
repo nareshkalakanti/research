@@ -294,10 +294,18 @@ const EXCHANGES: Array<{ id: ExchangeId; label: string }> = [
   { id: "BSE SME", label: "BSE SME" },
 ];
 
-/** Exact board match: NSE main · NSE SME · BSE main · BSE SME. */
+/** Board of a market string: NSE main · NSE SME · BSE main · BSE SME ("NSE EMERGE" → NSE SME, blank → NSE). */
+export function boardOf(market: string | null | undefined): Exclude<ExchangeId, "all"> {
+  const m = (market || "NSE").trim().toUpperCase();
+  const sme = m.includes("SME") || m.includes("EMERGE");
+  if (m.startsWith("BSE")) return sme ? "BSE SME" : "BSE";
+  return sme ? "NSE SME" : "NSE";
+}
+
+/** Board match: NSE main · NSE SME · BSE main · BSE SME. */
 export function exchangeMatch(market: string | null | undefined, ex: ExchangeId): boolean {
   if (ex === "all") return true;
-  return (market || "NSE").trim().toUpperCase() === ex;
+  return boardOf(market) === ex;
 }
 
 /** All · NSE · NSE SME · BSE · BSE SME switch, with counts when given. */
@@ -305,15 +313,18 @@ export function ExchangeSeg({
   value,
   onChange,
   markets,
+  counts: given,
 }: {
   value: ExchangeId;
   onChange: (v: ExchangeId) => void;
   /** Rows' market strings, to show a count per board. */
   markets?: Array<string | null | undefined>;
+  /** Counts per board given directly (server-side lists); used instead of `markets`. */
+  counts?: Partial<Record<ExchangeId, number>>;
 }) {
   const counts = new Map<string, number>();
   for (const m of markets ?? []) {
-    const k = (m || "NSE").trim().toUpperCase();
+    const k = boardOf(m);
     counts.set(k, (counts.get(k) ?? 0) + 1);
   }
   return (
@@ -323,7 +334,15 @@ export function ExchangeSeg({
       onChange={onChange}
       options={EXCHANGES.map((e) => ({
         ...e,
-        count: markets ? (e.id === "all" ? markets.length : counts.get(e.id) ?? 0) : undefined,
+        count: given
+          ? e.id === "all"
+            ? given.all ?? Object.entries(given).reduce((a, [k, n]) => a + (k === "all" ? 0 : n ?? 0), 0)
+            : given[e.id] ?? 0
+          : markets
+            ? e.id === "all"
+              ? markets.length
+              : counts.get(e.id) ?? 0
+            : undefined,
       }))}
     />
   );

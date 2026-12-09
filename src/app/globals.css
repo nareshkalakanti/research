@@ -1,5 +1,6 @@
 /* Governance Intelligence — same page chrome as Micro Monopolies */
-.govi-toolbar {
+.govi-toolbar,
+.stock-filter {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -7,8 +8,9 @@
   margin-bottom: 12px;
   padding: 8px 0 10px;
 }
-.govi-toolbar .vx-field { margin: 0; }
-.govi-toolbar input[inputmode="numeric"] {
+.govi-toolbar .vx-field, .stock-filter .vx-field { margin: 0; }
+.govi-toolbar input[inputmode="numeric"],
+.stock-filter input[inputmode="numeric"] {
   width: 96px; height: 30px; padding: 0 10px; border-radius: 999px; font-size: 13px;
   border: 1px solid var(--line); background: var(--surface, #fff); color: var(--ink);
 }
@@ -28547,3 +28549,214 @@ html[data-theme="light"] .vx-suggest { background: var(--surface, #fff); box-sha
 .an-search .an-sg-main small { font: 500 0.72rem var(--font-ui); color: var(--vx-muted, #8b93a7); letter-spacing: 0.03em; }
 .an-search .an-sg-side { flex: none; color: var(--vx-muted, #8b93a7); display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; color: var(--vx-muted, #8b93a7); font-size: 0.78rem; }
 .an-search .an-sg-side em { font-style: normal; font-size: 0.7rem; padding: 1px 6px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--vx-ink, #e5e7eb) 20%, transparent); }
+/* Shared stock filter inside a filter card (Value, Price Action, …): one compact row, labels beside inputs. */
+.vx-filters .stock-filter { padding-top: 0; margin-bottom: 10px; }
+.stock-filter .vx-field.vx-field--inline { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; }
+.stock-filter .vx-field--inline .vx-label { margin: 0; white-space: nowrap; }
+.vx-filters .stock-filter .vx-field input[inputmode="numeric"] { width: 96px; height: 30px; padding: 0 10px; border-radius: 999px; font-size: 13px; }
+/* Value: search no longer shares its row with the board / industry / cap fields — keep it a normal width. */
+.vx-filters .vx-filters-one .vx-filters-search { flex: 0 1 360px; }
+.stock-filter.stock-filter .vx-field input[inputmode="numeric"] { width: 96px; height: 30px; padding: 0 10px; border-radius: 999px; font-size: 13px; }
+/* Trend drawer: return since listing for a stock that listed inside the window. */
+.rot-drawer-pct .rot-drawer-since { display: block; font-size: 0.68rem; font-weight: 500; color: var(--muted, #8b93a7); white-space: nowrap; }
+
+/* ===== Top bar: brand left · tabs centred in a soft pill · actions right ===== */
+html[data-theme] .topbar {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  column-gap: 20px;
+  min-height: 60px;
+}
+html[data-theme] .topbar .brand { justify-self: start; }
+html[data-theme] .topbar .user-block { justify-self: end; gap: 8px; }
+html[data-theme] .topbar .tabs { justify-content: center; }
+html[data-theme] .topbar .tabs-group {
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
+}
+html[data-theme] .topbar .tab {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+html[data-theme] .topbar .tab:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+html[data-theme] .topbar .tab.on,
+html[data-theme="light"] .topbar .tab.on {
+  color: var(--ink);
+  background: var(--surface, #fff);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08), 0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent);
+}
+html[data-theme="dark"] .topbar .tab.on {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+html[data-theme] .topbar .tab.on::after { display: none; }
+/* Actions: same height, same corners */
+html[data-theme] .topbar .btn-refresh,
+html[data-theme] .topbar .theme-toggle {
+  width: 34px;
+  height: 34px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 9px;
+  display: inline-grid;
+  place-items: center;
+}
+html[data-theme] .topbar .theme-toggle:hover { transform: none; }
+html[data-theme] .topbar .user-pill { gap: 8px; padding-left: 6px; border-left: 1px solid var(--line); margin-left: 2px; }
+html[data-theme] .topbar .btn-logout { height: 34px; padding: 0 12px; border-radius: 9px; }
+
+/* ===== Portfolio: score filter bar (Trend) ===== */
+.an-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 16px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+}
+.an-filters-k {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 10px;
+  margin-right: 2px;
+  border-right: 1px solid var(--line);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.an-filters-k svg { width: 14px; height: 14px; }
+.an-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 0.82rem;
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 0.12s ease;
+}
+.an-pick:hover { border-color: var(--line-strong); }
+.an-pick.on { border-color: color-mix(in srgb, var(--ink) 45%, var(--line)); color: var(--ink); }
+.an-pick select {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 3px 20px 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.76rem;
+  cursor: pointer;
+  outline: none;
+}
+.an-pick select:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink) 25%, transparent); }
+.an-pick svg { position: absolute; right: 15px; width: 10px; height: 10px; pointer-events: none; color: var(--muted); }
+.an-find {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+}
+.an-find:focus-within { border-color: var(--line-strong); }
+.an-find svg { width: 14px; height: 14px; flex: none; }
+.an-find input { border: 0; background: none; outline: none; width: 150px; font: inherit; font-size: 0.82rem; color: var(--ink); }
+.an-filters-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.an-top-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.an-top-add .vx-btn { height: 34px; border-radius: 999px; padding: 0 14px; font-weight: 600; }
+.an-top-add select {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8rem;
+}
+.an-top-add .vx-hint { font-size: 0.76rem; }
+
+/* ===== Portfolio: industry groups ===== */
+.vx-table tr.an-group > th {
+  padding: 0;
+  text-align: left;
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.vx-table tbody tr.an-group:first-child > th { border-top: 0; }
+.an-group-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.an-group-caret { width: 12px; height: 12px; flex: none; color: var(--muted); transition: transform 0.15s ease; }
+.an-group-btn[aria-expanded="false"] .an-group-caret { transform: rotate(-90deg); }
+.an-group-name { font-weight: 700; font-size: 0.88rem; letter-spacing: -0.005em; }
+.an-group-n { font-size: 0.74rem; color: var(--muted); font-weight: 500; }
+.an-group-avg { margin-left: auto; display: inline-flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.an-group-avg b { font-size: 0.92rem; }
+.an-group-avg small { font-size: 0.7rem; color: var(--muted); font-weight: 500; }
+.an-group-avg .vx-rating { margin-right: 4px; }
+.an-filters .link-btn { color: var(--muted); font-size: 0.8rem; }
+.an-filters .link-btn:hover { color: var(--ink); }
+/* Portfolio groups: industry 3M / 6M return, Top 20 tag, faded when out of today's Top 20 */
+.an-group-trend { display: inline-flex; align-items: center; gap: 8px; margin-left: 6px; }
+.an-ret {
+  display: inline-flex; align-items: baseline; gap: 5px;
+  padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line);
+  font-size: 0.74rem; font-variant-numeric: tabular-nums; color: var(--muted);
+}
+.an-ret em { font-style: normal; font-weight: 600; font-size: 0.68rem; }
+.an-ret b { font-weight: 700; color: var(--ink); }
+.an-ret b.pos { color: var(--green, #16a34a); }
+.an-ret b.neg { color: var(--red, #dc2626); }
+.an-ret i { font-style: normal; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink); }
+.an-ret.top { border-color: color-mix(in srgb, var(--ink) 30%, var(--line)); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.an-left {
+  padding: 2px 9px; border-radius: 999px; font-size: 0.68rem; font-weight: 600;
+  color: var(--muted); border: 1px dashed var(--line-strong, var(--line));
+}
+.vx-table tr.an-out > td { opacity: 0.5; }
+.vx-table tr.an-out > td:hover, .vx-table tr.an-out:hover > td { opacity: 0.85; }
+.vx-table tr.an-group.an-out .an-group-name { color: var(--muted); }
+.an-view { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); }
+.an-view button {
+  height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: none;
+  font: inherit; font-size: 0.78rem; font-weight: 600; color: var(--muted); cursor: pointer;
+}
+.an-view button.on { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }

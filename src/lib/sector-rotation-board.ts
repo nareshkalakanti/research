@@ -30,6 +30,7 @@ import {
   windowRebaseSeries,
   windowReturnPct,
   type SeriesPoint,
+  windowOrListingReturn,
 } from "./sector-rotation-series";
 import {
   fetchScreenerAnnual,
@@ -472,6 +473,8 @@ export type RotationMemberRow = {
   price: number | null;
   change_pct: number | null;
   window_pct: number | null;
+  /** Set when the stock listed inside the window: window_pct is the return since this date. */
+  listed_since?: string | null;
   spark: SeriesPoint[];
   /** Long unrebased-to-window path for client range switches. */
   spark_full?: SeriesPoint[];
@@ -1300,7 +1303,10 @@ export async function buildRotationDetail(
       mcap_cr: m?.market_cap_cr ?? ht?.market_cap_cr ?? null,
       price: live.price ?? ht?.price ?? null,
       change_pct: live.change_pct,
-      window_pct: windowReturnPct(sparkFull, start, rangeKey),
+      ...(() => {
+        const r = windowOrListingReturn(sparkFull, start, rangeKey);
+        return { window_pct: r.pct, listed_since: r.since };
+      })(),
       spark,
       spark_full: sparkFull,
       tv_url: tradingviewUrl(member.ticker, member.market),

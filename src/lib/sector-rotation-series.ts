@@ -126,6 +126,26 @@ export function windowReturnPct(
   return win.length >= 2 ? seriesReturnPct(win) : null;
 }
 
+/**
+ * A stock's return for the window. A listing that began inside the window
+ * (VOGL: 15 Jun on a 6M window from 8 Jun) gets its return since the first
+ * close instead of a blank, with that date (`since`) so it is shown as such.
+ * 1D / 1W stay blank without enough sessions.
+ */
+export function windowOrListingReturn(
+  points: SeriesPoint[],
+  startDate: string,
+  range?: string,
+): { pct: number | null; since: string | null } {
+  const pct = windowReturnPct(points, startDate, range);
+  if (pct != null) return { pct, since: null };
+  if (tradingSessionsForRange(range) != null) return { pct: null, since: null };
+  const first = points[0]?.date?.slice(0, 10);
+  const start = (startDate || "").slice(0, 10);
+  if (!first || !start || first <= start || points.length < 2) return { pct: null, since: null };
+  return { pct: seriesReturnPct(points), since: first };
+}
+
 /** Sector / bench % for a range chip (1D/1W = session span; else full window). */
 export function rangeSeriesReturnPct(
   windowed: SeriesPoint[],

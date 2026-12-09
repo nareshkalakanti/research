@@ -1,6 +1,7 @@
 "use client";
 
 import { StockLinks } from "@/components/StockLinks";
+import { applyStockFilter, StockFilterBar, useStockFilter } from "@/components/StockFilterBar";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { PageScanButton } from "@/components/PageScanButton";
 import { tradingviewSymbol, tradingviewUrl, websiteUrl } from "@/lib/links";
@@ -72,20 +73,6 @@ const inGroup = (r: Row, g: Group) =>
   g === "lockout" ? r.lockout != null : r.screen === g || (g !== "none" && r.also.includes(g));
 const LABEL: Record<Screen, string> = { multi: "Multi-year", ipo: "IPO base", vcp: "VCP", blue: "Blue sky", none: "Other" };
 
-type Exch = "all" | "nse" | "nsesme" | "bse" | "bsesme";
-const EXCH: { id: Exch; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "nse", label: "NSE" },
-  { id: "nsesme", label: "NSE SME" },
-  { id: "bse", label: "BSE" },
-  { id: "bsesme", label: "BSE SME" },
-];
-function exchOf(market: string): Exch {
-  const m = market.toUpperCase();
-  const sme = m.includes("SME") || m.includes("EMERGE");
-  if (m.startsWith("BSE")) return sme ? "bsesme" : "bse";
-  return sme ? "nsesme" : "nse";
-}
 
 const num = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pivotFmt = (v: number) => Math.round(v).toLocaleString("en-IN");
@@ -225,10 +212,12 @@ export function BreakoutsPanel() {
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
-  /** Free-text ₹ Cr bounds, same as Value ("" = no limit). No hard mcap floor in the scan. */
-  const [minCap, setMinCap] = useState("");
-  const [maxCap, setMaxCap] = useState("");
-  const [exch, setExch] = useState<Exch>("all");
+  /** Market cap (₹ Cr, "" = no limit), industry, exchange. No hard mcap floor in the scan. */
+  const [f, setF] = useStockFilter("breakouts");
+  const filterRows = useMemo(
+    () => (data?.rows ?? []).map((r) => ({ mcap: r.mcap_cr, industry: r.industry, market: r.market })),
+    [data],
+  );
   const [only, setOnly] = useState<Group | "all">("all");
 
   /** A failed rescan: keep the last good results on screen and say so above them. */
@@ -272,16 +261,10 @@ export function BreakoutsPanel() {
     };
   }, [reloadKey]);
 
-  const rows = useMemo(() => {
-    const min = Number(minCap) || 0;
-    const max = Number(maxCap) || 0;
-    return (data?.rows ?? []).filter((r) => {
-      if (min && (r.mcap_cr ?? 0) < min) return false;
-      if (max && (r.mcap_cr ?? Infinity) > max) return false;
-      if (exch !== "all" && exchOf(r.market) !== exch) return false;
-      return true;
-    });
-  }, [data, minCap, maxCap, exch]);
+  const rows = useMemo(
+    () => applyStockFilter(data?.rows ?? [], f, (r) => ({ mcap: r.mcap_cr, industry: r.industry, market: r.market })),
+    [data, f],
+  );
 
   if (!data || (!data.ok && loading)) return <ScanProgress />;
   if (!data.ok)
@@ -317,33 +300,7 @@ export function BreakoutsPanel() {
             onScanned={rescan}
             title="Rescan"
           />
-          <label className="vx-field">
-            <span className="vx-label">Min market cap</span>
-            <input
-              inputMode="numeric"
-              value={minCap}
-              onChange={(e) => setMinCap(e.target.value.replace(/[^\d.]/g, ""))}
-              placeholder="₹ Cr"
-              aria-label="Minimum market cap"
-            />
-          </label>
-          <label className="vx-field">
-            <span className="vx-label">Max market cap</span>
-            <input
-              inputMode="numeric"
-              value={maxCap}
-              onChange={(e) => setMaxCap(e.target.value.replace(/[^\d.]/g, ""))}
-              placeholder="₹ Cr"
-              aria-label="Maximum market cap"
-            />
-          </label>
-          <div className="bo-seg" role="group" aria-label="Exchange">
-            {EXCH.map((c) => (
-              <button key={c.id} type="button" className={exch === c.id ? "on" : undefined} onClick={() => setExch(c.id)}>
-                {c.label}
-              </button>
-            ))}
-          </div>
+          <StockFilterBar value={f} onChange={setF} rows={filterRows} />
         </div>
       </div>
 

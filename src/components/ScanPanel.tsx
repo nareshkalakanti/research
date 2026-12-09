@@ -4,14 +4,7 @@ import { Loading } from "@/components/Loading";
 import { MultiPick } from "@/components/FilterBar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CompanyTable, type SortKey } from "@/components/CompanyTable";
-import {
-  MarketCapRangeBar,
-  MCAP_RANGE_STEPS,
-  mcapBoundsNarrowed,
-  mcapCrToIndex,
-  resolveMcapBounds,
-  type McapExactBounds,
-} from "@/components/MarketCapRangeBar";
+import { capNum, StockFilterBar, useStockFilter } from "@/components/StockFilterBar";
 import { RefreshButton } from "@/components/RefreshButton";
 import {
   SignalScanBar,
@@ -41,7 +34,6 @@ const SCAN_VIEWS = [
   "mrsi_empty",
 ] as const satisfies readonly ViewFilter[];
 
-const MCAP_DEFAULT_MAX = MCAP_RANGE_STEPS.length - 1;
 
 const EMPTY_FUNDS = Object.fromEntries(
   FUND_WATCHLIST_KEYS.map((k) => [k, false]),
@@ -67,17 +59,26 @@ type ApiResponse = {
 };
 
 export function ScanPanel() {
-  const [list, setList] = useState<ScanList>("All");
-  const [mcapMinIndex, setMcapMinIndex] = useState(0);
-  /** Sector / industry pickers (StockScans; empty = all). */
+  /** Market cap (₹ Cr), industry, exchange: the shared stock filter (this page's own values). */
+  const [f, setF] = useStockFilter("scan");
+  const list = (f.exch === "all" ? "All" : f.exch) as ScanList;
+  const industries = f.industries;
+  /** Market cap sent to the server: follows the typed range once typing stops. */
+  const [band, setBand] = useState(() => ({ min: capNum(f.min), max: capNum(f.max) }));
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      const min = capNum(f.min);
+      const max = capNum(f.max);
+      setBand((b) => (b.min === min && b.max === max ? b : { min, max }));
+    }, 700);
+    return () => window.clearTimeout(id);
+  }, [f.min, f.max]);
+  /** Sector picker (StockScans; empty = all). */
   const [sectors, setSectors] = useState<string[]>([]);
-  const [industries, setIndustries] = useState<string[]>([]);
-  const [mcapMaxIndex, setMcapMaxIndex] = useState(MCAP_DEFAULT_MAX);
-  const [mcapExact, setMcapExact] = useState<McapExactBounds | null>(null);
   const [filterHold, setFilterHold] = useState(false);
   const [filterGov, setFilterGov] = useState(false);
   const [fundAllCount, setFundAllCount] = useState(0);
-  const [filterFundAll, setFilterFundAll] = useState(false);
+  const [filterFundAll] = useState(false);
   const [filterSme, setFilterSme] = useState(false);
   const [filterNote, setFilterNote] = useState(false);
   const [ageMin, setAgeMin] = useState<number | null>(null);
@@ -105,8 +106,8 @@ export function ScanPanel() {
     ...Object.fromEntries(FUND_WATCHLIST_KEYS.map((k) => [k, 0])),
   });
 
-  const mcapBounds = resolveMcapBounds(mcapMinIndex, mcapMaxIndex, mcapExact);
-  const mcapNarrowed = mcapBoundsNarrowed(mcapBounds.minCr, mcapBounds.maxCr);
+  const mcapBounds = useMemo(() => ({ minCr: band.min, maxCr: band.max }), [band]);
+  const mcapNarrowed = band.min != null || band.max != null;
   const filtersKey = [
     list,
     mcapBounds.minCr ?? "",
@@ -307,7 +308,6 @@ export function ScanPanel() {
   const smeCount = markets["NSE SME"] ?? 0;
   const bseSmeCount = markets["BSE SME"] ?? 0;
   const bseCount = markets["BSE"] ?? 0;
-  const allCount = Object.values(markets).reduce((a, b) => a + b, 0);
   const start = data ? (data.page - 1) * 100 + 1 : 0;
   const end = data ? Math.min(data.page * 100, data.total) : 0;
   const chipLabel = useMemo(() => {
@@ -373,38 +373,6 @@ export function ScanPanel() {
   return (
     <div className="panel scan-panel">
       <div className="toolbar">
-        <label className="field">
-          <span>List</span>
-          <select
-            value={list}
-            onChange={(e) => {
-              setList(e.target.value as ScanList);
-              setPage(1);
-              setView("all");
-              setMcapMinIndex(0);
-              setMcapMaxIndex(MCAP_DEFAULT_MAX);
-              setMcapExact(null);
-              setFilterHold(false);
-              setFilterGov(false);
-              setFilterFundAll(false);
-              setFilterSme(false);
-              setFilterNote(false);
-              setAgeMin(null);
-            }}
-          >
-            <option value="All">All ({allCount.toLocaleString()})</option>
-            <option value="NSE">NSE ({nseCount.toLocaleString()})</option>
-            <option value="NSE SME">
-              NSE SME ({smeCount.toLocaleString()})
-            </option>
-            <option value="BSE" title="BSE main board — companies not listed on NSE">
-              BSE ({bseCount.toLocaleString()})
-            </option>
-            <option value="BSE SME">
-              BSE SME ({bseSmeCount.toLocaleString()})
-            </option>
-          </select>
-        </label>
 
         <div className="toolbar-actions">
           <RefreshButton busy={loading || refreshing} onRefresh={hardReload} />
@@ -412,6 +380,14 @@ export function ScanPanel() {
       </div>
 
       <div className="scan-filter-stack">
+        <StockFilterBar
+          value={f}
+          onChange={setF}
+          rows={[]}
+          capServer
+          exchangeCounts={{ NSE: nseCount, "NSE SME": smeCount, BSE: bseCount, "BSE SME": bseSmeCount }}
+          industryOptions={(data?.industries ?? []).map((i) => ({ id: i.name, label: i.name, count: i.count }))}
+        />
         <div className="scan-filter-row scan-filter-row--lists-tags">
           <div className="scan-filter-group">
             <span className="scan-filter-label">Lists</span>
@@ -455,50 +431,6 @@ export function ScanPanel() {
             }}
             options={(data?.sectorOptions ?? []).map((i) => ({ id: i.name, label: i.name, count: i.count }))}
             searchable
-          />
-          <MultiPick
-            label="Industry"
-            allLabel="All industries"
-            values={industries}
-            onChange={(v) => {
-              setIndustries(v);
-              setPage(1);
-            }}
-            options={(data?.industries ?? []).map((i) => ({ id: i.name, label: i.name, count: i.count }))}
-            searchable
-          />
-        </div>
-        <div className="scan-filter-row scan-mcap-row">
-          <span className="scan-filter-label">Mcap</span>
-          <MarketCapRangeBar
-            compact
-            valueOnly
-            minIndex={mcapMinIndex}
-            maxIndex={mcapMaxIndex}
-            minCr={mcapBounds.minCr}
-            maxCr={mcapBounds.maxCr}
-            onChange={(lo, hi) => {
-              setMcapMinIndex(lo);
-              setMcapMaxIndex(hi);
-              setMcapExact(null);
-              setPage(1);
-            }}
-            onCrChange={(minCr, maxCr) => {
-              setMcapExact({ minCr: minCr ?? 0, maxCr });
-              setMcapMinIndex(mcapCrToIndex(minCr ?? 0));
-              setMcapMaxIndex(mcapCrToIndex(maxCr));
-              setPage(1);
-            }}
-            onClear={
-              mcapNarrowed
-                ? () => {
-                    setMcapMinIndex(0);
-                    setMcapMaxIndex(MCAP_DEFAULT_MAX);
-                    setMcapExact(null);
-                    setPage(1);
-                  }
-                : undefined
-            }
           />
         </div>
         <SignalScanBar
@@ -545,7 +477,7 @@ export function ScanPanel() {
           {selectionActive ? (
             <>
               {" "}
-              Clear tags (e.g. SME / Age ≥25) or switch List, then click{" "}
+              Clear tags (e.g. SME / Age ≥25) or the exchange, then click{" "}
               <button
                 type="button"
                 className="link-btn"
@@ -555,6 +487,7 @@ export function ScanPanel() {
                   setFilterGov(false);
                   setFilterNote(false);
                   setAgeMin(null);
+                  setF({ exch: "all" });
                   setPage(1);
                 }}
               >

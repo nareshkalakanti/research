@@ -1,19 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ExchangeSeg, exchangeMatch, MultiPick, type ExchangeId } from "@/components/FilterBar";
+import { applyStockFilter, capNum, StockFilterBar, useStockFilter } from "@/components/StockFilterBar";
 import {
   StrategyConcallDriftRow,
   type StrategyConcallDriftRowData,
 } from "@/components/StrategyConcallDriftRow";
-import {
-  MarketCapRangeBar,
-  MCAP_RANGE_STEPS,
-  mcapBoundsNarrowed,
-  mcapCrToIndex,
-  resolveMcapBounds,
-  type McapExactBounds,
-} from "@/components/MarketCapRangeBar";
 import { parseFetchJson } from "@/lib/fetch-json";
 import { loadTrackPins, saveTrackPins } from "@/lib/concall-track";
 import { driftPctDisplayReady } from "@/lib/strategy/concall-drift-math";
@@ -37,7 +29,12 @@ function isPendingDriftRow(r: StrategyConcallDriftRowData): boolean {
 }
 
 const KIND = "concall_drift" as const;
-const MCAP_DEFAULT_MAX = MCAP_RANGE_STEPS.length - 1;
+/** Concall rows as the stock filter reads them (industry = stock-master industry, else sector). */
+const stockRow = (r: StrategyConcallDriftRowData) => ({
+  mcap: r.market_cap_cr,
+  industry: (r.sub_sector || r.sector || "").trim() || null,
+  market: r.market,
+});
 /** Tickers per refresh request — keeps each call short so the bar can advance. */
 const PRICE_CHUNK = 25;
 /** Announced lookback for Scan Latest (IST days). */
@@ -106,13 +103,11 @@ export function ConcallDriftPanel() {
   const [addMsg, setAddMsg] = useState<string | null>(null);
   const scanCancel = useRef<{ cancelled: boolean } | null>(null);
   const [meta, setMeta] = useState<{ total?: number; baseline?: number }>({});
-  const [mcapMinIndex, setMcapMinIndex] = useState(0);
-  const [mcapMaxIndex, setMcapMaxIndex] = useState(MCAP_DEFAULT_MAX);
-  const [mcapExact, setMcapExact] = useState<McapExactBounds | null>(null);
+  /** Market cap (₹ Cr), industry, exchange: the shared stock filter (this page's own values). */
+  const [f, setF] = useStockFilter("concall");
+  /** Market cap sent to the server: follows the typed range once typing stops. */
+  const [band, setBand] = useState(() => ({ min: capNum(f.min), max: capNum(f.max) }));
   const [search, setSearch] = useState("");
-  /** Industry picker (stock-master industry). */
-  const [industries, setIndustries] = useState<string[]>([]);
-  const [exch, setExch] = useState<ExchangeId>("all");
   const [searchQ, setSearchQ] = useState("");
   const loadGen = useRef(0);
   /**
@@ -130,10 +125,16 @@ export function ConcallDriftPanel() {
   } | null>(null);
 
   const isTrack = view === "track";
-  const mcapBounds = resolveMcapBounds(mcapMinIndex, mcapMaxIndex, mcapExact);
-  const mcapMinCr = mcapBounds.minCr;
-  const mcapMaxCr = mcapBounds.maxCr;
-  const mcapNarrowed = mcapBoundsNarrowed(mcapMinCr, mcapMaxCr);
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      const min = capNum(f.min);
+      const max = capNum(f.max);
+      setBand((b) => (b.min === min && b.max === max ? b : { min, max }));
+    }, 700);
+    return () => window.clearTimeout(id);
+  }, [f.min, f.max]);
+  const mcapMinCr = band.min;
+  const mcapMaxCr = band.max;
   const universeKey = useMemo(
     () => `${searchQ}|${mcapMinCr ?? ""}|${mcapMaxCr ?? ""}`,
     [searchQ, mcapMinCr, mcapMaxCr],
@@ -418,8 +419,8 @@ export function ConcallDriftPanel() {
         return blob.includes(q);
       });
     }
-    if (industries.length) list = list.filter((r) => industries.includes((r.sub_sector || r.sector || "").trim()));
-    if (exch !== "all") list = list.filter((r) => exchangeMatch(r.market, exch));
+    // Industry + exchange here; market cap is applied by the server (and here on Track, which loads pinned stocks).
+    list = applyStockFilter(list, view === "track" ? f : { ...f, min: "", max: "" }, stockRow);
     if (view === "track") {
       const pinSet = new Set(pins);
       const byTicker = new Map<string, StrategyConcallDriftRowData>();
@@ -453,15 +454,8 @@ export function ConcallDriftPanel() {
       );
     }
     return list;
-  }, [rows, view, pins, search, industries, exch]);
-  const industryOptions = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const r of rows) {
-      const k = (r.sub_sector || r.sector || "").trim();
-      if (k) m.set(k, (m.get(k) ?? 0) + 1);
-    }
-    return [...m].sort((a, b) => a[0].localeCompare(b[0])).map(([id, count]) => ({ id, label: id, count }));
-  }, [rows]);
+  }, [rows, view, pins, search, f]);
+  const filterRows = useMemo(() => rows.map(stockRow), [rows]);
 
   const missingPins = useMemo(() => {
     if (!isTrack) return [];
@@ -820,46 +814,9 @@ export function ConcallDriftPanel() {
             />
           </label>
 
-          <MultiPick
-            label="Industry"
-            allLabel="All industries"
-            values={industries}
-            onChange={setIndustries}
-            options={industryOptions}
-            searchable
-          />
-          <ExchangeSeg value={exch} onChange={setExch} markets={rows.map((r) => r.market)} />
+          <StockFilterBar value={f} onChange={setF} rows={filterRows} capServer={!isTrack} />
 
-          {!isTrack ? (
-            <div className="pcd-mcap concall-drift-lite-mcap">
-              <MarketCapRangeBar
-                compact
-                minIndex={mcapMinIndex}
-                maxIndex={mcapMaxIndex}
-                minCr={mcapBounds.minCr}
-                maxCr={mcapBounds.maxCr}
-                onChange={(lo, hi) => {
-                  setMcapMinIndex(lo);
-                  setMcapMaxIndex(hi);
-                  setMcapExact(null);
-                }}
-                onCrChange={(minCr, maxCr) => {
-                  setMcapExact({ minCr: minCr ?? 0, maxCr });
-                  setMcapMinIndex(mcapCrToIndex(minCr ?? 0));
-                  setMcapMaxIndex(mcapCrToIndex(maxCr));
-                }}
-                onClear={
-                  mcapNarrowed
-                    ? () => {
-                        setMcapMinIndex(0);
-                        setMcapMaxIndex(MCAP_DEFAULT_MAX);
-                        setMcapExact(null);
-                      }
-                    : undefined
-                }
-              />
-            </div>
-          ) : (
+          {isTrack ? (
             <form
               className="concall-drift-add"
               onSubmit={(e) => {
@@ -885,7 +842,7 @@ export function ConcallDriftPanel() {
                 Add
               </button>
             </form>
-          )}
+          ) : null}
         </div>
 
         <div className="pcd-meta-strip">
@@ -1033,8 +990,8 @@ export function ConcallDriftPanel() {
                 ? "Fetching tracked filings…"
                 : "Tracked names have no concall event yet."
               : "Paste tickers above (space or comma separated)."
-            : search.trim() || industries.length || exch !== "all"
-              ? "No filings match these filters (industry / exchange / search)."
+            : search.trim() || f.industries.length || f.exch !== "all" || f.min || f.max
+              ? "No filings match these filters (market cap / industry / exchange / search)."
               : view === "gainers"
                 ? "No gainers in this mcap range yet."
                 : view === "losers"

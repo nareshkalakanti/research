@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { applyStockFilter, StockFilterBar, useStockFilter } from "@/components/StockFilterBar";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl, websiteUrl } from "@/lib/links";
 import { MmChart } from "@/components/MmChart";
@@ -31,7 +32,6 @@ function shortDate(iso: string): string {
   return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" });
 }
 
-type Exch = "all" | "nse" | "nse_sme" | "bse" | "bse_sme";
 type SortKey = "listing" | "mcap" | "run" | "ret" | "score" | "pivot";
 
 function pct(n: number | null | undefined): string {
@@ -90,7 +90,8 @@ export function Ipo2Panel() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [stages, setStages] = useState<Ipo2Stage[]>(["buy_zone", "near_pivot"]);
-  const [exch, setExch] = useState<Exch>("all");
+  /** Market cap (₹ Cr), industry, exchange: the shared stock filter (this page's own values). */
+  const [f, setF] = useStockFilter("ipo2");
   const [urgencyOnly, setUrgencyOnly] = useState(false);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortKey>("score");
@@ -138,16 +139,12 @@ export function Ipo2Panel() {
 
   const base = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return (data?.rows ?? []).filter((r) => {
-      if (exch === "nse" && r.market !== "NSE") return false;
-      if (exch === "nse_sme" && r.market !== "NSE SME") return false;
-      if (exch === "bse" && r.market !== "BSE") return false;
-      if (exch === "bse_sme" && r.market !== "BSE SME") return false;
+    return applyStockFilter(data?.rows ?? [], f, (r) => ({ mcap: r.mcap_cr, industry: r.industry, market: r.market })).filter((r) => {
       if (urgencyOnly && r.urgency !== true) return false;
       if (needle && !`${r.name} ${r.ticker} ${r.industry ?? ""}`.toLowerCase().includes(needle)) return false;
       return true;
     });
-  }, [data, exch, urgencyOnly, q]);
+  }, [data, f, urgencyOnly, q]);
 
   const counts = useMemo(() => {
     const m = new Map<Ipo2Stage, number>();
@@ -213,29 +210,16 @@ export function Ipo2Panel() {
             Show all stages
           </button>
         </div>
+        <StockFilterBar
+          value={f}
+          onChange={setF}
+          rows={(data?.rows ?? []).map((r) => ({ mcap: r.mcap_cr, industry: r.industry, market: r.market }))}
+        />
         <div className="ipo2-filters">
           <label className="vx-field">
             <span className="vx-label">Search</span>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Company, symbol or industry" />
           </label>
-          <div className="vx-field">
-            <span className="vx-label">Exchange</span>
-            <div className="ipo2-seg" role="group" aria-label="Exchange">
-              {(
-                [
-                  ["all", "All"],
-                  ["nse", "NSE"],
-                  ["nse_sme", "NSE SME"],
-                  ["bse", "BSE"],
-                  ["bse_sme", "BSE SME"],
-                ] as const
-              ).map(([id, label]) => (
-                <button key={id} type="button" className={exch === id ? "on" : ""} aria-pressed={exch === id} onClick={() => setExch(id)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
           <label className="ipo2-toggle">
             <input type="checkbox" checked={urgencyOnly} onChange={(e) => setUrgencyOnly(e.target.checked)} />
             Urgency only ({R?.urgencyGreenWeeks ?? 6}/{R?.urgencyWeeks ?? 8} green weeks or {R?.urgencyGreenDays ?? 6}/

@@ -1,6 +1,7 @@
 "use client";
 
 import { StockLinks } from "@/components/StockLinks";
+import { applyStockFilter, StockFilterBar, useStockFilter } from "@/components/StockFilterBar";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { TickerSuggest, type TickerSuggestHit } from "@/components/TickerSuggest";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
@@ -49,7 +50,6 @@ const STATUS_LABEL: Record<RowStatus, (qs: number, n: number) => string> = {
   earlier: (qs) => `Earlier · ${qs} qtr${qs === 1 ? "" : "s"}`,
 };
 
-const EXCHANGES = ["NSE", "NSE SME", "BSE", "BSE SME"] as const;
 const cr = (v: number | null) => (v == null ? "—" : `₹${v.toLocaleString("en-IN", { maximumFractionDigits: v < 100 ? 2 : 0 })} Cr`);
 
 type TrackRow = { p: Pick; qs: Set<string>; status: RowStatus };
@@ -101,14 +101,10 @@ type View = {
   source: string | null;
   quarter: string;
   custom: { from: string; to: string } | null;
-  /** Market cap bounds (₹ Cr, "" = none) and exchange ("all" or NSE / NSE SME / BSE / BSE SME). */
-  minCap: string;
-  maxCap: string;
-  exch: string;
 };
 const QK = /^\d{4}-Q[1-4]$/;
 function readView(): View {
-  const fallback: View = { source: null, quarter: currentQuarter(), custom: null, minCap: "", maxCap: "", exch: "all" };
+  const fallback: View = { source: null, quarter: currentQuarter(), custom: null };
   try {
     const v = JSON.parse(window.sessionStorage.getItem(VIEW_KEY) ?? "null") as Partial<View> | null;
     if (!v) return fallback;
@@ -117,9 +113,6 @@ function readView(): View {
       source: typeof v.source === "string" ? v.source : null,
       quarter: typeof v.quarter === "string" && QK.test(v.quarter) ? v.quarter : fallback.quarter,
       custom,
-      minCap: typeof v.minCap === "string" ? v.minCap : "",
-      maxCap: typeof v.maxCap === "string" ? v.maxCap : "",
-      exch: typeof v.exch === "string" && (v.exch === "all" || (EXCHANGES as readonly string[]).includes(v.exch)) ? v.exch : "all",
     };
   } catch {
     return fallback;
@@ -143,9 +136,8 @@ export function PicksTrackerPanel() {
   // A single quarter opens on that quarter's list; a custom range opens on everything in the range.
   const [rowFilter, setRowFilter] = useState<RowFilter>(initial.custom ? "any" : "now");
   const [view, setView] = useState<"table" | "timeline" | "fund">("timeline");
-  const [minCap, setMinCap] = useState(initial.minCap);
-  const [maxCap, setMaxCap] = useState(initial.maxCap);
-  const [exch, setExch] = useState(initial.exch);
+  /** Market cap (₹ Cr, "" = none), industry, exchange — the shared stock filter. */
+  const [f, setF] = useStockFilter("picks");
   /** The chart above the table changes height with the filter; keep the clicked chip where it was on screen. */
   const filterAnchor = useRef<{ el: HTMLElement; top: number } | null>(null);
   const pickFilter = (f: RowFilter, el: HTMLElement) => {
@@ -199,11 +191,11 @@ export function PicksTrackerPanel() {
 
   useEffect(() => {
     try {
-      window.sessionStorage.setItem(VIEW_KEY, JSON.stringify({ source, quarter, custom, minCap, maxCap, exch } satisfies View));
+      window.sessionStorage.setItem(VIEW_KEY, JSON.stringify({ source, quarter, custom } satisfies View));
     } catch {
       /* storage off: view just resets on reload */
     }
-  }, [source, quarter, custom, minCap, maxCap, exch]);
+  }, [source, quarter, custom]);
 
   useEffect(() => {
     if (!editingRange) return;
@@ -238,18 +230,10 @@ export function PicksTrackerPanel() {
     range.length > 1 ? `${qLabel(rangeFrom)} → ${qLabel(lastQ)}` : qLabel(lastQ);
 
   const allPicks = useMemo(() => data?.picks ?? [], [data]);
-  // Market cap / exchange filters narrow the table and the chart (not the "already added" check).
-  const picks = useMemo(() => {
-    const min = Number(minCap) || 0;
-    const max = Number(maxCap) || 0;
-    if (!min && !max && exch === "all") return allPicks;
-    return allPicks.filter((p) => {
-      if (min && (p.mcap_cr ?? 0) < min) return false;
-      if (max && (p.mcap_cr ?? Infinity) > max) return false;
-      if (exch !== "all" && (p.market || "NSE").toUpperCase() !== exch) return false;
-      return true;
-    });
-  }, [allPicks, minCap, maxCap, exch]);
+  // Market cap / industry / exchange narrow the table and the chart (not the "already added" check).
+  const pickRow = (p: Pick) => ({ mcap: p.mcap_cr, industry: p.industry, market: p.market });
+  const filterRows = useMemo(() => allPicks.map(pickRow), [allPicks]);
+  const picks = useMemo(() => applyStockFilter(allPicks, f, pickRow), [allPicks, f]);
   const capFiltered = picks.length !== allPicks.length;
   const scoped = useMemo(() => (scope === "source" ? picks.filter((p) => p.source === src) : picks), [picks, scope, src]);
   const current = allPicks.filter((p) => p.source === src && p.quarter === quarter);
@@ -673,33 +657,13 @@ export function PicksTrackerPanel() {
               </div>
             </div>
             <div className="pt-capbar">
-              <label className="vx-field">
-                <span className="vx-label">Min market cap</span>
-                <input inputMode="numeric" value={minCap} onChange={(e) => setMinCap(e.target.value.replace(/[^\d.]/g, ""))} placeholder="₹ Cr" />
-              </label>
-              <label className="vx-field">
-                <span className="vx-label">Max market cap</span>
-                <input inputMode="numeric" value={maxCap} onChange={(e) => setMaxCap(e.target.value.replace(/[^\d.]/g, ""))} placeholder="₹ Cr" />
-              </label>
-              <label className="vx-field">
-                <span className="vx-label">Exchange</span>
-                <select value={exch} onChange={(e) => setExch(e.target.value)}>
-                  <option value="all">All</option>
-                  {EXCHANGES.map((x) => (
-                    <option key={x} value={x}>
-                      {x}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <StockFilterBar value={f} onChange={setF} rows={filterRows} />
               {capFiltered ? (
                 <button
                   type="button"
                   className="link-btn"
                   onClick={() => {
-                    setMinCap("");
-                    setMaxCap("");
-                    setExch("all");
+                    setF({ min: "", max: "", industries: [], exch: "all" });
                   }}
                 >
                   Clear

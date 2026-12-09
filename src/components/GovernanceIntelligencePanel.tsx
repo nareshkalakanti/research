@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ExchangeSeg, exchangeMatch, MultiPick, type ExchangeId } from "@/components/FilterBar";
+import { applyStockFilter, capNum, StockFilterBar, useStockFilter } from "@/components/StockFilterBar";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
 import { formatMcap } from "@/lib/types";
@@ -59,31 +59,26 @@ function IndustryCell({ sector, industry }: { sector: string | null | undefined;
 
 const DEFAULT_MIN_CAP = 0;
 const DEFAULT_MAX_CAP = 1000;
-
-function parseCap(raw: string): number | null {
-  const t = raw.trim();
-  if (!t) return null;
-  const n = Number(t);
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
-}
+/** Blank max = no upper bound (the API's own default is ₹1,000 Cr). */
+const NO_MAX = 1e9;
 
 export function GovernanceIntelligencePanel() {
-  const [minCap, setMinCap] = useState(String(DEFAULT_MIN_CAP));
-  const [maxCap, setMaxCap] = useState(String(DEFAULT_MAX_CAP));
-  /** Band actually sent to the API — committed on blur / Enter / idle. */
-  const [band, setBand] = useState<{ min: number; max: number }>({ min: DEFAULT_MIN_CAP, max: DEFAULT_MAX_CAP });
-  const [industries, setIndustries] = useState<string[]>([]);
-  const [exch, setExch] = useState<ExchangeId>("all");
+  const [f, setF] = useStockFilter("governance", { min: String(DEFAULT_MIN_CAP), max: String(DEFAULT_MAX_CAP) });
+  /** Band actually sent to the API — committed after typing stops. */
+  const [band, setBand] = useState<{ min: number; max: number }>(() => ({
+    min: capNum(f.min) ?? 0,
+    max: capNum(f.max) ?? NO_MAX,
+  }));
   const [data, setData] = useState<ApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "score", dir: -1 });
   const [err, setErr] = useState<string | null>(null);
 
   const commitCaps = useCallback(() => {
-    const max = Math.max(1, parseCap(maxCap) ?? DEFAULT_MAX_CAP);
-    const min = Math.min(parseCap(minCap) ?? 0, max);
+    const max = Math.max(1, capNum(f.max) ?? NO_MAX);
+    const min = Math.min(capNum(f.min) ?? 0, max);
     setBand((b) => (b.min === min && b.max === max ? b : { min, max }));
-  }, [minCap, maxCap]);
+  }, [f.min, f.max]);
 
   useEffect(() => {
     const id = window.setTimeout(commitCaps, 700);
@@ -116,28 +111,10 @@ export function GovernanceIntelligencePanel() {
   }, [band]);
 
   const allRows = useMemo(() => data?.rows ?? [], [data]);
-  const industryOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const row of allRows) {
-      const key = row.industry?.trim();
-      if (!key) continue;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return [...counts.entries()]
-      .map(([id, count]) => ({ id, label: id, count }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [allRows]);
-  const industryRows = useMemo(
-    () =>
-      !industries.length
-        ? allRows
-        : allRows.filter((row) => row.industry && industries.includes(row.industry)),
-    [allRows, industries],
-  );
-  /** Industry + exchange applied. */
+  /** Industry + exchange applied (market cap is applied by the API). */
   const exchRows = useMemo(
-    () => industryRows.filter((row) => exch === "all" || exchangeMatch(row.market, exch)),
-    [industryRows, exch],
+    () => applyStockFilter(allRows, { ...f, min: "", max: "" }, (r) => ({ mcap: r.market_cap_cr, industry: r.industry, market: r.market })),
+    [allRows, f],
   );
   const rows = useMemo(() => {
     const list = exchRows;
@@ -181,53 +158,12 @@ export function GovernanceIntelligencePanel() {
         </div>
       </header>
 
-      <div className="govi-toolbar">
-        <label className="vx-field vx-field--inline">
-          <span className="vx-label">Min market cap</span>
-          <input
-            inputMode="numeric"
-            value={minCap}
-            onChange={(e) => setMinCap(e.target.value.replace(/[^\d.]/g, ""))}
-            onBlur={commitCaps}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                commitCaps();
-                (e.target as HTMLInputElement).blur();
-              }
-            }}
-            placeholder="₹ Cr"
-            aria-label="Minimum market cap in crore"
-          />
-        </label>
-        <label className="vx-field vx-field--inline">
-          <span className="vx-label">Max market cap</span>
-          <input
-            inputMode="numeric"
-            value={maxCap}
-            onChange={(e) => setMaxCap(e.target.value.replace(/[^\d.]/g, ""))}
-            onBlur={commitCaps}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                commitCaps();
-                (e.target as HTMLInputElement).blur();
-              }
-            }}
-            placeholder="₹ Cr"
-            aria-label="Maximum market cap in crore"
-          />
-        </label>
-        <MultiPick
-          label="Industry"
-          allLabel="All industries"
-          values={industries}
-          onChange={setIndustries}
-          options={industryOptions}
-          searchable
-        />
-        <ExchangeSeg value={exch} onChange={setExch} markets={industryRows.map((r) => r.market)} />
-      </div>
+      <StockFilterBar
+        value={f}
+        onChange={setF}
+        capServer
+        rows={allRows.map((r) => ({ mcap: r.market_cap_cr, industry: r.industry, market: r.market }))}
+      />
 
       {err ? (
         <div className="vx-card vx-empty vx-msg--err">Could not load: {err}</div>

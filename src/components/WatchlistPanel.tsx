@@ -9,7 +9,7 @@ import {
   type ReviewScoreRow,
 } from "@/components/ReviewScores";
 import { FundPagesBar } from "@/components/FundPagesBar";
-import { ExchangeSeg, exchangeMatch, type ExchangeId } from "@/components/FilterBar";
+import { applyStockFilter, StockFilterBar, useStockFilter, type StockFilterRow } from "@/components/StockFilterBar";
 import { Loading } from "@/components/Loading";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -798,7 +798,8 @@ export function WatchlistPanel() {
     return () => window.clearTimeout(id);
   }, [notice]);
   const [q, setQ] = useState("");
-  const [exch, setExch] = useState<ExchangeId>("all");
+  /** Market cap (₹ Cr), industry, exchange: the shared stock filter (this page's own values). */
+  const [sf, setSf] = useStockFilter("watchlist");
   const [addQ, setAddQ] = useState("");
   const [listEpoch, setListEpoch] = useState(0);
   const loadSeqRef = useRef(0);
@@ -1449,16 +1450,22 @@ export function WatchlistPanel() {
   }, [activeTickers]);
 
   const needle = q.trim().toLowerCase();
+  const stockRow = (r: (typeof sortedRows)[number]): StockFilterRow => ({
+    mcap: r.market_cap_cr,
+    industry: r.sub_sector || r.sector || null,
+    market: r.market,
+  });
+  const inFilter = new Set(applyStockFilter(sortedRows, sf, stockRow));
   const ratingCounts = new Map<string, number>();
   if (showScores)
     for (const r of sortedRows) {
-      if (!exchangeMatch(r.market, exch)) continue;
+      if (!inFilter.has(r)) continue;
       const sc = holdScores?.scores[r.ticker.toUpperCase()];
       const k = sc && sc.scored >= 0 ? sc.rating : "Not scored";
       ratingCounts.set(k, (ratingCounts.get(k) ?? 0) + 1);
     }
   const visible = sortedRows.filter((r) => {
-    if (!exchangeMatch(r.market, exch)) return false;
+    if (!inFilter.has(r)) return false;
     if (showScores && ratingFilter.length) {
       const sc = holdScores?.scores[r.ticker.toUpperCase()];
       const rating = sc && sc.scored >= 0 ? sc.rating : "Not scored";
@@ -1611,6 +1618,7 @@ export function WatchlistPanel() {
         <WatchlistDashboard entries={dashEntries} />
       ) : (
         <>
+      <StockFilterBar value={sf} onChange={setSf} rows={sortedRows.map(stockRow)} />
       <div className="wl-simple-toolbar">
         <div className="theme-stock-search theme-stock-search--inline wl-add-search">
           <TickerSuggest
@@ -1657,7 +1665,6 @@ export function WatchlistPanel() {
             }}
           />
         </div>
-        <ExchangeSeg value={exch} onChange={setExch} markets={sortedRows.map((r) => r.market)} />
         <input
           className="miq-search"
           type="search"

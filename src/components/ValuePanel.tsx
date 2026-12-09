@@ -1,7 +1,8 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { MultiPick } from "@/components/FilterBar";
+import { exchangeMatch, MultiPick, type ExchangeId } from "@/components/FilterBar";
+import { readStockFilter, saveStockFilter, StockFilterBar, type StockFilter } from "@/components/StockFilterBar";
 import { MarketScoreChart } from "@/components/MarketScoreChart";
 import { PageScanButton } from "@/components/PageScanButton";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
@@ -85,8 +86,6 @@ type Filters = {
   /** Set when a company is picked from the suggestions: show that code only. */
   code?: string;
 };
-/** Board filter: all · main (NSE/BSE) · sme. Group membership is its own filter. */
-type BoardExch = "all" | "main" | "sme";
 
 /** Default: full Screener universe (~5K). Min market cap is opt-in via the filter. */
 const EMPTY: Filters = {
@@ -101,19 +100,21 @@ const EMPTY: Filters = {
   inGroup: false,
 };
 
-function isSmeListing(market: string | null | undefined): boolean {
-  const m = (market || "").toUpperCase();
-  return m.includes("SME") || m.includes("EMERGE");
+const EXCH_IDS: ExchangeId[] = ["all", "NSE", "NSE SME", "BSE", "BSE SME"];
+/** Exchange filter: All · NSE · NSE SME · BSE · BSE SME (the shared stock filter). Older "main" / "sme" read as All. */
+function boardOf(exch: string): ExchangeId {
+  return EXCH_IDS.includes(exch as ExchangeId) ? (exch as ExchangeId) : "all";
 }
 
-function boardOf(exch: string): BoardExch {
-  return exch === "main" || exch === "sme" ? exch : "all";
+function matchesBoard(r: Pick<Stock, "market">, board: ExchangeId): boolean {
+  return exchangeMatch(r.market, board);
 }
 
-function matchesBoard(r: Pick<Stock, "market">, board: BoardExch): boolean {
-  if (board === "main") return !isSmeListing(r.market);
-  if (board === "sme") return isSmeListing(r.market);
-  return true;
+/** Value's own filter values, saved like every page's stock filter. */
+const SAVE_KEY = "value";
+function savedFilters(): Filters {
+  const s = readStockFilter(SAVE_KEY);
+  return { ...EMPTY, minCap: s.min, maxCap: s.max, industries: s.industries, exch: s.exch };
 }
 
 /** Market cap band; a min above the max is read the other way round. */
@@ -344,7 +345,7 @@ export function ValuePanel() {
   const [err, setErr] = useState<string | null>(null);
   const [draft, setDraft] = useState<Filters>(() => {
     const ind = readIndParam();
-    return ind ? industryFilters(ind) : EMPTY;
+    return ind ? industryFilters(ind) : savedFilters();
   });
   const [applied, setApplied] = useState<Filters>(draft);
   const [page, setPage] = useState(0);
@@ -395,6 +396,8 @@ export function ValuePanel() {
     };
   }, [reloadKey]);
 
+  const filterRows = useMemo(() => (rows ?? []).map((r) => ({ mcap: r.mcap, industry: r.industry, market: r.market })), [rows]);
+
   /** Real data gaps: legs incomplete and not explained by the company's own results. */
   const missingAll = useMemo(
     () => (rows ?? []).filter((r) => !r.na && (r.sales3y == null || r.roce3y == null || r.pb == null || r.pb <= 0)).length,
@@ -443,6 +446,12 @@ export function ValuePanel() {
     }, 250);
     return () => window.clearTimeout(id);
   }, [draft]);
+
+  // Remember the stock filter (not an industry opened from a link).
+  useEffect(() => {
+    if (openedInd) return;
+    saveStockFilter(SAVE_KEY, { min: applied.minCap, max: applied.maxCap, industries: applied.industries, exch: boardOf(applied.exch) });
+  }, [applied, openedInd]);
 
   /** Open the ranking tool on one industry (from Cycle / Winds / Valuation). One Back returns. */
   const openIndustry = useCallback(
@@ -649,29 +658,17 @@ export function ValuePanel() {
               applyNow(draft);
             }}
           >
+            <StockFilterBar
+              value={{ min: draft.minCap, max: draft.maxCap, industries: draft.industries, exch: boardOf(draft.exch) }}
+              onChange={(p: Partial<StockFilter>) => {
+                // Typed caps follow the debounce; picks apply at once (an industry pick clears sectors, as before).
+                if (p.min != null || p.max != null) setDraft({ ...draft, minCap: p.min ?? draft.minCap, maxCap: p.max ?? draft.maxCap });
+                else applyNow({ ...draft, ...(p.industries ? { industries: p.industries, sectors: [] } : {}), ...(p.exch ? { exch: p.exch } : {}) });
+              }}
+              rows={filterRows}
+              industryOptions={industryOptions}
+            />
             <div className="vx-filters-one">
-              <div className="vx-field vx-filters-board">
-                <span className="vx-label">Board</span>
-                <div className="pcd-sort" role="group" aria-label="Board">
-                  {(
-                    [
-                      ["all", "All"],
-                      ["main", "Main"],
-                      ["sme", "SME"],
-                    ] as const
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className={boardOf(draft.exch) === id ? "on" : ""}
-                      aria-pressed={boardOf(draft.exch) === id}
-                      onClick={() => applyNow({ ...draft, exch: id })}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
               <label className="vx-field vx-filters-search">
                 <span className="vx-label">Search</span>
                 <input
@@ -730,17 +727,6 @@ export function ValuePanel() {
                   </ul>
                 ) : null}
               </label>
-              <div className="vx-field vx-filters-pick">
-                <span className="vx-label">Industry</span>
-                <MultiPick
-                  label="Industry"
-                  allLabel="All industries"
-                  values={draft.industries}
-                  onChange={(v) => applyNow({ ...draft, industries: v, sectors: [] })}
-                  options={industryOptions}
-                  searchable
-                />
-              </div>
               <div className="vx-field vx-filters-pick vx-filters-group">
                 <span className="vx-label">Group</span>
                 <div className="vx-group-row">
@@ -761,26 +747,6 @@ export function ValuePanel() {
                   >
                     In a group
                   </button>
-                </div>
-              </div>
-              <div className="vx-field vx-filters-cap">
-                <span className="vx-label">Market cap ₹ Cr</span>
-                <div className="vx-cap">
-                  <input
-                    inputMode="numeric"
-                    value={draft.minCap}
-                    onChange={(e) => setDraft({ ...draft, minCap: e.target.value.replace(/[^\d.]/g, "") })}
-                    placeholder="Min"
-                    aria-label="Minimum market cap, ₹ Cr"
-                  />
-                  <span aria-hidden>–</span>
-                  <input
-                    inputMode="numeric"
-                    value={draft.maxCap}
-                    onChange={(e) => setDraft({ ...draft, maxCap: e.target.value.replace(/[^\d.]/g, "") })}
-                    placeholder="Max"
-                    aria-label="Maximum market cap, ₹ Cr"
-                  />
                 </div>
               </div>
               <label className="vx-field vx-filters-compact">

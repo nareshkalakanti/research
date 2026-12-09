@@ -2,14 +2,8 @@
 
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  FilterBar,
-  MultiPick,
-  Pick,
-  ExchangeSeg,
-  exchangeMatch,
-  type ExchangeId,
-} from "@/components/FilterBar";
+import { exchangeMatch, MultiPick, Pick } from "@/components/FilterBar";
+import { capMatch, industryMatch, StockFilterBar, useStockFilter, type StockFilter } from "@/components/StockFilterBar";
 import { Loading } from "@/components/Loading";
 import { StockscansBar } from "@/components/StockscansBar";
 import { napkinUrl, tradingviewUrl, websiteUrl } from "@/lib/links";
@@ -75,6 +69,16 @@ export function ScannerPanel() {
   const [cfg, setCfg] = useState<ScanConfig>(EMPTY);
   const [q, setQ] = useState("");
   const [page, setPage] = useState(0);
+  /** Market cap, industry, exchange: the shared stock filter (this page's own values). */
+  const [f, setFRaw] = useStockFilter("scanner");
+  const setF = (patch: Partial<StockFilter>) => {
+    setFRaw(patch);
+    setPage(0);
+  };
+  const filterRows = useMemo(
+    () => (data?.rows ?? []).map((r) => ({ mcap: r.mcap, industry: r.industry, market: r.market })),
+    [data],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -100,18 +104,12 @@ export function ScannerPanel() {
     if (!data) return [];
     const needle = q.trim().toLowerCase();
     const secs = new Set(cfg.sectors ?? []);
-    const inds = new Set(cfg.industries);
     // A saved scan may name a list that is no longer offered (e.g. the old "My holdings"): treat it as Any.
     const knownLists = new Set(data.lists.map((l) => l.key));
     const out = data.rows.filter((r) => {
       if (secs.size && !secs.has(r.sector ?? "")) return false;
-      if (inds.size && !inds.has(r.industry ?? "")) return false;
+      if (!capMatch(f, r.mcap) || !industryMatch(f, r.industry) || !exchangeMatch(r.market, f.exch)) return false;
       if (cfg.index !== "all" && !r.idx.includes(cfg.index)) return false;
-      // Exchange: All / NSE / NSE SME / BSE / BSE SME (older saved scans used nse/bse + type).
-      if (cfg.exchange === "nse" || cfg.exchange === "bse") {
-        if ((r.market.startsWith("BSE") ? "bse" : "nse") !== cfg.exchange) return false;
-        if (cfg.type !== "all" && (/SME/.test(r.market) ? "sme" : "main") !== cfg.type) return false;
-      } else if (!exchangeMatch(r.market, cfg.exchange as ExchangeId)) return false;
       if (cfg.list !== "all" && knownLists.has(cfg.list) && !r.lists.includes(cfg.list)) return false;
       for (const c of cfg.conditions) {
         const v = numOf(r, c.field as ColKey);
@@ -136,7 +134,7 @@ export function ScannerPanel() {
       if (y == null) return -1;
       return sgn * (x - y);
     });
-  }, [data, cfg, q]);
+  }, [data, cfg, q, f]);
 
   const sectors = useMemo(() => {
     const m = new Map<string, number>();
@@ -144,11 +142,6 @@ export function ScannerPanel() {
     return [...m].sort((a, b) => a[0].localeCompare(b[0])).map(([id, count]) => ({ id, label: id, count }));
   }, [data]);
 
-  const industries = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const r of data?.rows ?? []) if (r.industry) m.set(r.industry, (m.get(r.industry) ?? 0) + 1);
-    return [...m].sort((a, b) => a[0].localeCompare(b[0])).map(([id, count]) => ({ id, label: id, count }));
-  }, [data]);
 
   const sortBy = (key: string) =>
     update({
@@ -199,7 +192,7 @@ export function ScannerPanel() {
       </header>
       <StockscansBar onDone={() => void load()} />
 
-      <FilterBar>
+      <StockFilterBar value={f} onChange={setF} rows={filterRows}>
         <MultiPick
           label="Sector"
           allLabel="All sectors"
@@ -208,24 +201,11 @@ export function ScannerPanel() {
           options={sectors}
           searchable
         />
-        <MultiPick
-          label="Industry"
-          allLabel="All industries"
-          values={cfg.industries}
-          onChange={(v) => update({ industries: v })}
-          options={industries}
-          searchable
-        />
         <Pick
           label="Index"
           value={cfg.index}
           onChange={(v) => update({ index: v })}
           options={[{ id: "all", label: "All" }, ...data.indices.map((i) => ({ id: i.id, label: i.label, count: i.count }))]}
-        />
-        <ExchangeSeg
-          value={(["all", "NSE", "NSE SME", "BSE", "BSE SME"].includes(cfg.exchange) ? cfg.exchange : "all") as ExchangeId}
-          onChange={(v) => update({ exchange: v, type: "all" })}
-          markets={data.rows.map((r) => r.market)}
         />
         <Pick
           label="Watchlist"
@@ -233,7 +213,7 @@ export function ScannerPanel() {
           onChange={(v) => update({ list: v })}
           options={[{ id: "all", label: "Any" }, ...data.lists.map((l) => ({ id: l.key, label: l.label, count: l.count }))]}
         />
-      </FilterBar>
+      </StockFilterBar>
 
       <div className="sc-tabs" role="tablist" aria-label="Columns">
         {TABS.map((t) => (

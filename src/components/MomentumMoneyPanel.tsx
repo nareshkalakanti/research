@@ -3,27 +3,13 @@
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageScanButton } from "@/components/PageScanButton";
+import { applyStockFilter, StockFilterBar, useStockFilter } from "@/components/StockFilterBar";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
 import type { MmResult, MmRow } from "@/lib/momentum-money";
 
 type Data = (MmResult & { ok: true }) | { ok: false; error: string };
 
-const CAPS = [0, 100, 200, 300, 500, 1000, 2500, 5000, 10000, 25000];
 const GAINS = [100, 150, 200, 300, 500];
-type Exch = "all" | "nse" | "nsesme" | "bse" | "bsesme";
-const EXCH: Array<[Exch, string]> = [
-  ["all", "All"],
-  ["nse", "NSE"],
-  ["nsesme", "NSE SME"],
-  ["bse", "BSE"],
-  ["bsesme", "BSE SME"],
-];
-function exchOf(market: string): Exch {
-  const m = market.toUpperCase();
-  const sme = m.includes("SME") || m.includes("EMERGE");
-  if (m.startsWith("BSE")) return sme ? "bsesme" : "bse";
-  return sme ? "nsesme" : "nse";
-}
 
 const pct = (v: number | null | undefined) => (v == null ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: 2 }));
 const cr = (v: number | null) => (v == null ? "—" : Math.round(v).toLocaleString("en-IN"));
@@ -76,10 +62,8 @@ export function MomentumMoneyPanel() {
   const [data, setData] = useState<Data | null>(null);
   const [scanning, setScanning] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const [minCap, setMinCap] = useState(200);
-  const [maxCap, setMaxCap] = useState(0);
+  const [f, setF] = useStockFilter("momentum-money", { min: "200", exch: "NSE" });
   const [minGain, setMinGain] = useState(200);
-  const [exch, setExch] = useState<Exch>("nse");
 
   const rescan = useCallback(() => setReloadKey((k) => k + 1), []);
 
@@ -102,18 +86,11 @@ export function MomentumMoneyPanel() {
     };
   }, [year, reloadKey]);
 
+  const gainRows = useMemo(() => (data?.ok ? data.rows.filter((r) => r.gain_pct >= minGain) : []), [data, minGain]);
+  const filterRows = useMemo(() => gainRows.map((r) => ({ mcap: r.mcap_cr, industry: r.industry, market: r.market })), [gainRows]);
   const rows = useMemo(
-    () =>
-      data?.ok
-        ? data.rows.filter(
-            (r) =>
-              r.gain_pct >= minGain &&
-              (minCap === 0 || (r.mcap_cr ?? 0) >= minCap) &&
-              (maxCap === 0 || (r.mcap_cr != null && r.mcap_cr <= maxCap)) &&
-              (exch === "all" || exchOf(r.market) === exch),
-          )
-        : [],
-    [data, minGain, minCap, maxCap, exch],
+    () => applyStockFilter(gainRows, f, (r) => ({ mcap: r.mcap_cr, industry: r.industry, market: r.market })),
+    [gainRows, f],
   );
   const loading = !data || (data.ok && data.year !== year) || scanning;
 
@@ -135,6 +112,7 @@ export function MomentumMoneyPanel() {
         </div>
       </header>
       <div className="mm-winners">
+        <StockFilterBar value={f} onChange={setF} rows={filterRows} />
         <div className="mm-filters">
           <label className="vx-field">
             <span className="vx-label">Year</span>
@@ -153,41 +131,11 @@ export function MomentumMoneyPanel() {
             </select>
           </label>
           <label className="vx-field">
-            <span className="vx-label">Min market cap (₹ Cr)</span>
-            <select value={minCap} onChange={(e) => setMinCap(Number(e.target.value))}>
-              {CAPS.filter((v) => maxCap === 0 || v < maxCap).map((v) => (
-                <option key={v} value={v}>
-                  {v === 0 ? "Any" : v.toLocaleString("en-IN")}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="vx-field">
-            <span className="vx-label">Max market cap (₹ Cr)</span>
-            <select value={maxCap} onChange={(e) => setMaxCap(Number(e.target.value))}>
-              {CAPS.filter((v) => v === 0 || v > minCap).map((v) => (
-                <option key={v} value={v}>
-                  {v === 0 ? "Any" : v.toLocaleString("en-IN")}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="vx-field">
             <span className="vx-label">Min gain %</span>
             <select value={minGain} onChange={(e) => setMinGain(Number(e.target.value))}>
               {GAINS.map((v) => (
                 <option key={v} value={v}>
                   {v}%
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="vx-field">
-            <span className="vx-label">Exchange</span>
-            <select value={exch} onChange={(e) => setExch(e.target.value as Exch)}>
-              {EXCH.map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
                 </option>
               ))}
             </select>

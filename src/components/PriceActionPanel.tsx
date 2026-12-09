@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { applyStockFilter, StockFilterBar, useStockFilter } from "@/components/StockFilterBar";
 import { PageScanButton } from "@/components/PageScanButton";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl, websiteUrl } from "@/lib/links";
@@ -180,12 +181,14 @@ export function PriceActionPanel() {
     setMinDays(0);
   };
   const [data, setData] = useState<Data | null>(null);
+  const filterRows = useMemo(
+    () => (data?.rows ?? []).map((r) => ({ mcap: r.mcap_cr, industry: r.industry, market: r.market })),
+    [data],
+  );
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [q, setQ] = useState("");
-  const [minCap, setMinCap] = useState("200");
-  const [maxCap, setMaxCap] = useState("");
-  const [exch, setExch] = useState("all");
+  const [f, setF] = useStockFilter("price-action", { min: "200" });
   const [minDays, setMinDays] = useState(0);
   const [rocket, setRocket] = useState("all");
   const [sort, setSort] = useState<SortKey>("trending");
@@ -245,11 +248,8 @@ export function PriceActionPanel() {
     const needle = q.trim().toLowerCase();
     const out = data.rows.filter((r) => {
       if (needle && !`${r.name} ${r.ticker} ${r.sector ?? ""} ${r.industry ?? ""}`.toLowerCase().includes(needle)) return false;
-      // Same rule as Value / Trend: blank = no bound, missing market cap counts as 0.
-      const mc = r.mcap_cr ?? 0;
-      if (Number(minCap) && mc < Number(minCap)) return false;
-      if (Number(maxCap) && mc > Number(maxCap)) return false;
-      if (exch !== "all" && (r.market || "NSE") !== exch) return false;
+      // Market cap (blank = no bound, missing counts as 0), industry, exchange.
+      if (!applyStockFilter([r], f, (x) => ({ mcap: x.mcap_cr, industry: x.industry, market: x.market })).length) return false;
       if (view !== "latest" && minDays && r.trending < minDays) return false;
       if (rocket === "any" && !r.rocket_price && !r.rocket_rpi) return false;
       if (rocket === "price" && !r.rocket_price) return false;
@@ -264,7 +264,7 @@ export function PriceActionPanel() {
       name: (a, b) => a.name.localeCompare(b.name),
     };
     return out.sort((a, b) => by[sort](a, b) || a.name.localeCompare(b.name));
-  }, [data, q, minCap, maxCap, exch, minDays, rocket, sort, view]);
+  }, [data, q, f, minDays, rocket, sort, view]);
 
   const counts = useMemo(() => {
     const c = { s1: 0, s2: 0, s3: 0, s4: 0 };
@@ -333,28 +333,15 @@ export function PriceActionPanel() {
       </header>
 
       <div className="vx-card vx-filters">
+        <StockFilterBar
+          value={f}
+          onChange={setF}
+          rows={filterRows}
+        />
         <div className="pa-grid">
           <label className="vx-field">
             <span className="vx-label">Search</span>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Company, symbol or sector" />
-          </label>
-          <label className="vx-field">
-            <span className="vx-label">Min market cap</span>
-            <input inputMode="numeric" value={minCap} onChange={(e) => setMinCap(e.target.value.replace(/[^\d.]/g, ""))} placeholder="₹ Cr" />
-          </label>
-          <label className="vx-field">
-            <span className="vx-label">Max market cap</span>
-            <input inputMode="numeric" value={maxCap} onChange={(e) => setMaxCap(e.target.value.replace(/[^\d.]/g, ""))} placeholder="₹ Cr" />
-          </label>
-          <label className="vx-field">
-            <span className="vx-label">Exchange</span>
-            <select value={exch} onChange={(e) => setExch(e.target.value)}>
-              <option value="all">All</option>
-              <option value="NSE">NSE</option>
-              <option value="NSE SME">NSE SME</option>
-              <option value="BSE">BSE</option>
-              <option value="BSE SME">BSE SME</option>
-            </select>
           </label>
           <label className="vx-field">
             <span className="vx-label">Rockets</span>

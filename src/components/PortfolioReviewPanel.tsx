@@ -21,6 +21,11 @@ function PortfolioDrawerPortal({ children }: { children: React.ReactNode }) {
   return createPortal(children, document.body);
 }
 
+/** Trend: an industry's 3M / 6M return and whether it is in today's Top 20 for each. */
+export type TrendTopInfo = { r3m: number | null; r6m: number | null; top3m: boolean; top6m: boolean };
+
+const fmtRet = (v: number | null) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`);
+
 export type ReviewUniverseStock = {
   t: string;
   name: string;
@@ -55,6 +60,60 @@ type ReviewRow = {
   rating: "Excellent" | "Good" | "Average" | "Poor" | "Incomplete" | "No data";
 };
 type DrawerKind = "fundamental" | "management" | "quality" | "valuation";
+/** Score filter: "" all · ">=k" at least k · "<0" below zero. A "—" (no data) score never passes a set filter. */
+function scorePass(f: string, score: number, has: boolean): boolean {
+  if (!f) return true;
+  if (!has) return false;
+  if (f === "<0") return score < 0;
+  return score >= Number(f.slice(2));
+}
+/** Final rating for a total out of 17 (same cuts as the server: 13 · 9 · 5). */
+function ratingOfTotal(t: number): ReviewRow["rating"] {
+  return t >= 13 ? "Excellent" : t >= 9 ? "Good" : t >= 5 ? "Average" : "Poor";
+}
+type PickOpt = { v: string; label: string };
+const atLeast = (max: number): PickOpt[] => [
+  { v: "", label: "All" },
+  { v: `>=${max}`, label: `${max} / ${max}` },
+  ...Array.from({ length: max - 1 }, (_, i) => ({ v: `>=${max - 1 - i}`, label: `${max - 1 - i}+` })),
+];
+const VALUATION_OPTS: PickOpt[] = [
+  { v: "", label: "All" },
+  { v: ">=4", label: "4+" },
+  { v: ">=2", label: "2+" },
+  { v: ">=0", label: "0+" },
+  { v: "<0", label: "Below 0" },
+];
+/** Total out of 17, by the rating cuts: Excellent 13+ · Good 9–12 · Average 5–8 · Poor ≤ 4. */
+const TOTAL_OPTS: PickOpt[] = [
+  { v: "", label: "All" },
+  { v: ">=13", label: "13+ Excellent" },
+  { v: ">=9", label: "9+ Good or better" },
+  { v: ">=5", label: "5+ Average or better" },
+  { v: "<5", label: "Below 5 Poor" },
+];
+function totalPass(f: string, total: number): boolean {
+  if (!f) return true;
+  return f === "<5" ? total < 5 : total >= Number(f.slice(2));
+}
+function ScorePick({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: PickOpt[] }) {
+  return (
+    <label className={value ? "an-pick on" : "an-pick"}>
+      <span>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={`${label} score`}>
+        {options.map((o) => (
+          <option key={o.v} value={o.v}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <svg viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </label>
+  );
+}
+
 const DRAWER: Record<DrawerKind, { title: string; label: string; max: number; }> = {
   fundamental: { title: "Fundamental parameters", label: "Fundamental score", max: 6 },
   management: { title: "Management parameters", label: "Management score", max: 5 },
@@ -67,10 +126,22 @@ export function PortfolioReviewPanel({
   universe = null,
   bag = PORTFOLIO_BAG,
   onMembershipChange,
+  scoreFilters = false,
+  groupByIndustry = false,
+  actions,
+  groupInfo = null,
 }: {
   universe?: ReviewUniverseStock[] | null;
   bag?: ReviewBag;
   onMembershipChange?: () => void;
+  /** Fundamental / Management / Valuation filters and a find box above the table. */
+  scoreFilters?: boolean;
+  /** Rows grouped under their industry, with each group's average score. */
+  groupByIndustry?: boolean;
+  /** Page controls shown in the filter row (e.g. Trend's Add Top 20). */
+  actions?: React.ReactNode;
+  /** Trend: per industry, its 3M / 6M return and Top 20 status (stocks outside today's Top 20 are faded). */
+  groupInfo?: Record<string, TrendTopInfo> | null;
 }) {
   const [rows, setRows] = useState<ReviewRow[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -85,6 +156,15 @@ export function PortfolioReviewPanel({
   const [stale, setStale] = useState(0);
   /** The running job: stocks in it, done so far, and those still waiting (dimmed in the table). */
   const [progress, setProgress] = useState<{ total: number; done: number; waiting: string[] } | null>(null);
+  /** Score filters: "" = all, ">=k" = at least k, "<0" = below zero. */
+  const [fF, setFF] = useState("");
+  const [fM, setFM] = useState("");
+  const [fV, setFV] = useState("");
+  const [fT, setFT] = useState("");
+  const [find, setFind] = useState("");
+  const [closed, setClosed] = useState<Set<string>>(() => new Set());
+  /** Grouped by industry, or one list ranked by total. */
+  const [grouped, setGrouped] = useState(true);
   /** Set while a Refresh runs, so its end can be announced. */
   const refreshing = useRef(false);
 
@@ -397,6 +477,164 @@ export function PortfolioReviewPanel({
   const MGMT_MAX = 5;
   const QUALITY_MAX = 11;
 
+  const filtering = !!(fF || fM || fV || fT || find.trim());
+  const shown = useMemo(() => {
+    if (!rows) return null;
+    const needle = find.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (needle && ![r.t, r.name, r.industry ?? "", r.sector?.sector ?? "", r.sector?.industry ?? ""].some((x) => x.toLowerCase().includes(needle))) return false;
+      if ((fF || fM || fV || fT) && r.scored < 0) return false;
+      return (
+        scorePass(fF, r.fundamental, r.scored > 0) &&
+        scorePass(fM, r.management, r.m_scored > 0) &&
+        scorePass(fV, r.valuation, r.v_scored > 0) &&
+        totalPass(fT, r.total)
+      );
+    });
+  }, [rows, fF, fM, fV, fT, find]);
+  /** Industry groups, best average total first; inside, best total first (not yet scored last). */
+  const groups = useMemo(() => {
+    if (!shown || !groupByIndustry || !grouped) return null;
+    const by = new Map<string, ReviewRow[]>();
+    for (const r of shown) {
+      const k = r.sector?.industry || r.industry || "Other";
+      by.set(k, [...(by.get(k) ?? []), r]);
+    }
+    return [...by.entries()]
+      .map(([name, list]) => {
+        const done = list.filter((r) => r.scored >= 0);
+        const avg = done.length ? done.reduce((a, r) => a + r.total, 0) / done.length : null;
+        const counts = new Map<string, number>();
+        for (const r of done) counts.set(r.rating, (counts.get(r.rating) ?? 0) + 1);
+        return {
+          name,
+          avg,
+          counts,
+          rows: [...list].sort((a, b) => (b.scored < 0 ? -99 : b.total) - (a.scored < 0 ? -99 : a.total)),
+        };
+      })
+      .sort((a, b) => (b.avg ?? -99) - (a.avg ?? -99) || a.name.localeCompare(b.name));
+  }, [shown, groupByIndustry, grouped]);
+  /** Flat view: best total first, not yet scored last. */
+  const flat = useMemo(
+    () =>
+      !shown || !groupByIndustry
+        ? shown
+        : [...shown].sort((a, b) => (b.scored < 0 ? -99 : b.total) - (a.scored < 0 ? -99 : a.total) || (b.quality - a.quality)),
+    [shown, groupByIndustry],
+  );
+  const industryOf = (r: ReviewRow) => r.sector?.industry || r.industry || "Other";
+  /** Industry no longer in today's Top 20 (3M or 6M); null when unknown. */
+  const leftTop = (name: string): boolean => {
+    const g = groupInfo?.[name];
+    return !!groupInfo && !!g && !g.top3m && !g.top6m;
+  };
+
+  const rowEl = (r: ReviewRow) => (
+                  <tr
+                    key={r.t}
+                    className={[progress?.waiting.includes(r.t) ? "an-wait" : "", leftTop(industryOf(r)) ? "an-out" : ""].filter(Boolean).join(" ") || undefined}
+                    title={
+                      progress?.waiting.includes(r.t)
+                        ? "Being scored again from Screener: scores shown are the previous ones"
+                        : leftTop(industryOf(r))
+                          ? `${industryOf(r)} is not in today's Top 20 for 3M or 6M`
+                          : undefined
+                    }
+                  >
+                    <td>
+                      <a className="vx-co" href={tradingviewUrl(r.t, r.market)} target="_blank" rel="noopener noreferrer">
+                        {r.name}
+                      </a>
+                      <span className="vx-sub">
+                        {r.t}
+                        {r.market !== "NSE" ? <em>{r.market}</em> : null}
+                        <a className="np-chip" href={napkinUrl(r.t)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
+                          NP
+                        </a>
+                      </span>
+                    </td>
+                    <td className="pa-sector">
+                      {r.sector?.sector || "—"}
+                      {r.sector?.industry && r.sector.industry !== r.sector.sector ? (
+                        <small className="ind-sector">{r.sector.industry}</small>
+                      ) : null}
+                    </td>
+                    <td className="num">
+                      {r.scored < 0 ? (
+                        <span className="vx-hint">{scoring ? "Scoring…" : "Not scored"}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`vx-score vx-score--${tablePillTone(r.fundamental, r.scored > 0)}`}
+                          onClick={() => setDrawer({ row: r, kind: "fundamental" })}
+                          title={`Fundamental checklist · / ${FUND_MAX}`}
+                        >
+                          {r.scored ? r.fundamental : "—"}
+                        </button>
+                      )}
+                    </td>
+                    <td className="num">
+                      {r.scored < 0 ? null : (
+                        <button
+                          type="button"
+                          className={`vx-score vx-score--${tablePillTone(r.management, r.m_scored > 0)}`}
+                          onClick={() => setDrawer({ row: r, kind: "management" })}
+                          title={`Management checklist · / ${MGMT_MAX}`}
+                        >
+                          {r.m_scored ? r.management : "—"}
+                        </button>
+                      )}
+                    </td>
+                    <td className="num">
+                      {r.scored < 0 ? null : (
+                        <button
+                          type="button"
+                          className="vx-score vx-score--text"
+                          onClick={() => setDrawer({ row: r, kind: "quality" })}
+                          title="Fundamental + management checklist"
+                        >
+                          {r.scored + r.m_scored ? r.quality : "—"}
+                          <small>/ {QUALITY_MAX}</small>
+                        </button>
+                      )}
+                    </td>
+                    <td className="num">
+                      {r.scored < 0 ? null : (
+                        <button
+                          type="button"
+                          className={`vx-score vx-score--val vx-score--${tablePillTone(r.valuation, r.v_scored > 0)}`}
+                          onClick={() => setDrawer({ row: r, kind: "valuation" })}
+                          title="Valuation checklist · −5…+6"
+                        >
+                          {r.v_scored ? r.valuation : "—"}
+                        </button>
+                      )}
+                    </td>
+                    <td className="num vx-total-cell">
+                      {r.scored < 0 ? null : (
+                        <>
+                          {r.total} <small>/ 17</small>
+                        </>
+                      )}
+                    </td>
+                    <td>
+                      {r.scored < 0 ? null : <span className={`vx-rating vx-rating--${finalRatingTone(r.rating)}`}>{r.rating}</span>}
+                    </td>
+                    <td className="num">
+                      <button
+                        type="button"
+                        className="vx-del"
+                        aria-label={`Remove ${r.name}`}
+                        title="Remove"
+                        onClick={() => remove(r)}
+                      >
+                        ✕
+                      </button>
+                    </td>
+                  </tr>
+  );
+
   return (
     <>
       <div className="vx-card vx-table-card an-card">
@@ -543,6 +781,62 @@ export function PortfolioReviewPanel({
             “No data” are scored after that (or use Refresh).
           </p>
         ) : null}
+        {scoreFilters || actions ? (
+          <div className="an-filters">
+            {scoreFilters ? (
+              <>
+                <span className="an-filters-k">
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M2.5 3.5h11l-4.25 5v4l-2.5 1.25V8.5z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+                  </svg>
+                  Score filters
+                </span>
+                <ScorePick label="Fundamental" value={fF} onChange={setFF} options={atLeast(FUND_MAX)} />
+                <ScorePick label="Management" value={fM} onChange={setFM} options={atLeast(MGMT_MAX)} />
+                <ScorePick label="Valuation" value={fV} onChange={setFV} options={VALUATION_OPTS} />
+                <ScorePick label="Total" value={fT} onChange={setFT} options={TOTAL_OPTS} />
+                {groupByIndustry ? (
+                  <div className="an-view" role="group" aria-label="List view">
+                    <button type="button" className={grouped ? "on" : ""} aria-pressed={grouped} onClick={() => setGrouped(true)} title="Grouped by industry, best average first">
+                      By industry
+                    </button>
+                    <button type="button" className={grouped ? "" : "on"} aria-pressed={!grouped} onClick={() => setGrouped(false)} title="One list, best total first">
+                      Ranked
+                    </button>
+                  </div>
+                ) : null}
+                <label className="an-find">
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <circle cx="7" cy="7" r="4.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                    <path d="M10.5 10.5 14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                  <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find in list" aria-label="Find a stock or industry in the list" />
+                </label>
+                {filtering ? (
+                  <>
+                    <span className="vx-hint">
+                      {shown?.length ?? 0} of {rows?.length ?? 0}
+                    </span>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() => {
+                        setFF("");
+                        setFM("");
+                        setFV("");
+                        setFT("");
+                        setFind("");
+                      }}
+                    >
+                      Reset
+                    </button>
+                  </>
+                ) : null}
+              </>
+            ) : null}
+            {actions ? <div className="an-filters-actions">{actions}</div> : null}
+          </div>
+        ) : null}
         <div className="vx-scroll">
           <table className="vx-table">
             <thead>
@@ -578,104 +872,82 @@ export function PortfolioReviewPanel({
                   </td>
                 </tr>
               ) : (
-                rows.map((r) => (
-                  <tr
-                    key={r.t}
-                    className={progress?.waiting.includes(r.t) ? "an-wait" : undefined}
-                    title={progress?.waiting.includes(r.t) ? "Being scored again from Screener: scores shown are the previous ones" : undefined}
-                  >
-                    <td>
-                      <a className="vx-co" href={tradingviewUrl(r.t, r.market)} target="_blank" rel="noopener noreferrer">
-                        {r.name}
-                      </a>
-                      <span className="vx-sub">
-                        {r.t}
-                        {r.market !== "NSE" ? <em>{r.market}</em> : null}
-                        <a className="np-chip" href={napkinUrl(r.t)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
-                          NP
-                        </a>
-                      </span>
-                    </td>
-                    <td className="pa-sector">
-                      {r.sector?.sector || "—"}
-                      {r.sector?.industry && r.sector.industry !== r.sector.sector ? (
-                        <small className="ind-sector">{r.sector.industry}</small>
-                      ) : null}
-                    </td>
-                    <td className="num">
-                      {r.scored < 0 ? (
-                        <span className="vx-hint">{scoring ? "Scoring…" : "Not scored"}</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className={`vx-score vx-score--${tablePillTone(r.fundamental, r.scored > 0)}`}
-                          onClick={() => setDrawer({ row: r, kind: "fundamental" })}
-                          title={`Fundamental checklist · / ${FUND_MAX}`}
-                        >
-                          {r.scored ? r.fundamental : "—"}
-                        </button>
-                      )}
-                    </td>
-                    <td className="num">
-                      {r.scored < 0 ? null : (
-                        <button
-                          type="button"
-                          className={`vx-score vx-score--${tablePillTone(r.management, r.m_scored > 0)}`}
-                          onClick={() => setDrawer({ row: r, kind: "management" })}
-                          title={`Management checklist · / ${MGMT_MAX}`}
-                        >
-                          {r.m_scored ? r.management : "—"}
-                        </button>
-                      )}
-                    </td>
-                    <td className="num">
-                      {r.scored < 0 ? null : (
-                        <button
-                          type="button"
-                          className="vx-score vx-score--text"
-                          onClick={() => setDrawer({ row: r, kind: "quality" })}
-                          title="Fundamental + management checklist"
-                        >
-                          {r.scored + r.m_scored ? r.quality : "—"}
-                          <small>/ {QUALITY_MAX}</small>
-                        </button>
-                      )}
-                    </td>
-                    <td className="num">
-                      {r.scored < 0 ? null : (
-                        <button
-                          type="button"
-                          className={`vx-score vx-score--val vx-score--${tablePillTone(r.valuation, r.v_scored > 0)}`}
-                          onClick={() => setDrawer({ row: r, kind: "valuation" })}
-                          title="Valuation checklist · −5…+6"
-                        >
-                          {r.v_scored ? r.valuation : "—"}
-                        </button>
-                      )}
-                    </td>
-                    <td className="num vx-total-cell">
-                      {r.scored < 0 ? null : (
-                        <>
-                          {r.total} <small>/ 17</small>
-                        </>
-                      )}
-                    </td>
-                    <td>
-                      {r.scored < 0 ? null : <span className={`vx-rating vx-rating--${finalRatingTone(r.rating)}`}>{r.rating}</span>}
-                    </td>
-                    <td className="num">
-                      <button
-                        type="button"
-                        className="vx-del"
-                        aria-label={`Remove ${r.name}`}
-                        title="Remove"
-                        onClick={() => remove(r)}
-                      >
-                        ✕
-                      </button>
+                shown && !shown.length ? (
+                  <tr>
+                    <td colSpan={9} className="vx-empty">
+                      No stock matches these filters.
                     </td>
                   </tr>
-                ))
+                ) : groups ? (
+                  groups.flatMap((g) => [
+                    <tr key={`g:${g.name}`} className={leftTop(g.name) ? "an-group an-out" : "an-group"}>
+                      <th colSpan={9}>
+                        <button
+                          type="button"
+                          className="an-group-btn"
+                          aria-expanded={!closed.has(g.name)}
+                          onClick={() =>
+                            setClosed((cur) => {
+                              const next = new Set(cur);
+                              if (next.has(g.name)) next.delete(g.name);
+                              else next.add(g.name);
+                              return next;
+                            })
+                          }
+                        >
+                          <svg className="an-group-caret" viewBox="0 0 12 12" aria-hidden="true">
+                            <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                          <span className="an-group-name">{g.name}</span>
+                          <span className="an-group-n">
+                            {g.rows.length} {g.rows.length === 1 ? "stock" : "stocks"}
+                          </span>
+                          {groupInfo?.[g.name] ? (
+                            <span className="an-group-trend">
+                              {(["3M", "6M"] as const).map((k) => {
+                                const gi = groupInfo[g.name]!;
+                                const v = k === "3M" ? gi.r3m : gi.r6m;
+                                const top = k === "3M" ? gi.top3m : gi.top6m;
+                                return (
+                                  <span
+                                    key={k}
+                                    className={top ? "an-ret top" : "an-ret"}
+                                    title={`${k} return of the industry${top ? ` · in today's Top 20 for ${k}` : ""}`}
+                                  >
+                                    <em>{k}</em>
+                                    <b className={v == null ? undefined : v >= 0 ? "pos" : "neg"}>{fmtRet(v)}</b>
+                                    {top ? <i>Top 20</i> : null}
+                                  </span>
+                                );
+                              })}
+                              {leftTop(g.name) ? (
+                                <span className="an-left" title="Not in today's Top 20 for 3M or 6M: added earlier or from another page">
+                                  Not in Top 20
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : null}
+                          {g.avg != null ? (
+                            <span
+                              className="an-group-avg"
+                              title={`Average total of the scored stocks\n${["Excellent", "Good", "Average", "Poor", "Incomplete", "No data"]
+                                .filter((k) => g.counts.get(k))
+                                .map((k) => `${k}: ${g.counts.get(k)}`)
+                                .join(" · ")}`}
+                            >
+                              <span className={`vx-rating vx-rating--${finalRatingTone(ratingOfTotal(g.avg))}`}>{ratingOfTotal(g.avg)}</span>
+                              <b>{g.avg.toFixed(1)}</b>
+                              <small>/ 17 avg</small>
+                            </span>
+                          ) : null}
+                        </button>
+                      </th>
+                    </tr>,
+                    ...(closed.has(g.name) ? [] : g.rows.map((r) => rowEl(r))),
+                  ])
+                ) : (
+                  (flat ?? []).map((r) => rowEl(r))
+                )
               )}
             </tbody>
           </table>
