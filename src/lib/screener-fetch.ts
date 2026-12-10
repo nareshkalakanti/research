@@ -318,8 +318,36 @@ function pageIsOtherCompany(html: string, expectedScrip: string | null): boolean
   return codes.size > 0 && !codes.has(expectedScrip);
 }
 
+/**
+ * One company page is read by several parsers in the same load (annual P&L, balance
+ * sheet, quarters, ratios, annual): keep each page for a short while and share a
+ * download already under way, so a load costs one paced request instead of five.
+ */
+const PAGE_TTL_MS = 2 * 60 * 1000;
+const PAGE_MAX = 40;
+const pageCache = new Map<string, { at: number; html: Promise<string> }>();
+
 /** Fetch one company page — serialized gap + per-host pool from scrape-pool. */
-export async function fetchScreenerCompanyHtml(
+export function fetchScreenerCompanyHtml(
+  ticker: string,
+  opts?: { consolidated?: boolean },
+): Promise<string> {
+  const key = `${ticker.trim().toUpperCase()}|${opts?.consolidated === false ? "s" : opts?.consolidated ? "c" : "d"}`;
+  const now = Date.now();
+  const hit = pageCache.get(key);
+  if (hit && now - hit.at < PAGE_TTL_MS) return hit.html;
+  for (const [k, v] of pageCache) if (now - v.at >= PAGE_TTL_MS) pageCache.delete(k);
+  while (pageCache.size >= PAGE_MAX) pageCache.delete(pageCache.keys().next().value!);
+  const html = fetchScreenerCompanyHtmlFresh(ticker, opts);
+  pageCache.set(key, { at: now, html });
+  // A failed download is not kept: the next caller tries again.
+  html.catch(() => {
+    if (pageCache.get(key)?.html === html) pageCache.delete(key);
+  });
+  return html;
+}
+
+async function fetchScreenerCompanyHtmlFresh(
   ticker: string,
   opts?: { consolidated?: boolean },
 ): Promise<string> {
