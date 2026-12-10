@@ -17,6 +17,7 @@
     "fill:mcap-web": "tsx scripts/fetch-market-cap.ts",
     "fill:websites": "tsx scripts/fill-websites.mts",
     "test:tv-urls": "tsx scripts/test-tradingview-urls.ts",
+    "test:trend": "tsx scripts/test-trend.ts",
     "test:gov": "tsx scripts/test-gov-map.ts",
     "test:gov-changes": "tsx scripts/test-gov-changes.ts",
     "test:gov-scan": "tsx scripts/test-gov-scan.ts",
