@@ -178,11 +178,10 @@ export function RevenueEarningsChart({
 }) {
   const hasQ = !!(panel?.labels?.length);
   const hasA = !!(annual?.labels?.length && annual.labels.length >= 2);
-  const [period, setPeriod] = useState<EarnPeriod>(() => {
-    if (defaultPeriod === "annual" && hasA) return "annual";
-    if (defaultPeriod === "quarterly" && hasQ) return "quarterly";
-    return hasQ ? "quarterly" : hasA ? "annual" : "quarterly";
-  });
+  // Null until the user picks: the default (quarterly) then wins as soon as its data arrives,
+  // even when the annual series loads first.
+  const [picked, setPeriod] = useState<EarnPeriod | null>(null);
+  const period = picked ?? defaultPeriod;
   const active: EarnPeriod = period === "annual" && hasA ? "annual" : hasQ ? "quarterly" : "annual";
 
   const qRank = useMemo(
