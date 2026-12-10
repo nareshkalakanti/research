@@ -218,7 +218,18 @@ export async function intrinsicRange(ticker: string, exchange: string | null): P
   // Listed inside the history: the first bar comes more than 3 months after the start asked for.
   const start = new Date(Date.now() - HISTORY_YEARS * 366 * 86_400_000);
   start.setUTCMonth(start.getUTCMonth() + 3);
-  const listed = bars[0]!.ym > start.toISOString().slice(0, 7) ? bars[0]!.ym : null;
+  const startYm = start.toISOString().slice(0, 7);
+  // A short NSE history may only mean the stock moved to NSE late (e.g. Rubfila: BSE for
+  // decades, NSE from Aug 2024). Its BSE prices then reach further back: use those.
+  if (bars[0]!.ym > startYm && symbol.endsWith(".NS")) {
+    const bse = toYfinanceSymbol(ticker, "BSE");
+    const older = bse && bse !== symbol ? await yahooMonthly(bse) : [];
+    if (older.length && older[0]!.ym < bars[0]!.ym) {
+      symbol = bse;
+      bars = older;
+    }
+  }
+  const listed = bars[0]!.ym > startYm ? bars[0]!.ym : null;
   const v = buildIntrinsicRange(ticker, symbol, bars, book, listed);
   cache.set(key, { at: Date.now(), v });
   if (cache.size > 60) cache.delete(cache.keys().next().value!);
