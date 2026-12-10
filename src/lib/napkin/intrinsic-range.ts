@@ -1,4 +1,6 @@
 import { cachedAnnualPlBs, fetchScreenerPlAndBs } from "@/lib/screener-annual";
+import { fetchScreenerTopRatios } from "@/lib/screener-ratios";
+import { openSqliteNamed } from "@/lib/sqlite-utils";
 import { toYfinanceSymbol } from "@/lib/yfinance";
 
 /**
@@ -49,6 +51,11 @@ export type IntrinsicRange = {
    * is the pre-IPO figure and P/B is far too high.
    */
   listed: string | null;
+  /**
+   * Screener's own top-ratio Book Value per share (latest balance sheet, possibly a half-year),
+   * shown next to ours as a check.
+   */
+  screener: { bv: number; at: string | null; faceValue: number | null } | null;
   months: IntrinsicMonth[];
   now: {
     price: number;
@@ -102,19 +109,60 @@ async function yahooMonthly(symbol: string): Promise<Bar[]> {
   return [];
 }
 
-/** March year-end → book value per share, from Screener's saved P&L and balance sheet. */
-function bookPerShare(ticker: string): Array<{ date: string; b: number }> {
+/** Today's share count (crore) from the saved market cap ÷ price (fallback when Screener has no face value). */
+function sharesFromMcap(ticker: string): number | null {
+  try {
+    const db = openSqliteNamed("metrics.db", { readonly: true, wal: true });
+    try {
+      const r = db
+        .prepare(`SELECT price, market_cap_cr FROM stock_metrics WHERE UPPER(ticker) = ? LIMIT 1`)
+        .get(ticker) as { price: number | null; market_cap_cr: number | null } | undefined;
+      const n = r?.price && r.market_cap_cr ? r.market_cap_cr / r.price : null;
+      return n != null && Number.isFinite(n) && n > 0 ? n : null;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * March year-end → book value per share, from Screener's saved P&L and balance sheet.
+ *
+ * Shares each year = PAT ÷ EPS (Screener restates EPS for splits and bonuses, which matches
+ * Yahoo's split-adjusted prices). That breaks when PAT includes minority interest but EPS
+ * doesn't (Greaves Cotton: FY26 PAT 35 Cr ÷ EPS 4.6 = 7.6 Cr shares, against 23.3 Cr real),
+ * or when PAT is near zero and rounded. So PAT ÷ EPS is kept only when it lies between
+ * what the year's equity capital implies at today's face value and today's share count
+ * (with 15% slack); otherwise the equity-capital figure is used.
+ */
+function bookPerShare(ticker: string, faceValue: number | null): Array<{ date: string; b: number }> {
   const { pl, bs } = cachedAnnualPlBs(ticker);
   if (!pl || !bs) return [];
+  const capNow = [...bs.equity_capital].reverse().find((x): x is number => x != null && x > 0) ?? null;
+  // Today's shares: equity capital ÷ Screener's face value, else market cap ÷ price.
+  const now = capNow && faceValue && faceValue > 0 ? capNow / faceValue : sharesFromMcap(ticker);
   const out: Array<{ date: string; b: number }> = [];
   pl.dates.forEach((d, i) => {
-    const pat = pl.pat[i];
-    const eps = pl.eps?.[i];
     const bi = bs.dates.indexOf(d);
     const book = bi >= 0 ? bs.book_value[bi] : null;
-    if (pat == null || eps == null || book == null || !eps || !pat) return;
-    const shares = pat / eps;
-    if (!(shares > 0) || !(book > 0)) return;
+    if (book == null || !(book > 0)) return;
+    const pat = pl.pat[i];
+    const eps = pl.eps?.[i];
+    const fromEps = pat != null && eps != null && eps !== 0 && pat !== 0 ? pat / eps : null;
+    const cap = bs.equity_capital[bi];
+    // Equity capital ÷ today's face value: right when the face value hasn't changed since.
+    const fromCap = now != null && capNow && cap != null && cap > 0 ? now * (cap / capNow) : null;
+    let shares: number | null;
+    if (fromCap == null) shares = fromEps;
+    else if (fromEps == null || !(fromEps > 0)) shares = fromCap;
+    else {
+      const lo = Math.min(fromCap, now!) * 0.85;
+      const hi = Math.max(fromCap, now!) * 1.15;
+      shares = fromEps >= lo && fromEps <= hi ? fromEps : fromCap;
+    }
+    if (shares == null || !(shares > 0)) return;
     out.push({ date: d, b: book / shares });
   });
   return out.sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -133,6 +181,7 @@ export function buildIntrinsicRange(
   bars: Bar[],
   book: Array<{ date: string; b: number }>,
   listed: string | null,
+  screener: IntrinsicRange["screener"] = null,
 ): IntrinsicRange {
   const steps = book.map((x) => ({ from: knownFrom(x.date), b: x.b, date: x.date }));
   const bAt = (ym: string) => {
@@ -184,7 +233,7 @@ export function buildIntrinsicRange(
       };
     }
   }
-  return { ok: true, ticker, symbol, listed, months, now };
+  return { ok: true, ticker, symbol, listed, screener, months, now };
 }
 
 const cache = new Map<string, { at: number; v: IntrinsicRange }>();
@@ -195,14 +244,18 @@ export async function intrinsicRange(ticker: string, exchange: string | null): P
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.v;
 
-  let book = bookPerShare(ticker);
+  // Screener's top ratios (page shared with Napkin's own load): face value for the share
+  // count, and its Book Value per share as a check on ours.
+  const tr = await fetchScreenerTopRatios(ticker, { needBook: true }).catch(() => null);
+  const faceValue = tr?.face_value && tr.face_value > 0 ? tr.face_value : null;
+  let book = bookPerShare(ticker, faceValue);
   if (book.length < 2) {
     try {
       await fetchScreenerPlAndBs(ticker);
     } catch {
       /* Screener paused or blocked: report below */
     }
-    book = bookPerShare(ticker);
+    book = bookPerShare(ticker, faceValue);
   }
   if (book.length < 2) return { ok: false, error: "No yearly book value from Screener" };
 
@@ -230,7 +283,10 @@ export async function intrinsicRange(ticker: string, exchange: string | null): P
     }
   }
   const listed = bars[0]!.ym > startYm ? bars[0]!.ym : null;
-  const v = buildIntrinsicRange(ticker, symbol, bars, book, listed);
+  const bsDates = cachedAnnualPlBs(ticker).bs?.dates ?? [];
+  const screener =
+    tr?.book_value && tr.book_value > 0 ? { bv: tr.book_value, at: bsDates.at(-1) ?? null, faceValue } : null;
+  const v = buildIntrinsicRange(ticker, symbol, bars, book, listed, screener);
   cache.set(key, { at: Date.now(), v });
   if (cache.size > 60) cache.delete(cache.keys().next().value!);
   return v;
