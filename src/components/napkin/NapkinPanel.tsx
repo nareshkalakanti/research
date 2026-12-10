@@ -21,6 +21,7 @@ import { RevenueEarningsChart } from "@/components/RevenueEarningsChart";
 import { earnAnnualFromNapkin } from "@/lib/earn-annual";
 import { useExpandQuarters } from "@/lib/use-expand-quarters";
 import { NapkinValuation } from "@/components/napkin/NapkinValuation";
+import { NapkinIntrinsic } from "@/components/napkin/NapkinIntrinsic";
 import { parseDisplayedMoney } from "@/lib/napkin/format";
 import { StockNetworkSearch } from "@/components/StockNetworkSearch";
 import { governancePersonUrl } from "@/lib/links";
@@ -276,6 +277,15 @@ export function NapkinPanel() {
                     error={qtr.error}
                     warning={qtr.warning}
                   />
+                </div>
+              </div>
+            </NapkinFold>
+
+            <NapkinFold id="intrinsic" title="Min - Max intrinsic value">
+              <div className="napkin-sheet-section napkin-earn-block">
+                <div className="napkin-earn-card">
+                  <h3 className="napkin-mm-title">Min - Max intrinsic value</h3>
+                  <NapkinIntrinsic key={data.ticker} ticker={data.ticker} exchange={data.exchange || null} />
                 </div>
               </div>
             </NapkinFold>

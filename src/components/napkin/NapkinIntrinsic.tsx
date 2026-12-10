@@ -1,0 +1,196 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import type { IntrinsicRange } from "@/lib/napkin/intrinsic-range";
+
+/**
+ * Napkin › Min / max intrinsic value: monthly price against the min line (lowest P/B of the
+ * previous 5 years × book value per share) and the max line (highest P/B × the same).
+ * README-filters.md › "A model for min and max intrinsic value".
+ */
+
+const W = 720;
+const H = 240;
+const PAD = { l: 8, r: 52, t: 10, b: 22 };
+
+const rs = (v: number) => `₹${v >= 1000 ? Math.round(v).toLocaleString("en-IN") : v >= 100 ? v.toFixed(0) : v.toFixed(1)}`;
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monLabel = (ym: string | null | undefined) => (ym && /^\d{4}-\d{2}/.test(ym) ? `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}` : "—");
+
+function niceTicks(lo: number, hi: number, n = 4): number[] {
+  const raw = (hi - lo) / n;
+  const p = 10 ** Math.floor(Math.log10(raw || 1));
+  const step = [1, 2, 2.5, 5, 10].map((k) => k * p).find((s) => s >= raw) ?? raw;
+  const out: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push(v);
+  return out;
+}
+
+export function NapkinIntrinsic({ ticker, exchange }: { ticker: string; exchange: string | null }) {
+  const [res, setRes] = useState<{ key: string; data: IntrinsicRange | { ok: false; error: string } } | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const key = `${ticker}|${exchange ?? ""}`;
+
+  useEffect(() => {
+    let alive = true;
+    const q = new URLSearchParams({ ticker });
+    if (exchange) q.set("exchange", exchange);
+    void fetch(`/api/napkin/intrinsic?${q}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => alive && setRes({ key, data: j }))
+      .catch((e) => alive && setRes({ key, data: { ok: false, error: String(e) } }));
+    return () => {
+      alive = false;
+    };
+  }, [ticker, exchange, key]);
+
+  const data = res?.key === key ? res.data : null;
+  const ok = data && data.ok ? data : null;
+
+  // Chart from the first month with a line, so the price is read against the band.
+  const view = useMemo(() => {
+    if (!ok) return null;
+    const first = ok.months.findIndex((m) => m.min != null);
+    const ms = first >= 0 ? ok.months.slice(first) : [];
+    if (ms.length < 2) return null;
+    const vals = ms.flatMap((m) => [m.close, m.min ?? m.close, m.max ?? m.close]);
+    const lo = Math.min(...vals) * 0.95;
+    const hi = Math.max(...vals) * 1.03;
+    const x = (i: number) => PAD.l + (i / (ms.length - 1)) * (W - PAD.l - PAD.r);
+    const y = (v: number) => PAD.t + (1 - (v - lo) / (hi - lo)) * (H - PAD.t - PAD.b);
+    const path = (get: (m: (typeof ms)[number]) => number | null, step: boolean) => {
+      let d = "";
+      ms.forEach((m, i) => {
+        const v = get(m);
+        if (v == null) return;
+        if (!d) d = `M${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+        else if (step) {
+          const prev = get(ms[i - 1]!);
+          d += `H${x(i).toFixed(1)}` + (prev != null && prev !== v ? `V${y(v).toFixed(1)}` : "");
+        } else d += `L${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+      });
+      return d;
+    };
+    const years = ms.map((m, i) => ({ i, ym: m.ym })).filter((m) => m.ym.endsWith("-01"));
+    return { ms, x, y, lo, hi, ticks: niceTicks(lo, hi, 5), years, price: path((m) => m.close, false), min: path((m) => m.min, true), max: path((m) => m.max, true) };
+  }, [ok]);
+
+  if (!data) return <p className="nai-note">Loading min - max intrinsic value…</p>;
+  if (!ok) return <p className="nai-note">Min - Max intrinsic value not available: {"error" in data ? data.error : ""}</p>;
+  const n = ok.now;
+  if (!n || !view) return <p className="nai-note">Not enough history: the lines need at least 3 years of monthly prices and book value.</p>;
+
+  const zone = n.pos < 0 ? "Buying zone: below min" : n.pos > 1 ? "Selling zone: above max" : `${Math.round(n.pos * 100)}% of the band`;
+  const zoneTitle =
+    "Where the price sits between the lines: 0% on the min line, 100% on the max line.\n" +
+    `5-year window ${monLabel(n.from)} – ${monLabel(n.to)}.\n` +
+    `P/B now ${n.pb.toFixed(2)} · 5-year low ${n.lo.pb.toFixed(2)} (${monLabel(n.lo.ym)}) · high ${n.hi.pb.toFixed(2)} (${monLabel(n.hi.ym)}).\n` +
+    "Selling zone also needs the sector to be in an up cycle (not measured here).";
+  const h = hover != null ? view.ms[hover] : null;
+
+  return (
+    <div className="nai">
+      <div className="nai-stats">
+        <span
+          className="nai-stat"
+          title={`Lowest P/B in the 5-year window ${monLabel(n.from)} – ${monLabel(n.to)} (${n.n} months): ${n.lo.pb.toFixed(2)} in ${monLabel(n.lo.ym)}\n× book value per share ${rs(n.b)} = ${rs(n.min)}`}
+        >
+          <em>Min</em>
+          <b className="nai-min">{rs(n.min)}</b>
+        </span>
+        <span
+          className="nai-stat"
+          title={`Highest P/B in the 5-year window ${monLabel(n.from)} – ${monLabel(n.to)} (${n.n} months): ${n.hi.pb.toFixed(2)} in ${monLabel(n.hi.ym)}\n× book value per share ${rs(n.b)} = ${rs(n.max)}`}
+        >
+          <em>Max</em>
+          <b className="nai-max">{rs(n.max)}</b>
+        </span>
+        <span className="nai-stat" title={`Latest monthly close, ${monLabel(n.ym)}. P/B ${n.pb.toFixed(2)}.`}>
+          <em>Price</em>
+          <b>{rs(n.price)}</b>
+        </span>
+        <span className="nai-stat" title={zoneTitle}>
+          <em>Position</em>
+          <b>{zone}</b>
+        </span>
+        <span
+          className="nai-stat"
+          title={`Book value per share from results for ${n.bFrom} (Screener book value ÷ shares). March results count from June.`}
+        >
+          <em>Book / share</em>
+          <b>{rs(n.b)}</b>
+        </span>
+      </div>
+
+      <div className="nai-chart">
+        <svg
+          shapeRendering="geometricPrecision"
+          viewBox={`0 0 ${W} ${H}`}
+          role="img"
+          aria-label={`Monthly price with min and max intrinsic value lines for ${ok.ticker}`}
+          onMouseLeave={() => setHover(null)}
+          onMouseMove={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            const px = ((e.clientX - r.left) / r.width) * W;
+            const i = Math.round(((px - PAD.l) / (W - PAD.l - PAD.r)) * (view.ms.length - 1));
+            setHover(Math.max(0, Math.min(view.ms.length - 1, i)));
+          }}
+        >
+          {view.ticks.map((t) => (
+            <g key={t}>
+              <line className="nai-grid" x1={PAD.l} x2={W - PAD.r} y1={view.y(t)} y2={view.y(t)} />
+              <text className="nai-axis" x={W - PAD.r + 6} y={view.y(t) + 3}>
+                {rs(t)}
+              </text>
+            </g>
+          ))}
+          {view.years.map((yy) => (
+            <text key={yy.ym} className="nai-axis" x={view.x(yy.i)} y={H - 6} textAnchor={view.x(yy.i) < 24 ? "start" : "middle"}>
+              {yy.ym.slice(0, 4)}
+            </text>
+          ))}
+          <path className="nai-line-max" d={view.max} />
+          <path className="nai-line-min" d={view.min} />
+          <path className="nai-line-price" d={view.price} />
+          {hover != null && h ? (
+            <g>
+              <line className="nai-cross" x1={view.x(hover)} x2={view.x(hover)} y1={PAD.t} y2={H - PAD.b} />
+              <circle className="nai-dot" cx={view.x(hover)} cy={view.y(h.close)} r={3} />
+            </g>
+          ) : null}
+        </svg>
+        {hover != null && h ? (
+          <div
+            className="nai-tip"
+            style={{ left: `${(view.x(hover) / W) * 100}%`, transform: hover > view.ms.length / 2 ? "translateX(-105%)" : "translateX(5%)" }}
+          >
+            <strong>{monLabel(h.ym)}</strong>
+            <span>Price {rs(h.close)}{h.pb != null ? ` · P/B ${h.pb.toFixed(2)}` : ""}</span>
+            {h.max != null ? (
+              <span>
+                Max {rs(h.max)}
+                {h.hi ? ` · P/B ${h.hi.pb.toFixed(2)} (${monLabel(h.hi.ym)})` : ""}
+              </span>
+            ) : null}
+            {h.min != null ? (
+              <span>
+                Min {rs(h.min)}
+                {h.lo ? ` · P/B ${h.lo.pb.toFixed(2)} (${monLabel(h.lo.ym)})` : ""}
+              </span>
+            ) : null}
+            {h.from && h.to && h.min != null ? (
+              <span className="nai-tip-win">
+                5-year window {monLabel(h.from)} – {monLabel(h.to)}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="nai-legend">
+          <span><i className="nai-key nai-key-price" />Price</span>
+          <span title="Highest P/B of the previous 5 years × book value per share"><i className="nai-key nai-key-max" />Max intrinsic value</span>
+          <span title="Lowest P/B of the previous 5 years × book value per share"><i className="nai-key nai-key-min" />Min intrinsic value</span>
+        </div>
+      </div>
+    </div>
+  );
+}
