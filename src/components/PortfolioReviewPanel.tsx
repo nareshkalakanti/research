@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { subscribeReviewMembership } from "@/components/ReviewPlusButton";
-import { napkinUrl, tradingviewUrl } from "@/lib/links";
+import { napkinUrl, tradingviewUrl, websiteUrl } from "@/lib/links";
 import { PORTFOLIO_BAG, type ReviewBag } from "@/lib/portfolio-review-types";
 import { checkBubbleTone, finalRatingTone, tablePillTone } from "@/lib/review-score-tone";
 
@@ -72,6 +72,8 @@ type ReviewRow = {
   market: string;
   industry: string | null;
   sector?: { sector: string | null; industry: string | null } | null;
+  /** Company website, when saved. */
+  web?: string | null;
   mcap: number | null;
   sales3y?: number | null;
   roce3y?: number | null;
@@ -620,6 +622,11 @@ export function PortfolioReviewPanel({
                         <a className="np-chip" href={napkinUrl(r.t)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
                           NP
                         </a>
+                        {websiteUrl(r.web ?? null) ? (
+                          <a className="np-chip" href={websiteUrl(r.web ?? null)!} target="_blank" rel="noopener noreferrer" title={r.web ?? ""}>
+                            Web
+                          </a>
+                        ) : null}
                       </span>
                     </td>
                     <td className="pa-sector">

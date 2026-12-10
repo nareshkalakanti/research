@@ -14,6 +14,7 @@ import {
 // parseReviewBag re-exported from portfolio-review (types + server)
 import { screenerPausedUntil } from "@/lib/screener-fetch";
 import { masterLabel } from "@/lib/stock-master";
+import { loadAllCompanies } from "@/lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,12 +44,14 @@ export async function GET(req: Request) {
     }
     const fresh = sp.get("fresh") === "1";
     const review = await buildReview({ fresh, bag });
+    // Company website (same saved field as Value's Web chip).
+    const webOf = new Map(loadAllCompanies().map((c) => [c.ticker.toUpperCase(), c.website]));
     return NextResponse.json({
       ok: true,
       bag,
       rules: FUND,
       ...review,
-      rows: review.rows.map((r) => ({ ...r, sector: masterLabel(r.t) })),
+      rows: review.rows.map((r) => ({ ...r, sector: masterLabel(r.t), web: webOf.get(r.t.toUpperCase()) ?? null })),
     });
   } catch (e) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
