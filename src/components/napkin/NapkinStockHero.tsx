@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { aboutChainRows } from "@/lib/about-chain";
+import { NapkinBusinessProfile } from "@/components/napkin/NapkinBusinessProfile";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { WatchButton } from "@/components/WatchButton";
 import { NapkinPeStrip } from "@/components/napkin/NapkinPeStrip";
@@ -22,6 +22,9 @@ type AboutPayload = {
   who_uses?: string | null;
   where_used?: string | null;
   problem_solved?: string | null;
+  screener_about?: string | null;
+  screener_key_points?: string | null;
+  screener_at?: string | null;
 };
 
 type TapeBits = {
@@ -93,7 +96,6 @@ export function NapkinStockHero({
 }) {
   const [tape, setTape] = useState<TapeBits | null>(null);
   const [about, setAbout] = useState<AboutPayload | null>(null);
-  const [aboutOpen, setAboutOpen] = useState(false);
 
   const listing = (exchange || "").trim();
   const yf = (yfSymbol || "").toUpperCase();
@@ -135,7 +137,6 @@ export function NapkinStockHero({
 
   useEffect(() => {
     let live = true;
-    setAboutOpen(false);
     setAbout(null);
     const t = ticker.trim().toUpperCase();
     if (!t) return;
@@ -159,6 +160,9 @@ export function NapkinStockHero({
         headquarters: (j.headquarters || "").trim() || null,
         market: (j.market || "").trim() || null,
         products: Array.isArray(j.products) ? j.products.map((p) => p.trim()).filter(Boolean) : [],
+        screener_about: (j.screener_about || "").trim() || null,
+        screener_key_points: (j.screener_key_points || "").trim() || null,
+        screener_at: j.screener_at || null,
       });
     };
     void fetch(`/api/napkin/about?ticker=${encodeURIComponent(t)}&cached=1`, { cache: "no-store" })
@@ -204,22 +208,10 @@ export function NapkinStockHero({
 
   const asOf = asOfLabel(fetchedAt);
   const mark = initials(name, ticker);
-  // Sector meta = StockScans (hero props), never Yahoo company_sector.
-  const aboutSectorBits = [industry?.trim() || sector?.trim() || about?.sub_sector || about?.sector]
-    .map((x) => (x || "").trim())
-    .filter(Boolean);
-  const aboutRest = [about?.headquarters, about?.market].map((x) => (x || "").trim()).filter(Boolean);
-  const aboutMeta = aboutSectorBits.length
-    ? [...aboutSectorBits, ...aboutRest].join(" · ")
-    : aboutRest.length
-      ? aboutRest.join(" · ")
-      : null;
-  const aboutBody = about?.about || null;
-  const chainRows = aboutChainRows(about);
-  const bodyLong = !!(aboutBody && aboutBody.length > 180);
-  const hasChain = chainRows.length > 0;
-  const needsMore = bodyLong || hasChain;
-  const hasAbout = !!(about?.headline || aboutBody || hasChain);
+  const hasAbout = !!(
+    about &&
+    (about.headline || about.about || about.who_buys || about.who_uses || about.where_used || about.problem_solved || about.products?.length)
+  );
 
   const pills = [
     sector?.trim() || null,
@@ -308,42 +300,10 @@ export function NapkinStockHero({
         </div>
       ) : null}
 
-      {hasAbout ? (
-        <div className="napkin-hero-about napkin-about-rich">
-          {about?.headline ? <p className="napkin-about-headline">{about.headline}</p> : null}
-          {aboutMeta ? <p className="napkin-about-meta">{aboutMeta}</p> : null}
-          {aboutBody ? (
-            <p
-              className={`napkin-about-body${needsMore && !aboutOpen ? " napkin-hero-about-clamp" : ""}`}
-            >
-              {aboutBody}
-            </p>
-          ) : null}
-          {aboutOpen || !needsMore ? (
-            hasChain ? (
-              <div className="napkin-about-chain">
-                {chainRows.map((row) => (
-                  <div key={row.label} className="napkin-about-chain-row">
-                    <span className="napkin-about-chain-label">{row.label}</span>
-                    <p className="napkin-about-chain-text">{row.text}</p>
-                  </div>
-                ))}
-              </div>
-            ) : null
-          ) : null}
-          {needsMore ? (
-            <button
-              type="button"
-              className="napkin-hero-more"
-              onClick={() => setAboutOpen((v) => !v)}
-              aria-expanded={aboutOpen}
-            >
-              <span>{aboutOpen ? "Show less" : "Show more"}</span>
-              <span className="napkin-hero-more-chev" aria-hidden>
-                {aboutOpen ? "▴" : "▾"}
-              </span>
-            </button>
-          ) : null}
+      {hasAbout && about ? (
+        <div className="napkin-hero-about">
+          {/* Industry: the app's label (StockScans), never Yahoo's sector. */}
+          <NapkinBusinessProfile data={about} industry={industry?.trim() || sector?.trim() || null} exchange={about.market || exchLabel} />
         </div>
       ) : null}
     </section>
