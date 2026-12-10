@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { loadMetricsMap } from "@/lib/metrics";
+import { rankValueSet } from "@/lib/value-rank";
+import { valueLegsForTickers } from "@/lib/value-tools";
 import { bootstrapCompanyTicker } from "@/lib/company-ticker-bootstrap";
 import { invalidateCompanyCache } from "@/lib/db";
 import {
@@ -16,6 +19,11 @@ import {
   buildRotationList,
   buildRotationTopStocks,
   buildUpcycle,
+  buildDivergence,
+  isDivergenceId,
+  divergenceBasket,
+  divergenceSubSectorIndex,
+  parseDivergenceBoard,
   buildRotationLiteBoard,
   hydrateRotationCards,
   invalidateRotationRank,
@@ -59,6 +67,20 @@ export async function GET(req: NextRequest) {
       });
     }
     if (id) {
+      // Divergence groups take the page's range as their membership: the return is built from all of them.
+      if (isDivergenceId(id)) {
+        const sector = divergenceBasket(id, band, parseDivergenceBoard(sp.get("board")), sp.get("theme"));
+        if (!sector) return NextResponse.json({ error: "not found" }, { status: 404 });
+        // Value ranking (as on Value › Ranking) among this basket's stocks only.
+        if (sp.get("value") === "1") {
+          const metrics = loadMetricsMap();
+          const tickers = sector.members.map((m) => m.ticker.toUpperCase());
+          const legs = valueLegsForTickers(tickers, new Map(tickers.map((t) => [t, metrics.get(t)?.market_cap_cr ?? null])));
+          const ranked = rankValueSet(tickers.map((t) => ({ t, ...legs.get(t)! })));
+          return NextResponse.json({ ok: true, of: ranked.length, rows: ranked });
+        }
+        return NextResponse.json({ ok: true, ...(await buildRotationDetail(sector, range, weight, null)) });
+      }
       const sector = resolveRotationSector(id);
       if (!sector) {
         return NextResponse.json({ error: "not found" }, { status: 404 });
@@ -74,6 +96,14 @@ export async function GET(req: NextRequest) {
       }
       const detail = await buildRotationDetail(sector, range, weight, band);
       return NextResponse.json({ ok: true, ...detail });
+    }
+    // Every stock's Divergence sector and sub-sector (all sizes, both boards): for the basket spread line.
+    if (sp.get("divergence") === "subs") {
+      return NextResponse.json({ ok: true, subOf: Object.fromEntries(divergenceSubSectorIndex().subOf) });
+    }
+    if (sp.get("divergence") === "1") {
+      const d = await buildDivergence(weight, band, parseDivergenceBoard(sp.get("board")), sp.get("theme"));
+      return NextResponse.json({ ok: true, as_of: d.as_of, sectors: d.sectors, filled: d.filled });
     }
     if (sp.get("upcycle") === "1") {
       return NextResponse.json({ ok: true, ...(await buildUpcycle(weight)) });
@@ -178,10 +208,10 @@ export async function POST(req: NextRequest) {
     if (!id) {
       return NextResponse.json({ ok: false, error: "id required" }, { status: 400 });
     }
-    // Virtual StockScans sector rollups are read-only.
-    if (isRollupSectorId(id) && (body.rename || body.star || body.deleteSector || body.add || body.remove)) {
+    // Virtual baskets (StockScans sector rollups, Divergence groups) are read-only.
+    if ((isRollupSectorId(id) || isDivergenceId(id)) && (body.rename || body.star || body.deleteSector || body.add || body.remove)) {
       return NextResponse.json(
-        { ok: false, error: "StockScans sector rollups are read-only" },
+        { ok: false, error: "This basket is built automatically and is read-only" },
         { status: 400 },
       );
     }

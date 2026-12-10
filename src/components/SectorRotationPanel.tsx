@@ -2467,6 +2467,9 @@ export function SectorRotationPanel() {
                           : `₹${m.price.toLocaleString("en-IN", {
                               maximumFractionDigits: 2,
                             })}`}
+                        <small className="rot-drawer-mcap" title="Market cap">
+                          {fmtCr(m.mcap_cr)}
+                        </small>
                       </span>
                     </li>
                   ),

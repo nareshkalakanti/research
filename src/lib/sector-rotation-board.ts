@@ -39,6 +39,9 @@ import {
 import { screenerPausedUntil } from "./screener-fetch";
 import { fetchScreenerTopRatios } from "./screener-ratios";
 import { DATA_DIR } from "./sqlite-utils";
+import { loadScreenerIndustryMap } from "./screener-industries";
+import { loadStockscansIndustry } from "./stockscans";
+import { themeSubs } from "./micro-themes";
 import { fetchHtIvForTicker } from "./strategy/ht-fetch";
 import { rankIntrinsicValue } from "./strategy/ht-math";
 import { loadHtIvMap, upsertHtIvRows } from "./strategy/ht-store";
@@ -573,6 +576,7 @@ export function resolveRotationSector(id: string): RotationSector | null {
       members,
     };
   }
+  if (isDivergenceId(want)) return divergenceBasket(want);
   return getRotationSector(want);
 }
 
@@ -1170,6 +1174,8 @@ export function invalidateRotationRank(): void {
   rankInflight.clear();
   bandRankCache.clear();
   bandRankInflight.clear();
+  divergenceCache.clear();
+  divergenceInflight.clear();
   try {
     if (fs.existsSync(RANK_DISK)) fs.unlinkSync(RANK_DISK);
   } catch {
@@ -1378,6 +1384,10 @@ export async function buildRotationDetail(
   card: RotationSectorCard;
   members: RotationMemberRow[];
 }> {
+  // Divergence groups run to ~1,000 stocks: refreshing every one's price page
+  // and valuation legs queued their price history behind it (15 min on a first
+  // open). Those legs only feed the Board's value ranks, so skip them there.
+  const refresh = !isDivergenceId(sector.id);
   // Prices and HT legs refresh in the background: wait at most 3 s, then paint
   // with what is stored (the rest lands for the next open). Waiting on them
   // made big sectors take minutes.
@@ -1385,10 +1395,10 @@ export async function buildRotationDetail(
     Promise.race([p.catch(() => undefined), new Promise<undefined>((r) => setTimeout(r, 3000))]);
   const years = rotationFetchYears();
   const [, nifty, packed] = await Promise.all([
-    capped(refreshRotationMemberMetrics(sector.members)),
+    refresh ? capped(refreshRotationMemberMetrics(sector.members)) : undefined,
     niftyBarsOrThrow(years),
     memberBars(sector.members, years),
-    capped(ensureHtIvForMembers(sector.members)),
+    refresh ? capped(ensureHtIvForMembers(sector.members)) : undefined,
   ]);
   const metrics = loadMetricsMap();
   const htCache = loadHtIvMap();
@@ -1712,4 +1722,284 @@ export async function buildUpcycle(weight: RotationWeight = "equal"): Promise<{
   }
   out.sort((a, b) => (b.rel3m ?? 0) - (a.rel3m ?? 0));
   return { as_of: snap.last || null, bench: { r1m: b1m, r3m: b3m, r1y: b1y }, sectors: out };
+}
+
+// ---------------------------------------------------------------------------
+// Sector divergence: each broad sector's return next to its worst and best
+// sub-sector (after the "Sector Divergence – 12 month performance" slide).
+// Broad sectors and sub-sectors are Screener's (sector › sub_sector); the
+// baskets use Trend's own rules (same stocks, range, weighting, period end).
+
+/**
+ * The slide's universe: every company under ₹1,000 Cr market cap (no lower
+ * bound), each company counted equally. Divergence and its drawer use only this.
+ */
+export const DIVERGENCE_MAX_CAP_CR = 1000;
+
+/** The page's market-cap range; without one, the slide's (under ₹1,000 Cr). */
+export function divergenceBand(band: McapBand): NonNullable<McapBand> {
+  return band ?? { min: 0, max: DIVERGENCE_MAX_CAP_CR };
+}
+
+/** Screener's twelve sectors as they are, biggest first; each holds its own Screener sub-sectors. */
+export const DIVERGENCE_SECTORS = [
+  { key: "discretionary", label: "Consumer Discretionary", screener: "Consumer Discretionary" },
+  { key: "industrials", label: "Industrials", screener: "Industrials" },
+  { key: "financials", label: "Financial Services", screener: "Financial Services" },
+  { key: "materials", label: "Commodities", screener: "Commodities" },
+  { key: "services", label: "Services", screener: "Services" },
+  { key: "staples", label: "Fast Moving Consumer Goods", screener: "Fast Moving Consumer Goods" },
+  { key: "healthcare", label: "Healthcare", screener: "Healthcare" },
+  { key: "it", label: "Information Technology", screener: "Information Technology" },
+  { key: "utilities", label: "Utilities", screener: "Utilities" },
+  { key: "energy", label: "Energy", screener: "Energy" },
+  { key: "telecom", label: "Telecommunication", screener: "Telecommunication" },
+  { key: "diversified", label: "Diversified", screener: "Diversified" },
+] as const;
+
+type DivergenceKey = (typeof DIVERGENCE_SECTORS)[number]["key"];
+
+/** The column a Screener sector belongs to (its own), or null for an unknown sector. */
+function divergenceSectorOf(screenerSector: string, _sub: string): DivergenceKey | null {
+  return DIVERGENCE_SECTORS.find((d) => d.screener === screenerSector)?.key ?? null;
+}
+
+export type DivergenceBasket = {
+  label: string;
+  /** Screener sector, when ICB puts this sub-sector in a different slide sector. */
+  from?: string;
+  /** Return by range chip. */
+  pct: Record<string, number | null>;
+  /** Stocks the return is built from, by range chip (those priced across the period). */
+  n: Record<string, number>;
+};
+
+export type DivergenceSector = DivergenceBasket & {
+  key: string;
+  screener: string;
+  subs: DivergenceBasket[];
+};
+
+type DivergenceSnap = {
+  at: number;
+  as_of: string;
+  sectors: DivergenceSector[];
+  /** Screener view: stocks with no Screener label, placed through their Stocks Scan industry. */
+  filled: number;
+};
+const divergenceCache = new Map<string, DivergenceSnap>();
+const divergenceInflight = new Map<string, Promise<DivergenceSnap>>();
+
+/** Listing board: every stock, main board only (NSE, BSE), or SME only (NSE SME, BSE SME). */
+export type DivergenceBoard = "all" | "main" | "sme";
+
+export function parseDivergenceBoard(v: string | null): DivergenceBoard {
+  return v === "main" || v === "sme" ? v : "all";
+}
+
+function onBoard(market: string | null | undefined, board: DivergenceBoard): boolean {
+  if (board === "all") return true;
+  const sme = /\bSME\b/i.test(market ?? "");
+  return board === "sme" ? sme : !sme;
+}
+
+export async function buildDivergence(
+  weight: RotationWeight = "equal",
+  bandIn: McapBand = null,
+  board: DivergenceBoard = "all",
+  theme: string | null = null,
+): Promise<DivergenceSnap> {
+  const band = divergenceBand(bandIn);
+  const years = rotationFetchYears();
+  const nifty = await niftyBarsOrThrow(years);
+  const last = nifty[nifty.length - 1]?.date || "";
+  const subs = themeSubs(theme);
+  const key = `${board}|${subs ? theme : "all"}|${weight}|${band.min}|${band.max}|${last}`;
+  const hit = divergenceCache.get(key);
+  if (hit && Date.now() - hit.at < RANK_TTL_MS) return hit;
+  const running = divergenceInflight.get(key);
+  if (running) return running;
+  const job = (async (): Promise<DivergenceSnap> => {
+    const metrics = loadMetricsMap();
+    const { bySector, bySub, fromOf, filled } = screenerGroups(
+      (t, mk, sub) => (!subs || subs.has(sub)) && onBoard(mk, board) && inMcapBand(metrics.get(t)?.market_cap_cr, band),
+    );
+    const barsBy = new Map<string, Promise<Array<{ date: string; close: number }>>>();
+    const closes = (m: SectorMember) => {
+      const k = `${m.ticker}|${m.market}`;
+      let p = barsBy.get(k);
+      if (!p) {
+        p = rotationCloses(m.ticker, m.market, years).catch(() => []);
+        barsBy.set(k, p);
+      }
+      return p;
+    };
+    const basket = async (label: string, members: SectorMember[]): Promise<DivergenceBasket> => {
+      const packed = fitToEnd(
+        await Promise.all(members.map(async (m): Promise<PackedMember> => ({ member: m, bars: await closes(m) }))),
+        last,
+      );
+      const pct: Record<string, number | null> = {};
+      const n: Record<string, number> = {};
+      for (const r of ROTATION_RANGES) {
+        const start = rotationWindowStart(last, r);
+        const use = packed.length ? coreMembers(packed).filter((p) => barsCoverWindow(p.bars, start, r)) : [];
+        n[r] = use.length;
+        pct[r] = use.length ? rangeSeriesReturnPct(sectorIndex(use, start, weight, metrics), r) : null;
+      }
+      return { label, pct, n };
+    };
+    const sectors = await runConcurrent([...DIVERGENCE_SECTORS], 2, async (d) => {
+      const all = bySector.get(d.key) ?? [];
+      const subs = [...(bySub.get(d.key) ?? new Map<string, SectorMember[]>()).entries()];
+      const [head, ...subBaskets] = await Promise.all([
+        basket(d.label, all),
+        ...subs.map(([label, ms]) => basket(label, ms)),
+      ]);
+      return {
+        ...head,
+        key: d.key,
+        screener: d.screener,
+        subs: subBaskets.map((b) => {
+          const from = fromOf.get(b.label);
+          return from && from !== d.screener ? { ...b, from } : b;
+        }),
+      };
+    });
+    return { at: Date.now(), as_of: last, sectors, filled };
+  })()
+    .then((snap) => {
+      divergenceCache.set(key, snap);
+      while (divergenceCache.size > BAND_RANK_MAX) divergenceCache.delete(divergenceCache.keys().next().value!);
+      return snap;
+    })
+    .finally(() => divergenceInflight.delete(key));
+  divergenceInflight.set(key, job);
+  return job;
+}
+
+/**
+ * Stocks Scan industry → the Screener sub-sector most of its Screener-labelled stocks carry, when
+ * that is clear (at least SS_FILL_MIN_STOCKS shared stocks, SS_FILL_MIN_SHARE of them on one sub-sector).
+ * Used only for stocks Screener has no label for.
+ */
+const SS_FILL_MIN_STOCKS = 3;
+const SS_FILL_MIN_SHARE = 0.6;
+
+function ssToScreenerFill(
+  screener: ReturnType<typeof loadScreenerIndustryMap>,
+  ss: ReturnType<typeof loadStockscansIndustry>,
+): Map<string, { sector: string; sub: string }> {
+  const tally = new Map<string, Map<string, number>>();
+  for (const [t, s] of ss) {
+    const lab = screener.get(t.toUpperCase());
+    const sec = lab?.sector?.trim();
+    const sub = lab?.sub_sector?.trim();
+    if (!sec || !sub || !s.industry) continue;
+    const m = tally.get(s.industry) ?? tally.set(s.industry, new Map()).get(s.industry)!;
+    const k = `${sec}\u0000${sub}`;
+    m.set(k, (m.get(k) ?? 0) + 1);
+  }
+  const out = new Map<string, { sector: string; sub: string }>();
+  for (const [ind, m] of tally) {
+    const total = [...m.values()].reduce((a, b) => a + b, 0);
+    const [k, n] = [...m].sort((a, b) => b[1] - a[1])[0]!;
+    if (total < SS_FILL_MIN_STOCKS || n / total < SS_FILL_MIN_SHARE) continue;
+    const [sector, sub] = k.split("\u0000") as [string, string];
+    out.set(ind, { sector, sub });
+  }
+  return out;
+}
+
+/** Every Trend stock once, grouped by slide sector and slide sector › Screener sub-sector. */
+function screenerGroups(keep: (ticker: string, market: string, sub: string) => boolean = () => true) {
+  const screener = loadScreenerIndustryMap();
+  const ss = loadStockscansIndustry();
+  const fill = ssToScreenerFill(screener, ss);
+  const bySector = new Map<string, SectorMember[]>();
+  const bySub = new Map<string, Map<string, SectorMember[]>>();
+  /** Sub-sector → its Screener sector. */
+  const fromOf = new Map<string, string>();
+  const seen = new Set<string>();
+  /** Stocks placed through their Stocks Scan industry (no Screener label). */
+  let filled = 0;
+  for (const s of listRotationSectors()) {
+    for (const m of s.members) {
+      const t = m.ticker.toUpperCase();
+      if (seen.has(t)) continue;
+      seen.add(t);
+      const lab = screener.get(t);
+      let sec = lab?.sector?.trim();
+      let sub = lab?.sub_sector?.trim();
+      let viaSs = false;
+      if (!sec || !sub) {
+        const f = fill.get(ss.get(t)?.industry ?? "");
+        sec = f?.sector;
+        sub = f?.sub;
+        viaSs = !!f;
+      }
+      if (!sec || !sub || !keep(t, m.market, sub)) continue;
+      const key = divergenceSectorOf(sec, sub);
+      if (!key) continue;
+      if (viaSs) filled++;
+      fromOf.set(sub, sec);
+      const member = { ticker: t, name: m.name, market: m.market };
+      bySector.set(key, [...(bySector.get(key) ?? []), member]);
+      const subs = bySub.get(key) ?? new Map<string, SectorMember[]>();
+      subs.set(sub, [...(subs.get(sub) ?? []), member]);
+      bySub.set(key, subs);
+    }
+  }
+  return { bySector, bySub, fromOf, filled };
+}
+
+/**
+ * Every Trend stock (all market caps, both boards) by its Divergence sub-sector:
+ * ticker → `<sector key>|<sub-sector>`, and that key → its stocks. For the Portfolio spread line.
+ */
+export function divergenceSubSectorIndex(): { subOf: Map<string, string>; members: Map<string, SectorMember[]> } {
+  const { bySub } = screenerGroups(() => true);
+  const subOf = new Map<string, string>();
+  const members = new Map<string, SectorMember[]>();
+  for (const [key, subs] of bySub) {
+    for (const [sub, ms] of subs) {
+      const k = `${key}|${sub}`;
+      members.set(k, ms);
+      for (const m of ms) subOf.set(m.ticker, k);
+    }
+  }
+  return { subOf, members };
+}
+
+/** Divergence baskets open in the drawer: `div:<slide sector key>` or `div:<key>|<sub-sector>`. */
+export const DIVERGENCE_ID_PREFIX = "div:";
+
+export function isDivergenceId(id: string): boolean {
+  return id.startsWith(DIVERGENCE_ID_PREFIX);
+}
+
+export function divergenceBasket(
+  id: string,
+  bandIn: McapBand = null,
+  board: DivergenceBoard = "all",
+  theme: string | null = null,
+): RotationSector | null {
+  const themed = themeSubs(theme);
+  const band = divergenceBand(bandIn);
+  const [sec, sub] = id.slice(DIVERGENCE_ID_PREFIX.length).split("|");
+  if (!sec) return null;
+  const metrics = loadMetricsMap();
+  const { bySector, bySub } = screenerGroups(
+    (t, mk, s) => (!themed || themed.has(s)) && onBoard(mk, board) && inMcapBand(metrics.get(t)?.market_cap_cr, band),
+  );
+  const members = sub ? bySub.get(sec)?.get(sub) : bySector.get(sec);
+  if (!members?.length) return null;
+  const head = DIVERGENCE_SECTORS.find((d) => d.key === sec);
+  return {
+    id,
+    label: sub || head?.label || sec,
+    starred: false,
+    created_at: "",
+    members,
+  };
 }

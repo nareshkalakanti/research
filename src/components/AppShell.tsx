@@ -115,8 +115,8 @@ const MicrocapPanel = dynamic(
   { loading: PanelFallback, ssr: false },
 );
 
-const MicrocapSectorsPanel = dynamic(
-  () => import("@/components/MicrocapSectorsPanel").then((m) => m.MicrocapSectorsPanel),
+const MicroDivergencePanel = dynamic(
+  () => import("@/components/MicroDivergencePanel").then((m) => m.MicroDivergencePanel),
   { loading: PanelFallback, ssr: false },
 );
 
@@ -153,7 +153,7 @@ const PANELS: Record<AppTab, ComponentType> = {
   "price-action": PriceActionPanel,
   breakouts: BreakoutsPanel,
   microcap: MicrocapPanel,
-  "micro-sectors": MicrocapSectorsPanel,
+  "micro-sectors": MicroDivergencePanel,
   "micro-highlow": MicrocapHighLowPanel,
   "momentum-money": MomentumMoneyPanel,
   picks: PicksTrackerPanel,
