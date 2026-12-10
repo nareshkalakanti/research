@@ -16,7 +16,9 @@ import { toYfinanceSymbol } from "@/lib/yfinance";
 
 export const WINDOW_MONTHS = 60;
 /** Fewer months than this and no line is drawn. */
-const MIN_MONTHS = 36;
+const MIN_MONTHS = 24;
+/** Price history asked of Yahoo. A first bar well after its start means the stock listed since. */
+const HISTORY_YEARS = 11;
 
 export type IntrinsicMonth = {
   ym: string;
@@ -41,6 +43,12 @@ export type IntrinsicRange = {
   ok: true;
   ticker: string;
   symbol: string;
+  /**
+   * Listing month (YYYY-MM) when the stock listed inside the price history. P/B is then only
+   * counted from the first results for a year ending after listing: before that, book value
+   * is the pre-IPO figure and P/B is far too high.
+   */
+  listed: string | null;
   months: IntrinsicMonth[];
   now: {
     price: number;
@@ -65,7 +73,7 @@ type Bar = { ym: string; close: number };
 
 async function yahooMonthly(symbol: string): Promise<Bar[]> {
   const p2 = Math.floor(Date.now() / 1000);
-  const p1 = p2 - 11 * 366 * 86_400;
+  const p1 = p2 - HISTORY_YEARS * 366 * 86_400;
   for (const host of ["query1", "query2"]) {
     try {
       const res = await fetch(
@@ -119,7 +127,13 @@ function knownFrom(date: string): string {
   return m > 12 ? `${y + 1}-${String(m - 12).padStart(2, "0")}` : `${y}-${String(m).padStart(2, "0")}`;
 }
 
-export function buildIntrinsicRange(ticker: string, symbol: string, bars: Bar[], book: Array<{ date: string; b: number }>): IntrinsicRange {
+export function buildIntrinsicRange(
+  ticker: string,
+  symbol: string,
+  bars: Bar[],
+  book: Array<{ date: string; b: number }>,
+  listed: string | null,
+): IntrinsicRange {
   const steps = book.map((x) => ({ from: knownFrom(x.date), b: x.b, date: x.date }));
   const bAt = (ym: string) => {
     let hit: (typeof steps)[number] | null = null;
@@ -128,7 +142,9 @@ export function buildIntrinsicRange(ticker: string, symbol: string, bars: Bar[],
   };
   const rows = bars.map((bar) => {
     const s = bAt(bar.ym);
-    return { ...bar, b: s?.b ?? null, pb: s ? bar.close / s.b : null };
+    // Pre-listing book value (year-end before the listing month) gives no usable P/B.
+    const usable = s != null && (!listed || s.date.slice(0, 7) >= listed);
+    return { ...bar, b: usable ? s.b : null, pb: usable ? bar.close / s.b : null };
   });
   const months: IntrinsicMonth[] = rows.map((r, i) => {
     const prior = rows.slice(Math.max(0, i - WINDOW_MONTHS), i).filter((x) => x.pb != null);
@@ -168,7 +184,7 @@ export function buildIntrinsicRange(ticker: string, symbol: string, bars: Bar[],
       };
     }
   }
-  return { ok: true, ticker, symbol, months, now };
+  return { ok: true, ticker, symbol, listed, months, now };
 }
 
 const cache = new Map<string, { at: number; v: IntrinsicRange }>();
@@ -199,7 +215,11 @@ export async function intrinsicRange(ticker: string, exchange: string | null): P
   }
   if (!bars.length) return { ok: false, error: "No monthly price history on Yahoo" };
 
-  const v = buildIntrinsicRange(ticker, symbol, bars, book);
+  // Listed inside the history: the first bar comes more than 3 months after the start asked for.
+  const start = new Date(Date.now() - HISTORY_YEARS * 366 * 86_400_000);
+  start.setUTCMonth(start.getUTCMonth() + 3);
+  const listed = bars[0]!.ym > start.toISOString().slice(0, 7) ? bars[0]!.ym : null;
+  const v = buildIntrinsicRange(ticker, symbol, bars, book, listed);
   cache.set(key, { at: Date.now(), v });
   if (cache.size > 60) cache.delete(cache.keys().next().value!);
   return v;
