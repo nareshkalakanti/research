@@ -18612,12 +18612,14 @@ html[data-theme="dark"] .napkin-alpha-card--earn .vx-earn-period.on {
   letter-spacing: -0.02em;
   color: #0a0a0a;
 }
-.napkin-eval-metric-cell--high {
-  background: color-mix(in srgb, #0a0a0a 8%, transparent) !important;
-  border-radius: 8px;
+/* EBITDA margin: green at or above the cut-off, red below; no box. */
+.napkin-eval-metric-cell.napkin-eval-metric-cell--high b,
+html[data-theme="dark"] .napkin-eval-metric-cell.napkin-eval-metric-cell--high b {
+  color: var(--ok);
 }
-.napkin-eval-metric-cell--high b {
-  color: #0a0a0a;
+.napkin-eval-metric-cell.napkin-eval-metric-cell--low b,
+html[data-theme="dark"] .napkin-eval-metric-cell.napkin-eval-metric-cell--low b {
+  color: var(--danger);
 }
 html[data-theme="dark"] .napkin-vx-table--eval7 thead tr:last-child th:nth-child(1),
 html[data-theme="dark"] .napkin-vx-table--eval7 tbody td:nth-child(1) {
@@ -18627,12 +18629,8 @@ html[data-theme="dark"] .napkin-vx-table--eval7 thead tr:last-child th:nth-child
 html[data-theme="dark"] .napkin-vx-table--eval7 tbody td:nth-child(2) {
   border-left-color: color-mix(in srgb, #f5f5f5 16%, transparent);
 }
-html[data-theme="dark"] .napkin-eval-metric-cell b,
-html[data-theme="dark"] .napkin-eval-metric-cell--high b {
+html[data-theme="dark"] .napkin-eval-metric-cell b {
   color: #f5f5f5;
-}
-html[data-theme="dark"] .napkin-eval-metric-cell--high {
-  background: color-mix(in srgb, #f5f5f5 10%, transparent) !important;
 }
 
 .napkin-data-src {

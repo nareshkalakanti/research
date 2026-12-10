@@ -211,7 +211,7 @@ export function NapkinPortfolioEval({
                       {showMetrics ? (
                         <>
                           <td
-                            className={`num napkin-eval-metric-cell napkin-eval-cx${ebitdaHigh ? " napkin-eval-metric-cell--high" : ""}`}
+                            className={`num napkin-eval-metric-cell napkin-eval-cx${ebitdaHigh ? " napkin-eval-metric-cell--high" : ebitdaPct != null ? " napkin-eval-metric-cell--low" : ""}`}
                             title={
                               ebitdaHigh
                                 ? `EBITDA margin ≥ ${(NAPKIN_PERF.ebitdaMarginMin * 100).toFixed(0)}% — elevated vs typical engineering`
