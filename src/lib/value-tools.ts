@@ -80,7 +80,12 @@ type ScreenerLegs = {
   salesNa?: ValueNa | null;
   /** 3-yr window starts in a trough (below 60% of an earlier year): a recovery, not growth. */
   salesRecovery?: boolean;
+  /** Latest full year's interest coverage: (PBT + interest) ÷ interest. */
+  icr?: IcrLeg | null;
 };
+
+/** Interest coverage, latest full year (Screener P&L). `none`: no interest paid. */
+export type IcrLeg = { v: number | null; none: boolean; fy: string };
 
 function loadScreenerLegs(): Map<string, ScreenerLegs> {
   const out = new Map<string, ScreenerLegs>();
@@ -111,6 +116,28 @@ function loadScreenerLegs(): Map<string, ScreenerLegs> {
           });
         } catch {
           /* bad row */
+        }
+      }
+      // Interest coverage, latest full year: (PBT + interest) ÷ interest (Screener P&L).
+      for (const r of db.prepare(`SELECT UPPER(ticker) AS t, pl_json FROM screener_annual_pl_cache`).all() as Array<{ t: string; pl_json: string }>) {
+        try {
+          const p = JSON.parse(r.pl_json) as { dates?: string[]; interest?: Array<number | null>; pbt?: Array<number | null> };
+          if (!p.dates?.length || !p.interest || !p.pbt) continue;
+          const months = new Map<string, number>();
+          for (const d of p.dates) months.set(d.slice(5, 7), (months.get(d.slice(5, 7)) ?? 0) + 1);
+          const main = [...months].sort((x, y) => y[1] - x[1])[0]?.[0];
+          let i = p.dates.length - 1;
+          while (i >= 0 && p.dates[i]!.slice(5, 7) !== main) i--;
+          const interest = i >= 0 ? p.interest[i] : null;
+          const pbt = i >= 0 ? p.pbt[i] : null;
+          if (interest == null || pbt == null) continue;
+          const fy = p.dates[i]!.slice(0, 4);
+          const icr: IcrLeg = interest <= 0.01 ? { v: null, none: true, fy } : { v: (pbt + interest) / interest, none: false, fy };
+          const e = out.get(r.t);
+          if (e) e.icr = icr;
+          else out.set(r.t, { sales3y: null, roce3y: null, fy: null, icr });
+        } catch {
+          /* skip */
         }
       }
       // Latest book value (equity + reserves) → P/B when Yahoo has none.
@@ -186,6 +213,8 @@ export type ValueStock = {
   na: ValueNa | null;
   /** Sales growth measured from a trough: shown, but ranked last on growth. */
   sales_recovery: boolean;
+  /** Interest coverage, latest full year (null / missing = no Screener P&L saved). */
+  icr?: IcrLeg | null;
 };
 
 /** Below this market cap (₹ Cr) the gap fill skips a stock unless asked to include micro-caps. */
@@ -274,6 +303,7 @@ function computeValueUniverse(): ValueUniverse {
       pb,
       na,
       sales_recovery: sc?.sales3y != null && !!sc.salesRecovery,
+      icr: sc?.icr ?? null,
       src:
         sales3y == null && roce3y == null && pb == null
           ? null

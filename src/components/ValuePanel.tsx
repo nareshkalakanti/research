@@ -38,7 +38,13 @@ type Stock = {
   na?: "no_revenue" | "short_history" | "erratic" | "negative_equity" | null;
   /** 3-yr sales growth measured from a trough: shown, ranked last on growth. */
   sales_recovery?: boolean;
+  /** Interest coverage, latest full year (Screener P&L); none = no interest paid. */
+  icr?: { v: number | null; none: boolean; fy: string } | null;
 };
+
+/** Ratio filter (README-filters.md): interest coverage ratio > 2.5. */
+const ICR_MIN = 2.5;
+const icrPass = (r: Pick<Stock, "icr">) => !!r.icr && (r.icr.none || (r.icr.v != null && r.icr.v > ICR_MIN));
 
 const NA_LABEL: Record<NonNullable<Stock["na"]>, { short: string; title: string }> = {
   no_revenue: { short: "No revenue", title: "No or tiny sales (under ₹1 Cr) in the 3-year window: growth has no meaning" },
@@ -83,6 +89,8 @@ type Filters = {
   exch: string;
   /** Only stocks in a governance business group (any group). */
   inGroup: boolean;
+  /** Only stocks with interest coverage > 2.5× in the latest full year. */
+  icr: boolean;
   /** Set when a company is picked from the suggestions: show that code only. */
   code?: string;
 };
@@ -98,6 +106,7 @@ const EMPTY: Filters = {
   maxCap: "",
   exch: "all",
   inGroup: false,
+  icr: false,
 };
 
 const EXCH_IDS: ExchangeId[] = ["all", "NSE", "NSE SME", "BSE", "BSE SME"];
@@ -147,7 +156,8 @@ const isDefault = (f: Filters) =>
   !f.minCap &&
   !f.maxCap &&
   boardOf(f.exch) === "all" &&
-  !f.inGroup;
+  !f.inGroup &&
+  !f.icr;
 
 /** One industry opened from a link (all sizes, so the companies seen elsewhere are here). */
 const industryFilters = (name: string): Filters => ({ ...EMPTY, industries: [name], minCap: "" });
@@ -433,6 +443,7 @@ export function ValuePanel() {
           prev.minCount === draft.minCount &&
           prev.exch === draft.exch &&
           prev.inGroup === draft.inGroup &&
+          prev.icr === draft.icr &&
           prev.code === draft.code &&
           prev.industries === draft.industries &&
           prev.groups === draft.groups &&
@@ -507,6 +518,7 @@ export function ValuePanel() {
       return (rows ?? []).filter((r) => {
         if (!matchesBoard(r, board)) return false;
         if (!inCap(r, band)) return false;
+        if (f.icr && !icrPass(r)) return false;
         if (!skip.group) {
           if (f.inGroup && !r.group_key) return false;
           if (f.groups.length && !f.groups.includes(r.group_key ?? "")) return false;
@@ -748,6 +760,21 @@ export function ValuePanel() {
                     In a group
                   </button>
                 </div>
+              </div>
+              <div className="vx-field vx-filters-compact">
+                <span className="vx-label">Interest cover</span>
+                <button
+                  type="button"
+                  className={`vx-only${draft.icr ? " on" : ""}`}
+                  aria-pressed={draft.icr}
+                  title={
+                    "Interest coverage ratio > 2.5: (PBT + interest) ÷ interest, latest full year (Screener P&L).\n" +
+                    "No interest paid counts as a pass. Stocks with no saved P&L are left out."
+                  }
+                  onClick={() => applyNow({ ...draft, icr: !draft.icr })}
+                >
+                  &gt; 2.5×
+                </button>
               </div>
               <label className="vx-field vx-filters-compact">
                 <span className="vx-label">Industry size</span>
