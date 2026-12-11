@@ -193,6 +193,120 @@ async function chartCloses(symbol: string, years: number): Promise<Close[]> {
   return out;
 }
 
+/** No close for longer than this (calendar days) is a hole in the source, not a holiday. */
+const HOLE_DAYS = 45;
+/** BSE closes replace a broken stretch only when both boards agree within this at its two ends. */
+const HOLE_EDGE_TOL = 0.02;
+/** How far (sessions) to look past a broken stretch for a day both boards agree on. */
+const HOLE_EDGE_SEARCH = 5;
+
+/**
+ * Yahoo's NSE series can be broken for months: one price repeated, then blank
+ * closes, then the same price again (KIRLFER, GOODYEAR, KENNAMET, EVONILE,
+ * WATERBASE: ₹ frozen from 25 Oct 2023, blank Dec 2023 – Apr 2026). Its BSE
+ * series has the real closes. For each hole: widen it over the repeated price on
+ * both sides, find the nearest day on each side where NSE and BSE agree within
+ * 2%, and take BSE closes for every day between those two days. No such day
+ * within 5 sessions on either side: the series is left as it is.
+ */
+export async function fillHolesFromBse(sym: string, bars: Close[], years: number): Promise<Close[]> {
+  if (!/\.NS$/i.test(sym) || /-SM\.NS$/i.test(sym)) return bars;
+  const holes: number[] = [];
+  for (let i = 1; i < bars.length; i++) {
+    const days = (Date.parse(`${bars[i]!.date}T00:00:00Z`) - Date.parse(`${bars[i - 1]!.date}T00:00:00Z`)) / 86_400_000;
+    if (days > HOLE_DAYS) holes.push(i);
+  }
+  if (!holes.length) return bars;
+  let bse: Close[];
+  try {
+    bse = await chartCloses(sym.replace(/\.NS$/i, ".BO"), years);
+  } catch {
+    return bars;
+  }
+  const at = new Map(bse.map((b) => [b.date, b.close]));
+  const agrees = (j: number) => {
+    const c = at.get(bars[j]!.date);
+    return c != null && Math.abs(bars[j]!.close / c - 1) <= HOLE_EDGE_TOL;
+  };
+  const spans: Array<[string, string]> = [];
+  for (const i of holes) {
+    let k = i - 1;
+    while (k > 0 && bars[k - 1]!.close === bars[k]!.close) k--;
+    let m = i;
+    while (m + 1 < bars.length && bars[m + 1]!.close === bars[m]!.close) m++;
+    let left = -1;
+    for (let j = k - 1; j >= Math.max(0, k - HOLE_EDGE_SEARCH); j--)
+      if (agrees(j)) {
+        left = j;
+        break;
+      }
+    let right = -1;
+    for (let j = m + 1; j < Math.min(bars.length, m + 1 + HOLE_EDGE_SEARCH); j++)
+      if (agrees(j)) {
+        right = j;
+        break;
+      }
+    if (left >= 0 && right >= 0) spans.push([bars[left]!.date, bars[right]!.date]);
+  }
+  if (!spans.length) return bars;
+  const inside = (d: string) => spans.some(([a, z]) => d > a && d < z);
+  return [...bars.filter((b) => !inside(b.date)), ...bse.filter((b) => inside(b.date))].sort((x, y) =>
+    x.date.localeCompare(y.date),
+  );
+}
+
+/**
+ * A one-day fall below ×0.75 (beyond the 20% circuit) is checked against Groww:
+ * ×0.50 is a 1:2 split or 1:1 bonus, ×0.67 a 1:2 bonus. Groww must show at most a
+ * circuit-sized move that day, and the gap between them must be split-sized.
+ */
+const SPLIT_CHECK_BELOW = 0.75;
+const GROWW_NO_FALL = 0.8;
+const SPLIT_FACTOR = { min: 0.45, max: 0.75 } as const;
+
+/**
+ * Yahoo leaves some splits / bonuses unadjusted, and a ×0.50 fall is inside what
+ * adjustSplitJumps lets through (PARAS 1:2 split and SHARDAMOTR 1:1 bonus, both
+ * 1 Jan 2025). Groww's candles are adjusted for splits and bonuses but not for
+ * demergers. So a fall that Groww does not show on the same day is a split or
+ * bonus: earlier closes are scaled by the difference. A fall Groww shows too
+ * (a real fall, or a demerger like TMPV, QUESS, SKFINDIA) is left alone.
+ */
+export async function confirmSplitsWithGroww(ticker: string, market: string | null | undefined, bars: Close[]): Promise<Close[]> {
+  const idx: number[] = [];
+  for (let i = 1; i < bars.length; i++) {
+    const prev = bars[i - 1]!.close;
+    if (prev > 0 && bars[i]!.close / prev < SPLIT_CHECK_BELOW) idx.push(i);
+  }
+  if (!idx.length) return bars;
+  const exchange = (market || "").toUpperCase().includes("BSE") ? "BSE" : "NSE";
+  const days = Math.ceil((Date.now() - Date.parse(`${bars[idx[0]! - 1]!.date}T00:00:00Z`)) / 86_400_000) + 10;
+  let groww: Map<string, number>;
+  try {
+    const g = await fetchGrowwDailyBarsOne(ticker.replace(/-SM$/i, ""), exchange, days);
+    groww = new Map(g.map((b) => [b.date, b.close]));
+  } catch {
+    return bars;
+  }
+  if (!groww.size) return bars;
+  const out = bars.map((b) => ({ ...b }));
+  for (let k = idx.length - 1; k >= 0; k--) {
+    const i = idx[k]!;
+    const gp = groww.get(bars[i - 1]!.date);
+    const gd = groww.get(bars[i]!.date);
+    if (!(gp! > 0) || !(gd! > 0)) continue;
+    const growwRatio = gd! / gp!;
+    if (growwRatio < GROWW_NO_FALL || growwRatio > 1 / GROWW_NO_FALL) continue;
+    const factor = bars[i]!.close / bars[i - 1]!.close / growwRatio;
+    if (factor < SPLIT_FACTOR.min || factor > SPLIT_FACTOR.max) continue;
+    for (let j = 0; j < i; j++) {
+      out[j]!.close *= factor;
+      if (out[j]!.volume != null) out[j]!.volume = out[j]!.volume! / factor;
+    }
+  }
+  return out;
+}
+
 const isRecent = (bars: Close[]) =>
   Date.now() - Date.parse(`${bars.at(-1)?.date ?? "1970-01-01"}T12:00:00Z`) < 12 * 86_400_000;
 
@@ -231,8 +345,8 @@ async function directCloses(ticker: string, market: string | null | undefined, y
   for (const sym of yfSymbolCandidates(ticker, market).slice(0, 4)) {
     try {
       const bars = await chartCloses(sym, years);
-      if (bars.length >= 60 && isRecent(bars) && !startsLate(bars)) return bars;
-      if (bars.length >= 2 && (!best.length || better(bars, best))) best = bars;
+      if (bars.length >= 60 && isRecent(bars) && !startsLate(bars)) return fillHolesFromBse(sym, bars, years);
+      if (bars.length >= 2 && (!best.length || better(bars, best))) best = await fillHolesFromBse(sym, bars, years);
     } catch {
       /* next alias */
     }
@@ -268,9 +382,13 @@ async function fetchAndStore(key: string, ticker: string, market: string | null 
           volume: b.volume ?? 0,
         }));
       else
-        bars = adjustSplitJumps(
-          bars.map((b) => ({ date: b.date, open: b.close, high: b.close, low: b.close, close: b.close, volume: b.volume ?? 0 })),
-        ).map((b) => ({ date: b.date, close: b.close, volume: b.volume }));
+        bars = await confirmSplitsWithGroww(
+          ticker,
+          market,
+          adjustSplitJumps(
+            bars.map((b) => ({ date: b.date, open: b.close, high: b.close, low: b.close, close: b.close, volume: b.volume ?? 0 })),
+          ).map((b) => ({ date: b.date, close: b.close, volume: b.volume })),
+        );
     } catch {
       bars = [];
     }
