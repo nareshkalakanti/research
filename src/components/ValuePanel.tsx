@@ -1345,7 +1345,8 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
                           {pct(r.roce3y)} <span className="vx-r">({r.rR})</span>
                         </td>
                         <td className="num">
-                          {r.pb?.toFixed(2)} <span className="vx-r">({r.pR})</span>
+                          {r.pb != null ? r.pb.toFixed(2) : r.na === "negative_equity" ? <NaChip na="negative_equity" /> : "—"}{" "}
+                          <span className="vx-r">({r.pR})</span>
                         </td>
                         <td className="num vx-total">
                           #{r.rank} <span className="vx-r">· {r.total}</span>
@@ -1358,7 +1359,7 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
                         <td className="num">{cr(r.mcap)}</td>
                         <td className="num">{pct(r.sales3y)}</td>
                         <td className="num">{pct(r.roce3y)}</td>
-                        <td className="num">{r.pb != null && r.pb > 0 ? r.pb.toFixed(2) : "—"}</td>
+                        <td className="num">{r.pb != null && r.pb > 0 ? r.pb.toFixed(2) : r.na === "negative_equity" ? <NaChip na="negative_equity" /> : "—"}</td>
                         <td className="num">
                           <span className="vx-nodata">{r.na ? "Not rankable" : "No data yet"}</span>
                         </td>
@@ -1608,7 +1609,8 @@ function CycleView({
                           {pct(r.roce3y)} <span className="vx-r">({r.rR})</span>
                         </td>
                         <td className="num">
-                          {r.pb?.toFixed(2)} <span className="vx-r">({r.pR})</span>
+                          {r.pb != null ? r.pb.toFixed(2) : r.na === "negative_equity" ? <NaChip na="negative_equity" /> : "—"}{" "}
+                          <span className="vx-r">({r.pR})</span>
                         </td>
                         <td className="num vx-total">
                           #{r.rank} <span className="vx-r">· {r.total}</span>
