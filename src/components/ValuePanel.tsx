@@ -493,7 +493,7 @@ export function ValuePanel() {
 
   const ranked = useMemo(() => {
     if (!rows) return [];
-    // Industry size counts only the companies the other filters keep (board · cap · group).
+    // Industry size counts only the companies the other filters keep (board · cap).
     const sizes = new Map<string, number>();
     for (const r of scope(applied, { industry: true })) sizes.set(r.industry ?? "", (sizes.get(r.industry ?? "") ?? 0) + 1);
     const set = scope(applied).filter((r) => !applied.minCount || (sizes.get(r.industry ?? "") ?? 0) >= applied.minCount);
@@ -842,7 +842,7 @@ export function ValuePanel() {
                               {r.sales_recovery ? (
                                 <>
                                   {" "}
-                                  <span className="vx-na" >
+                                  <span className="vx-na" title="3-year sales growth measured from a trough: shown, ranked last on growth">
                                     Recovery
                                   </span>
                                 </>
