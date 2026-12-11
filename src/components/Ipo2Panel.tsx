@@ -7,6 +7,8 @@ import { napkinUrl, tradingviewUrl, websiteUrl } from "@/lib/links";
 import { MmChart } from "@/components/MmChart";
 import type { Ipo2Entry, Ipo2Stage } from "@/lib/ipo2-bases";
 import type { Ipo2Result, Ipo2Row } from "@/lib/ipo2-screen";
+import { useUrlEnumParam } from "@/lib/url-enum-param";
+import { IpoLlmPanel } from "@/components/IpoLlmPanel";
 
 /** Stage chips / pills shared by the IPO2 screen and the Napkin bases card. */
 const STAGES: Array<{ id: Ipo2Stage; label: string; hint: string }> = [
@@ -85,7 +87,15 @@ function DetailRow({ ticker, market, cols }: { ticker: string; market: string; c
 
 const PAGE = 150;
 
+const IPO_VIEWS = ["screen", "llm"] as const;
+
+/** IPO section: the screen, or the LLM Strategy page (`?v=llm`). */
 export function Ipo2Panel() {
+  const [view] = useUrlEnumParam("v", IPO_VIEWS, "screen");
+  return view === "llm" ? <IpoLlmPanel /> : <Ipo2Screen />;
+}
+
+function Ipo2Screen() {
   const [data, setData] = useState<(Ipo2Result & { ok: boolean; error?: string }) | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);

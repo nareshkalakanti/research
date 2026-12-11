@@ -73,7 +73,15 @@ export const APP_GROUPS: AppGroup[] = [
   { id: "markets", label: "Trends", short: "Trends", tabs: [{ id: "rotation", label: "Trends" }] },
   { id: "portfolio", label: "Analyst", short: "Analyst", tabs: [{ id: "portfolio", label: "Analyst" }] },
   { id: "microcap", label: "Microcap", short: "Micro", tabs: [{ id: "micro-sectors", label: "Micro Monopolies" }] },
-  { id: "momentum", label: "IPO", short: "IPO", tabs: [{ id: "ipo2", label: "IPO" }] },
+  {
+    id: "momentum",
+    label: "IPO",
+    short: "IPO",
+    tabs: [
+      { id: "ipo2", label: "IPO", view: { param: "v", value: null } },
+      { id: "ipo2", label: "LLM Strategy", view: { param: "v", value: "llm" } },
+    ],
+  },
   {
     id: "value",
     label: "Intrinsic Value Tool",

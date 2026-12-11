@@ -104,3 +104,6 @@ next-env.d.ts
 data/.recovered-*
 data/.corrupt-bak/
 
+
+# LLM strategy: prospectus PDFs, extractions, model (local only)
+/data/llm/

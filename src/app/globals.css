@@ -29025,3 +29025,13 @@ html[data-theme] .topbar .btn-logout { height: 34px; padding: 0 12px; border-rad
 .nai-key-min { background: var(--ok); }
 .nai-key-max { background: var(--danger); }
 .nai-tip-win { color: var(--muted); margin-top: 2px; }
+
+/* IPO › LLM Strategy (IPO momentum picks) */
+.ipo-llm-card {
+  padding: 16px 18px;
+}
+.ipo-llm-test {
+  display: block;
+  margin-top: 10px;
+  cursor: help;
+}
