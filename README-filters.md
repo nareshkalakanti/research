@@ -175,3 +175,55 @@ Not tested: Tata Motors (no saved Screener data) and GRM Overseas (no Yahoo hist
 - Eight stocks, with circle dates read off the charts to the nearest month.
 - The saved Screener history starts in FY15, so some stocks have 42–57 months of history instead of 60.
 - The max line has not been tested: the slides show no sells to test it against.
+
+## Our Portfolio scoring compared with these filters (our working)
+
+The app's Portfolio scoring (Napkin › Evaluation and the Portfolio page, `src/lib/portfolio-review.ts`) set against the filters above. "—" means no rule there.
+
+**Fundamental** (ours: 6 checks)
+
+| Metric | Ours (Portfolio) | README filter |
+|---|---|---|
+| Book value growth | Per share, CAGR > 10% over 10 years (5 or 3 if fewer). +1 | — (tracked yearly, no cut-off) |
+| Sales growth | CAGR > 10% over 10 years. +1 | — (tracked yearly, no cut-off) |
+| ROCE | 10-year average > 10%. +1 | **3-year > 15%** |
+| Interest coverage | (PBT + interest) ÷ interest **> 2.5×**, latest year. +1 (was > 5× before 11 Dec 2026) | **> 2.5** ✓ |
+| Capex | Net block > 2× the previous year. +1 | — |
+| Quality turnover | Other income < 10% of revenue. +1, else −1 | — (tracked yearly, no cut-off) |
+| Growth across a business change | Not scored ("Not comparable") | — |
+
+**Management** (ours: 6 checks, 0 or +1 each)
+
+| Metric | Ours (Portfolio) | README filter |
+|---|---|---|
+| Shareholder count | Down vs the previous filing or a year ago. +1 | — |
+| Promoter pledge | 0%. +1 | — |
+| FII + DII | ≥ 1%. +1 | — |
+| Promoter holding, 3 years | Up ≥ 0.5 pp. +1 | — |
+| Promoter holding, quarter | Up vs last quarter. +1 | — |
+| Promoter holding, level | > 40%, latest filing. +1 (added 11 Dec 2026) | **> 40%** ✓ |
+
+**Valuation** (ours: 6 checks)
+
+| Metric | Ours (Portfolio) | README filter |
+|---|---|---|
+| P/B vs peers | Below the industry median: +1; above 2×: −1 | — (the "Buying/Selling price" slide compares P/B with the industry and its own 5 years, without a score) |
+| P/S vs own history | Below its own 5-year median: +1; above 2×: −1 | — |
+| Graham number | Price below √(22.5 × EPS × BVPS): +1; above 2×: −1 | — |
+| Intrinsic value | Price below EPS × (8.5 + 2g), g capped at 20%: +1; above 2×: −1 | — |
+| Cash rich | Cash − debt > market cap: +2; debt > market cap: −1 | — |
+| Dividend yield | < 1%, Screener's figure. +1; not scored when Screener has none (added 11 Dec 2026) | **< 1.0** ✓ |
+
+**Only in the README** (not scored in the app)
+
+| README filter | In the app |
+|---|---|
+| Market cap < ₹5,000 Cr | Only as a filter (the market cap range on Value and the stock lists), not a score |
+| Profit-making company | Not a separate check (it affects EPS-based checks) |
+| ROA, 3 years > 15% | Not anywhere: total assets aren't saved |
+
+**Totals:** ours is Fundamental (6) + Management (6) = Quality out of 12, plus Valuation (up to +7), for a total out of 19. The ratings are Excellent 13+, Good 9–12, Average 5–8, Poor 4 or less (the same cut-offs as when the total was out of 17). The slide's filters are plain yes/no checks with no total.
+
+**Where the two still disagree on the same metric:** ROCE, 10-year average > 10% against 3-year > 15%.
+
+The Value page also has an optional **Interest cover > 2.5×** filter (an on/off button in its filter row) with the same rule.

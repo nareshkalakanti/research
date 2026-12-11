@@ -100,7 +100,7 @@ function scorePass(f: string, score: number, has: boolean): boolean {
   if (f === "<0") return score < 0;
   return score >= Number(f.slice(2));
 }
-/** Final rating for a total out of 17 (same cuts as the server: 13 · 9 · 5). */
+/** Final rating for a total out of 19 (same cuts as the server: 13 · 9 · 5). */
 function ratingOfTotal(t: number): ReviewRow["rating"] {
   return t >= 13 ? "Excellent" : t >= 9 ? "Good" : t >= 5 ? "Average" : "Poor";
 }
@@ -117,7 +117,7 @@ const VALUATION_OPTS: PickOpt[] = [
   { v: ">=0", label: "0+" },
   { v: "<0", label: "Below 0" },
 ];
-/** Total out of 17, by the rating cuts: Excellent 13+ · Good 9–12 · Average 5–8 · Poor ≤ 4. */
+/** Total out of 19, by the rating cuts: Excellent 13+ · Good 9–12 · Average 5–8 · Poor ≤ 4. */
 const TOTAL_OPTS: PickOpt[] = [
   { v: "", label: "All" },
   { v: ">=13", label: "13+" },
@@ -134,7 +134,7 @@ function readSavedFilters(bag: string): SavedFilters {
     const ok = (x: unknown, opts: PickOpt[]) => (typeof x === "string" && opts.some((o) => o.v === x) ? x : "");
     return {
       f: ok(j.f, atLeast(6)),
-      m: ok(j.m, atLeast(5)),
+      m: ok(j.m, atLeast(6)),
       v: ok(j.v, VALUATION_OPTS),
       t: ok(j.t, TOTAL_OPTS),
       grouped: j.grouped !== false,
@@ -167,9 +167,9 @@ function ScorePick({ label, value, onChange, options, hint }: { label: string; v
 
 const DRAWER: Record<DrawerKind, { title: string; label: string; max: number; }> = {
   fundamental: { title: "Fundamental parameters", label: "Fundamental score", max: 6 },
-  management: { title: "Management parameters", label: "Management score", max: 5 },
-  quality: { title: "Quality parameters", label: "Quality score", max: 11 },
-  valuation: { title: "Valuation parameters", label: "Valuation score", max: 6 },
+  management: { title: "Management parameters", label: "Management score", max: 6 },
+  quality: { title: "Quality parameters", label: "Quality score", max: 12 },
+  valuation: { title: "Valuation parameters", label: "Valuation score", max: 7 },
 };
 
 
@@ -538,8 +538,8 @@ export function PortfolioReviewPanel({
   };
 
   const FUND_MAX = 6;
-  const MGMT_MAX = 5;
-  const QUALITY_MAX = 11;
+  const MGMT_MAX = 6;
+  const QUALITY_MAX = 12;
 
   const filtering = !!(fF || fM || fV || fT || find.trim() || onlyIndustries);
   const shown = useMemo(() => {
@@ -689,7 +689,7 @@ export function PortfolioReviewPanel({
                     <td className="num vx-total-cell">
                       {r.scored < 0 ? null : (
                         <>
-                          {r.total} <small>/ 17</small>
+                          {r.total} <small>/ {r.total_max || 19}</small>
                         </>
                       )}
                     </td>
@@ -869,7 +869,7 @@ export function PortfolioReviewPanel({
                 <ScorePick label="Fundamental" value={fF} onChange={setFF} options={atLeast(FUND_MAX)} />
                 <ScorePick label="Management" value={fM} onChange={setFM} options={atLeast(MGMT_MAX)} />
                 <ScorePick label="Valuation" value={fV} onChange={setFV} options={VALUATION_OPTS} />
-                <ScorePick label="Total" value={fT} onChange={setFT} options={TOTAL_OPTS} hint="Out of 17 · Excellent 13+ · Good 9–12 · Average 5–8 · Poor below 5" />
+                <ScorePick label="Total" value={fT} onChange={setFT} options={TOTAL_OPTS} hint="Out of 19 · Excellent 13+ · Good 9–12 · Average 5–8 · Poor below 5" />
                 {groupByIndustry ? (
                   <div className="an-view" role="group" aria-label="List view">
                     <button type="button" className={grouped ? "on" : ""} aria-pressed={grouped} onClick={() => setGrouped(true)} title={groupInfo ? "Grouped by industry in Trend order: in both Top 20s first (by average rank), then in one Top 20 (by rank), then the rest" : "Grouped by industry, best average first"}>
@@ -919,10 +919,10 @@ export function PortfolioReviewPanel({
                 <th>Company</th>
                 <th>Sector</th>
                 <th className="num" title="Click a score for its checklist · out of 6">Fundamental</th>
-                <th className="num" title="Click a score for its checklist · out of 5">Management</th>
-                <th className="num" title="Fundamental + management · out of 11">Quality</th>
+                <th className="num" title="Click a score for its checklist · out of 6">Management</th>
+                <th className="num" title="Fundamental + management · out of 12">Quality</th>
                 <th className="num" title="−5 to +6">Valuation</th>
-                <th className="num" title="Quality + valuation · out of 17">Total</th>
+                <th className="num" title="Quality + valuation · out of 19">Total</th>
                 <th>Rating</th>
                 <th className="num" aria-label="Remove" />
               </tr>
@@ -1020,7 +1020,7 @@ export function PortfolioReviewPanel({
                             >
                               <span className={`vx-rating vx-rating--${finalRatingTone(ratingOfTotal(g.avg))}`}>{ratingOfTotal(g.avg)}</span>
                               <b>{g.avg.toFixed(1)}</b>
-                              <small>/ 17 avg</small>
+                              <small>/ 19 avg</small>
                             </span>
                           ) : null}
                         </button>

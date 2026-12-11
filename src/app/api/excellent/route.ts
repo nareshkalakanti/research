@@ -12,7 +12,7 @@ const MIN_ROCE = 15;
 const rank = (rating: string) => (rating === "Excellent" ? 0 : 1);
 
 /**
- * GET /api/excellent: every stock rated Excellent (total 13+ of 17) or Good
+ * GET /api/excellent: every stock rated Excellent (total 13+ of 19) or Good
  * (9–12) by the Portfolio review, from saved scores only, Excellent first. Nothing is fetched unless
  * asked: `?score=1` queues universe stocks without a current score behind anything already waiting
  * (Watchlist first), one Screener page every 20–30 s.

@@ -7,7 +7,7 @@ import { checkBubbleTone, finalRatingTone, tablePillTone } from "@/lib/review-sc
 
 /**
  * Evaluation on Napkin (second row, below Score /20):
- * Fundamental /6 · Management /5 · Quality /11 · Valuation (−5…+6 cell, /6 drawer) · Total /17.
+ * Fundamental /6 · Management /6 · Quality /12 · Valuation (−5…+7 cell, /7 drawer) · Total /19.
  * Matches Portfolio review labels, drawer score, and checklist layout.
  * Pill colours from screenshot gold (`review-score-tone`).
  */
@@ -53,23 +53,23 @@ const DRAWER: Record<
   management: {
     title: "Management parameters",
     label: "Management score",
-    max: 5,
+    max: 6,
   },
   quality: {
     title: "Quality parameters",
     label: "Quality score",
-    max: 11,
+    max: 12,
   },
   valuation: {
     title: "Valuation parameters",
     label: "Valuation score",
-    max: 6,
+    max: 7,
   },
 };
 
 const FUND_MAX = 6;
-const MGMT_MAX = 5;
-const QUALITY_MAX = 11;
+const MGMT_MAX = 6;
+const QUALITY_MAX = 12;
 
 function metricOk(v: string | null | undefined): string | null {
   const t = (v || "").trim();
@@ -266,7 +266,7 @@ export function NapkinPortfolioEval({
                         </button>
                       </td>
                       <td className="num vx-total-cell">
-                        {row.total} <small>/ 17</small>
+                        {row.total} <small>/ {row.total_max || 19}</small>
                       </td>
                       <td>
                         <span

@@ -11,7 +11,7 @@ import type { SevenRuleResult } from "@/lib/seven-rule-score";
 import type { ExpandQuarterData } from "@/lib/use-expand-quarters";
 
 /**
- * Score (first Napkin row; Evaluation /17 sits below): five scores, total /20.
+ * Score (first Napkin row; Evaluation /19 sits below): five scores, total /20.
  *
  *   Quality       /6   10/5/3-yr book value, EPS, sales CAGR, ROCE avg, promoter
  *   Momentum      /5   7 rules scaled to 5 — earnings/returns (not price)

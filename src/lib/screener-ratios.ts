@@ -20,6 +20,8 @@ export type ScreenerTopRatios = {
   book_value?: number | null;
   /** Face value per share (₹). */
   face_value?: number | null;
+  /** Dividend yield, percent (0.25 = 0.25%). Absent on cache rows written before it was parsed. */
+  dividend_yield?: number | null;
 };
 
 type CacheRow = {
@@ -62,6 +64,7 @@ function emptyRatios(): ScreenerTopRatios {
     current_price: null,
     book_value: null,
     face_value: null,
+    dividend_yield: null,
   };
 }
 
@@ -95,6 +98,7 @@ export function parseScreenerTopRatios(html: string): ScreenerTopRatios {
     else if (key === "current price") out.current_price = val;
     else if (key === "book value") out.book_value = val;
     else if (key === "face value") out.face_value = val;
+    else if (key === "dividend yield") out.dividend_yield = val;
   });
   return out;
 }
@@ -141,7 +145,7 @@ function writeCache(ticker: string, ratios: ScreenerTopRatios): void {
 /** Top ratios from Screener company page (consolidated, then standalone). */
 export async function fetchScreenerTopRatios(
   ticker: string,
-  opts?: { force?: boolean; needBook?: boolean },
+  opts?: { force?: boolean; needBook?: boolean; needDividend?: boolean },
 ): Promise<ScreenerTopRatios> {
   const key = ticker.trim().toUpperCase();
   if (!key) return emptyRatios();
@@ -149,7 +153,13 @@ export async function fetchScreenerTopRatios(
   if (!opts?.force) {
     const cached = readCache(key);
     // needBook: a row saved before book / face value were parsed is fetched again.
-    if (cached && (!opts?.needBook || cached.book_value !== undefined)) return cached;
+    // needDividend: the same for dividend yield.
+    if (
+      cached &&
+      (!opts?.needBook || cached.book_value !== undefined) &&
+      (!opts?.needDividend || cached.dividend_yield !== undefined)
+    )
+      return cached;
   }
 
   try {
