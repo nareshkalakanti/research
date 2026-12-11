@@ -307,6 +307,7 @@ function FillBar({ missing, fetchable, onDone }: { missing: number; fetchable: n
 const VALUE_SUBTABS = [
   "rank",
   "cycle",
+  "group-cycle",
   "groups",
   "valuation",
   "winds",
@@ -327,6 +328,7 @@ function pushRankIndustry(name: string, returnTab: ValueSubTab): void {
 const RETURN_TAB_LABEL: Partial<Record<ValueSubTab, string>> = {
   winds: "Upcycle / Downcycle",
   cycle: "Industry cycle",
+  "group-cycle": "Group cycle",
   groups: "Groups",
   valuation: "Valuation",
   earnings: "Earnings Trends",
@@ -559,6 +561,8 @@ export function ValuePanel() {
               <span className={`vx-eyebrow${tab === "winds" ? " vx-eyebrow--cycle" : ""}`}>
                 {tab === "cycle"
                   ? "Industry cycle map"
+                  : tab === "group-cycle"
+                    ? "Business group cycle map"
                   : tab === "groups"
                     ? "Business groups"
                   : tab === "valuation"
@@ -571,6 +575,10 @@ export function ValuePanel() {
                 {tab === "cycle" ? (
                   <>
                     Industry <span>Cycle</span>
+                  </>
+                ) : tab === "group-cycle" ? (
+                  <>
+                    Group <span>Cycle</span>
                   </>
                 ) : tab === "groups" ? (
                   <>
@@ -875,6 +883,8 @@ export function ValuePanel() {
         </>
       ) : tab === "cycle" ? (
         <CycleView rows={rows} onOpen={openIndustry} />
+      ) : tab === "group-cycle" ? (
+        <CycleView rows={rows} onOpen={openIndustry} by="group" />
       ) : tab === "groups" ? (
         <GroupsView rows={rows} />
       ) : tab === "valuation" ? (
@@ -1371,11 +1381,19 @@ const PICKS_PER_INDUSTRY = 3;
 function CycleView({
   rows,
   onOpen,
+  by = "industry",
 }: {
   rows: Stock[] | null;
   onOpen: (industry: string) => void;
+  /** "group": the same rules per business group (Value › Group Cycle); rows' `industry` is the group name. */
+  by?: "industry" | "group";
 }) {
-  const [data, setData] = useState<CycleRow[] | null>(null);
+  const isGroup = by === "group";
+  const word = isGroup ? "group" : "industry";
+  const words = isGroup ? "groups" : "industries";
+  /** Industries are keyed by name; groups by their governance key (two groups can share a name). */
+  const idOf = (r: CycleRow & { key?: string }) => r.key ?? r.industry;
+  const [data, setData] = useState<Array<CycleRow & { key?: string }> | null>(null);
   const [asOf, setAsOf] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [show, setShow] = useState<CycleStatus | "all" | "picks" | "outlist">("picks");
@@ -1386,8 +1404,8 @@ function CycleView({
     let live = true;
     void (async () => {
       try {
-        const res = await fetch("/api/value-tools?kind=cycle", { cache: "no-store" });
-        const j = (await res.json()) as { ok?: boolean; error?: string; rows?: CycleRow[]; as_of?: string | null };
+        const res = await fetch(`/api/value-tools?kind=${isGroup ? "group-cycle" : "cycle"}`, { cache: "no-store" });
+        const j = (await res.json()) as { ok?: boolean; error?: string; rows?: Array<CycleRow & { key?: string }>; as_of?: string | null };
         if (!live) return;
         if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
         setData(j.rows ?? []);
@@ -1399,7 +1417,7 @@ function CycleView({
     return () => {
       live = false;
     };
-  }, []);
+  }, [isGroup]);
 
   const eligible = useMemo(() => (data ?? []).filter((r) => r.n >= minN), [data, minN]);
   const counts = useMemo(() => {
@@ -1414,7 +1432,7 @@ function CycleView({
           (show === "all" ||
             show === "picks" ||
             (show === "outlist" ? r.status === "deep_out" || r.status === "out" : r.status === show)) &&
-          (!picked.length || picked.includes(r.industry)),
+          (!picked.length || picked.includes(idOf(r))),
       ),
     [eligible, show, picked],
   );
@@ -1432,17 +1450,18 @@ function CycleView({
     const out = list.filter((r) => r.status === "deep_out" || r.status === "out");
     return out
       .map((c) => {
-        const ranked = rankSet(rows.filter((s) => s.industry === c.industry));
+        const members = rows.filter((s) => (isGroup ? s.group_key === c.key : s.industry === c.industry));
+        const ranked = rankSet(members);
         const top = ranked.filter((s) => (s.mcap ?? 0) >= PICKS_MIN_CAP).slice(0, PICKS_PER_INDUSTRY);
-        return { c, top, rankedN: ranked.length };
+        return { c, top, rankedN: ranked.length, memberN: members.length };
       })
       .filter((g) => g.top.length);
-  }, [rows, list, show]);
+  }, [rows, list, show, isGroup]);
   const pickCount = picks.reduce((a, g) => a + g.top.length, 0);
 
   return (
     <>
-      <div className="vx-cyc-sum" role="group" aria-label="Industry cycle summary">
+      <div className="vx-cyc-sum" role="group" aria-label={isGroup ? "Group cycle summary" : "Industry cycle summary"}>
         {(["deep_out", "out", "extreme_hot", "hot", "neutral"] as CycleStatus[]).map((st) => (
           <button
             key={st}
@@ -1471,7 +1490,7 @@ function CycleView({
             Deep + out of favour list<span>{counts.deep_out + counts.out}</span>
           </button>
           <button type="button" className={show === "all" ? "on" : ""} aria-pressed={show === "all"} onClick={() => setShow("all")}>
-            All industries<span>{eligible.length}</span>
+            {isGroup ? "All groups" : "All industries"}<span>{eligible.length}</span>
           </button>
         </div>
         <label className="vx-field vx-field--inline">
@@ -1485,11 +1504,11 @@ function CycleView({
           </select>
         </label>
         <MultiPick
-          label="Industry"
-          allLabel="All industries"
+          label={isGroup ? "Group" : "Industry"}
+          allLabel={isGroup ? "All groups" : "All industries"}
           values={picked}
           onChange={setPicked}
-          options={eligible.map((r) => ({ id: r.industry, label: r.industry, count: r.n })).sort((a, b) => a.label.localeCompare(b.label))}
+          options={eligible.map((r) => ({ id: idOf(r), label: r.industry, count: r.n })).sort((a, b) => a.label.localeCompare(b.label))}
           searchable
         />
       </div>
@@ -1514,23 +1533,23 @@ function CycleView({
       {err ? (
         <p className="vx-msg vx-msg--err">Could not load: {err}</p>
       ) : !data ? (
-        <p className="vx-empty">Reading 5 years of prices for every industry…</p>
+        <p className="vx-empty">Reading 5 years of prices for every {word}…</p>
       ) : show === "picks" ? (
         <div className="vx-card vx-table-card">
           <div className="vx-table-head">
             <span className="vx-label vx-label--title">
-              Top {PICKS_PER_INDUSTRY} from each out-of-favour industry · ₹{PICKS_MIN_CAP} Cr+
+              Top {PICKS_PER_INDUSTRY} from each out-of-favour {word} · ₹{PICKS_MIN_CAP} Cr+
             </span>
             <span className="vx-hint">
-              {pickCount} companies from {picks.length} industries
+              {pickCount} companies from {picks.length} {picks.length === 1 ? word : words}
             </span>
           </div>
           <div className="vx-scroll">
             <table className="vx-table">
               <thead>
                 <tr>
-                  <th>Industry / company</th>
-                  <th className="num" title="Industry median company return a year">3Y / 5Y a year</th>
+                  <th>{isGroup ? "Group / company" : "Industry / company"}</th>
+                  <th className="num" title={isGroup ? "Group median company return a year" : "Industry median company return a year"}>3Y / 5Y a year</th>
                   <th className="num">Market cap</th>
                   <th className="num">Sales growth 3Y</th>
                   <th className="num">ROCE 3Y</th>
@@ -1539,21 +1558,25 @@ function CycleView({
                 </tr>
               </thead>
               <tbody>
-                {picks.map(({ c, top, rankedN }) => (
-                  <Fragment key={c.industry}>
+                {picks.map(({ c, top, rankedN, memberN }) => (
+                  <Fragment key={idOf(c)}>
                     <tr className="vx-grp">
                       <td>
-                        <button type="button" className="vx-link vx-grp-name" onClick={() => onOpen(c.industry)} title="Open in the ranking tool">
-                          {c.industry} ↗
-                        </button>
+                        {isGroup ? (
+                          <span className="vx-grp-name">{c.industry}</span>
+                        ) : (
+                          <button type="button" className="vx-link vx-grp-name" onClick={() => onOpen(c.industry)} title="Open in the ranking tool">
+                            {c.industry} ↗
+                          </button>
+                        )}
                         <span className={`vx-cyc vx-cyc--${c.status}`}>{CYCLE_LABEL[c.status]}</span>
                       </td>
                       <td className="num">
                         <span className={(c.ret3y ?? 0) < 0 ? "neg" : ""}>{pct(c.ret3y)}</span> /{" "}
                         <span className={(c.ret5y ?? 0) < 0 ? "neg" : ""}>{pct(c.ret5y)}</span>
                       </td>
-                      <td colSpan={5} className="vx-hint">
-                        {c.n} {c.n === 1 ? "company" : "companies"} · {rankedN} ranked
+                      <td colSpan={5} className="vx-hint" title={`${c.n} with recent prices count toward the 3Y / 5Y medians`}>
+                        {memberN} {memberN === 1 ? "company" : "companies"} · {rankedN} ranked
                       </td>
                     </tr>
                     {top.map((r) => (
@@ -1604,7 +1627,7 @@ function CycleView({
             <table className="vx-table">
               <thead>
                 <tr>
-                  <th>Industry</th>
+                  <th>{isGroup ? "Group" : "Industry"}</th>
                   <th>Status</th>
                   <th className="num" title="Median company return a year over 3 years">3Y median a year</th>
                   <th className="num" title="Median company return a year over 5 years">5Y median a year</th>
@@ -1614,11 +1637,15 @@ function CycleView({
               </thead>
               <tbody>
                 {shownList.map((r) => (
-                  <tr key={r.industry}>
+                  <tr key={idOf(r)}>
                     <td>
-                      <button type="button" className="vx-link" onClick={() => onOpen(r.industry)} title="Rank this industry">
-                        {r.industry} ↗
-                      </button>
+                      {isGroup ? (
+                        r.industry
+                      ) : (
+                        <button type="button" className="vx-link" onClick={() => onOpen(r.industry)} title="Rank this industry">
+                          {r.industry} ↗
+                        </button>
+                      )}
                     </td>
                     <td>
                       <CycleTag row={r} />

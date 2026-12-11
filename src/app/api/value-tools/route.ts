@@ -6,6 +6,7 @@ import { screenerPausedUntil } from "@/lib/screener-fetch";
 import {
   buildHeadwinds,
   buildIndustryCycle,
+  buildGroupCycle,
   buildMarketScoreHistory,
   buildSectorValuation,
   VAL,
@@ -67,6 +68,10 @@ export async function GET(req: NextRequest) {
     }
     if (kind === "cycle") {
       const data = await buildIndustryCycle({ fresh: req.nextUrl.searchParams.get("fresh") === "1" });
+      return NextResponse.json({ ok: true, rules: CYCLE, ...data });
+    }
+    if (kind === "group-cycle") {
+      const data = await buildGroupCycle({ fresh: req.nextUrl.searchParams.get("fresh") === "1" });
       return NextResponse.json({ ok: true, rules: CYCLE, ...data });
     }
     if (kind === "winds") {

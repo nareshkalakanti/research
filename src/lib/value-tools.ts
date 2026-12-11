@@ -475,6 +475,7 @@ export function clearValueCaches(): void {
   windCache = null;
   marketScoreCache.clear();
   cycleCache = null;
+  groupCycleCache = null;
   pricedCache = null;
   valCache = null;
 }
@@ -1181,9 +1182,46 @@ let cycleCache: { at: number; data: { rows: CycleRow[]; as_of: string | null } }
 export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ rows: CycleRow[]; as_of: string | null }> {
   const priced = await pricedValueStocks(opts?.fresh);
   if (!opts?.fresh && cycleCache && cycleCache.at === priced.at) return cycleCache.data;
-  const asOf = priced.as_of;
-  const by = new Map<string, { n: number; r3: number[]; r5: number[] }>();
-  for (const { industry, bars } of priced.rows) {
+  const rows = cycleRows(priced.rows, (s) => ({ key: s.industry, name: s.industry }));
+  // Industry rows carry no separate key: the name is the key.
+  const data = {
+    rows: rows.map(({ industry, status, ret3y, ret5y, n, cov3y, cov5y }) => ({ industry, status, ret3y, ret5y, n, cov3y, cov5y })),
+    as_of: priced.as_of,
+  };
+  cycleCache = { at: priced.at, data };
+  return data;
+}
+
+export type GroupCycleRow = CycleRow & { key: string };
+let groupCycleCache: { at: number; data: { rows: GroupCycleRow[]; as_of: string | null } } | null = null;
+
+/**
+ * Group cycle: the Industry cycle rules applied to each business group's listed
+ * companies (governance `company_groups`, as on Value › Groups). `industry` holds
+ * the group's name so the same row shape serves both pages; `key` is the group key.
+ */
+export async function buildGroupCycle(opts?: { fresh?: boolean }): Promise<{ rows: GroupCycleRow[]; as_of: string | null }> {
+  const priced = await pricedValueStocks(opts?.fresh);
+  if (!opts?.fresh && groupCycleCache && groupCycleCache.at === priced.at) return groupCycleCache.data;
+  const rows = cycleRows(priced.rows, (s) => {
+    const g = govGroupForTicker(s.t);
+    return g ? { key: g.key, name: g.name || g.key } : null;
+  });
+  const data = { rows, as_of: priced.as_of };
+  groupCycleCache = { at: priced.at, data };
+  return data;
+}
+
+/** Median 3Y / 5Y return a year per bucket (industry or group), classified by CYCLE. */
+function cycleRows(
+  stocks: PricedStock[],
+  bucketOf: (s: PricedStock) => { key: string; name: string } | null,
+): GroupCycleRow[] {
+  const by = new Map<string, { name: string; n: number; r3: number[]; r5: number[] }>();
+  for (const s of stocks) {
+    const bucket = bucketOf(s);
+    if (!bucket) continue;
+    const { bars } = s;
     const last = bars[bars.length - 1]!;
     const at = (y: number) => {
       const d = new Date(`${last.date}T00:00:00Z`);
@@ -1199,23 +1237,17 @@ export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ 
     };
     const c3 = at(3);
     const c5 = at(5);
-    const e = by.get(industry) ?? { n: 0, r3: [], r5: [] };
+    const e = by.get(bucket.key) ?? { name: bucket.name, n: 0, r3: [], r5: [] };
     e.n++;
     if (c3) e.r3.push((Math.pow(last.close / c3, 1 / 3) - 1) * 100);
     if (c5) e.r5.push((Math.pow(last.close / c5, 1 / 5) - 1) * 100);
-    by.set(industry, e);
+    by.set(bucket.key, e);
   }
-  const median = (xs: number[]) => {
-    if (!xs.length) return null;
-    const s = [...xs].sort((a, b) => a - b);
-    const m = s.length >> 1;
-    return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
-  };
-  const rows: CycleRow[] = [];
-  for (const [industry, e] of by) {
+  const rows: GroupCycleRow[] = [];
+  for (const [key, e] of by) {
     const ret3y = median(e.r3);
     const ret5y = median(e.r5);
-    // A horizon only counts when enough of the industry has that much history
+    // A horizon only counts when enough of the bucket has that much history
     // (≥ 3 stocks and ≥ half of them): one old stock must not label a group of
     // recent listings (e.g. New age Platform E Retail = Nykaa + 5 new IPOs).
     const need = Math.max(Math.min(3, e.n), Math.ceil(e.n / 2));
@@ -1227,22 +1259,20 @@ export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ 
         : c3 == null && c5 == null
           ? "no_history"
           : c5 != null && c5 < CYCLE.deepOut5y
-        ? "deep_out"
-        : c3 != null && c3 < CYCLE.out3y
-          ? "out"
-          : c5 != null && c5 > CYCLE.extremeHot5y
-            ? "extreme_hot"
-            : c3 != null && c3 > CYCLE.hot3y
-              ? "hot"
-              : "neutral";
+            ? "deep_out"
+            : c3 != null && c3 < CYCLE.out3y
+              ? "out"
+              : c5 != null && c5 > CYCLE.extremeHot5y
+                ? "extreme_hot"
+                : c3 != null && c3 > CYCLE.hot3y
+                  ? "hot"
+                  : "neutral";
     const r2 = (v: number | null) => (v == null ? null : Math.round(v * 100) / 100);
     // Uncounted horizons are not shown either: a figure that contradicts the label misleads.
-    rows.push({ industry, status, ret3y: r2(c3), ret5y: r2(c5), n: e.n, cov3y: e.r3.length, cov5y: e.r5.length });
+    rows.push({ key, industry: e.name, status, ret3y: r2(c3), ret5y: r2(c5), n: e.n, cov3y: e.r3.length, cov5y: e.r5.length });
   }
   rows.sort((a, b) => (a.ret3y ?? 1e9) - (b.ret3y ?? 1e9));
-  const data = { rows, as_of: asOf };
-  cycleCache = { at: priced.at, data };
-  return data;
+  return rows;
 }
 
 // ---- Sector valuation: % of companies under / over their own history --------------------
