@@ -1,4 +1,5 @@
 import { cachedAnnualPlBs, fetchScreenerPlAndBs } from "@/lib/screener-annual";
+import { loadCachedQuartersSeries } from "@/lib/screener-quarters";
 import { fetchScreenerTopRatios } from "@/lib/screener-ratios";
 import { openSqliteNamed } from "@/lib/sqlite-utils";
 import { toYfinanceSymbol } from "@/lib/yfinance";
@@ -73,10 +74,14 @@ export type IntrinsicRange = {
     to: string;
     /** Results the current B comes from (YYYY-MM-DD). */
     bFrom: string;
+    /** year: March results · half: Screener's half-year balance sheet · derived: next March book − Oct–Mar profit. */
+    bKind: BookKind;
   } | null;
 };
 
 type Bar = { ym: string; close: number };
+export type BookKind = "year" | "half" | "derived";
+type BookPoint = { date: string; b: number; kind: BookKind };
 
 async function yahooMonthly(symbol: string): Promise<Bar[]> {
   const p2 = Math.floor(Date.now() / 1000);
@@ -137,13 +142,13 @@ function sharesFromMcap(ticker: string): number | null {
  * what the year's equity capital implies at today's face value and today's share count
  * (with 15% slack); otherwise the equity-capital figure is used.
  */
-function bookPerShare(ticker: string, faceValue: number | null): Array<{ date: string; b: number }> {
+function bookPerShare(ticker: string, faceValue: number | null, sme = false): BookPoint[] {
   const { pl, bs } = cachedAnnualPlBs(ticker);
   if (!pl || !bs) return [];
   const capNow = [...bs.equity_capital].reverse().find((x): x is number => x != null && x > 0) ?? null;
   // Today's shares: equity capital ÷ Screener's face value, else market cap ÷ price.
   const now = capNow && faceValue && faceValue > 0 ? capNow / faceValue : sharesFromMcap(ticker);
-  const out: Array<{ date: string; b: number }> = [];
+  const out: BookPoint[] = [];
   pl.dates.forEach((d, i) => {
     const bi = bs.dates.indexOf(d);
     const book = bi >= 0 ? bs.book_value[bi] : null;
@@ -163,12 +168,55 @@ function bookPerShare(ticker: string, faceValue: number | null): Array<{ date: s
       shares = fromEps >= lo && fromEps <= hi ? fromEps : fromCap;
     }
     if (shares == null || !(shares > 0)) return;
-    out.push({ date: d, b: book / shares });
+    out.push({ date: d, b: book / shares, kind: "year" });
   });
+  if (sme) out.push(...halfYearBook(ticker, bs, out, now, capNow));
   return out.sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
-/** Results for a year-end count from the third month after it (March figures from June). */
+/**
+ * SME companies report half-yearly. September book value per share:
+ * - Screener's balance sheet keeps only the latest half-year column: used as it is.
+ * - Earlier Septembers: the next March book − the October–March half's net profit
+ *   (from Screener's half-yearly results), on the March share count. Assumes no
+ *   dividend or share issue in that half.
+ */
+function halfYearBook(
+  ticker: string,
+  bs: NonNullable<ReturnType<typeof cachedAnnualPlBs>["bs"]>,
+  years: BookPoint[],
+  now: number | null,
+  capNow: number | null,
+): BookPoint[] {
+  const out: BookPoint[] = [];
+  bs.dates.forEach((d, i) => {
+    if (!/-09-30$/.test(d) || years.some((y) => y.date === d)) return;
+    const book = bs.book_value[i];
+    const cap = bs.equity_capital[i];
+    const shares = now != null && capNow && cap != null && cap > 0 ? now * (cap / capNow) : null;
+    if (book != null && book > 0 && shares) out.push({ date: d, b: book / shares, kind: "half" });
+  });
+  const qs = loadCachedQuartersSeries(ticker) ?? [];
+  const has = (d: string) => qs.some((q) => q.date === d);
+  for (const y of years) {
+    if (!/-03-31$/.test(y.date)) continue;
+    const yr = +y.date.slice(0, 4);
+    const sep = `${yr - 1}-09-30`;
+    if (out.some((x) => x.date === sep) || years.some((x) => x.date === sep)) continue;
+    // Half-yearly reporting: a September and a March result, no December one between.
+    const h2 = qs.find((q) => q.date === y.date);
+    if (!h2 || !has(sep) || has(`${yr - 1}-12-31`) || h2.netIncome == null) continue;
+    const bi = bs.dates.indexOf(y.date);
+    const bookMar = bi >= 0 ? bs.book_value[bi] : null;
+    // Both in ₹ Cr: a profit as large as the book means another unit; skip.
+    if (bookMar == null || !(bookMar > 0) || Math.abs(h2.netIncome) >= bookMar) continue;
+    const bookSep = bookMar - h2.netIncome;
+    if (bookSep > 0) out.push({ date: sep, b: y.b * (bookSep / bookMar), kind: "derived" });
+  }
+  return out;
+}
+
+/** Results for a period end count from the third month after it (March from June, September from December). */
 function knownFrom(date: string): string {
   const y = +date.slice(0, 4);
   const m = +date.slice(5, 7) + 3;
@@ -179,11 +227,11 @@ export function buildIntrinsicRange(
   ticker: string,
   symbol: string,
   bars: Bar[],
-  book: Array<{ date: string; b: number }>,
+  book: BookPoint[],
   listed: string | null,
   screener: IntrinsicRange["screener"] = null,
 ): IntrinsicRange {
-  const steps = book.map((x) => ({ from: knownFrom(x.date), b: x.b, date: x.date }));
+  const steps = book.map((x) => ({ from: knownFrom(x.date), b: x.b, date: x.date, kind: x.kind }));
   const bAt = (ym: string) => {
     let hit: (typeof steps)[number] | null = null;
     for (const s of steps) if (s.from <= ym) hit = s;
@@ -230,6 +278,7 @@ export function buildIntrinsicRange(
         from: prior[0]!.ym,
         to: prior.at(-1)!.ym,
         bFrom: bAt(last.ym)!.date,
+        bKind: bAt(last.ym)!.kind,
       };
     }
   }
@@ -248,14 +297,15 @@ export async function intrinsicRange(ticker: string, exchange: string | null): P
   // count, and its Book Value per share as a check on ours.
   const tr = await fetchScreenerTopRatios(ticker, { needBook: true }).catch(() => null);
   const faceValue = tr?.face_value && tr.face_value > 0 ? tr.face_value : null;
-  let book = bookPerShare(ticker, faceValue);
+  const sme = /SME/i.test(exchange ?? "");
+  let book = bookPerShare(ticker, faceValue, sme);
   if (book.length < 2) {
     try {
       await fetchScreenerPlAndBs(ticker);
     } catch {
       /* Screener paused or blocked: report below */
     }
-    book = bookPerShare(ticker, faceValue);
+    book = bookPerShare(ticker, faceValue, sme);
   }
   if (book.length < 2) return { ok: false, error: "No yearly book value from Screener" };
 

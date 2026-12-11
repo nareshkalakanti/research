@@ -120,7 +120,11 @@ export function NapkinIntrinsic({ ticker, exchange }: { ticker: string; exchange
         <span
           className="nai-stat"
           title={
-            `Book value per share from results for ${n.bFrom} (Screener book value ÷ shares). March results count from June.` +
+            (n.bKind === "half"
+              ? `Book value per share from the half-year balance sheet for ${n.bFrom} (Screener book value ÷ shares). September results count from December.`
+              : n.bKind === "derived"
+                ? `Book value per share for ${n.bFrom}: the next March book less the October–March profit (Screener half-yearly results). September results count from December.`
+                : `Book value per share from results for ${n.bFrom} (Screener book value ÷ shares). March results count from June.`) +
             (ok.screener
               ? `\nScreener's Book Value: ${rs(ok.screener.bv)}${ok.screener.at ? ` (balance sheet ${ok.screener.at})` : ""}` +
                 (Math.abs(ok.screener.bv / n.b - 1) > 0.15 ? " · differs by more than 15% from ours" : " · matches ours within 15%")
