@@ -1,6 +1,6 @@
 # LLM
 
-LLM model extracts key signals from IPO Red Herring Prospectuses of companies that have been trading for at least 6 months. A machine learning model trained on this data identifies high-potential stocks, further filtered by balance sheet quality and valuation metrics.
+**IPO momentum picks (4–6 stocks):** LLM model extracts key signals from IPO Red Herring Prospectuses of companies that have been trading for at least 6 months. A machine learning model trained on this data identifies high-potential stocks, further filtered by balance sheet quality and valuation metrics.
 
 ---
 
@@ -112,8 +112,35 @@ First run (Ellenbarrie Industrial Gases RHP, June 2025, 418 pages, public on seb
 
 Earlier runs showed why the checks matter: one asked for customer concentration and the model answered with revenue growth figures, which the number check rejected.
 
-### Still to decide
+### Decided
 
-- Reading A or B for "6 months".
-- What counts as success (beat the index, 2× the issue price, or something else).
-- The balance-sheet and valuation thresholds.
+- Universe: companies listed at least 6 months ago (reading A); mainboard only.
+- Success: beat the Nifty 50 over 12 months.
+- Balance-sheet and valuation filter: the Portfolio score rules (rating Good or Excellent).
+- Output: 4–6 picks on a simple page (IPO › LLM Strategy).
+
+## Built pipeline (our working)
+
+Scripts write only under `data/llm/` (git-ignored); app databases are read, never written.
+
+| Step | Command | What it does |
+|---|---|---|
+| 1. Collect | `npm run llm:collect` | Lists SEBI's "Red Herring Documents filed with ROC" since Oct 2022 and downloads each PDF (prospectuses dated up to 6 months ago). Corrigenda and addenda, REITs and InvITs are skipped. |
+| 2. Match | `npm run llm:match` | Matches each prospectus to an NSE mainboard listing (strategy.db `ipo_issue_prices`, stock_master names): listing 0–45 days after the prospectus, ≥ 60% of the name's words shared. Unmatched ones are listed, never guessed. |
+| 3. Extract | `npm run llm:extract` | Local LLM (`qwen3:8b-16k`), about 1 minute per prospectus, resumable. See below. |
+| 4. Model | `npm run llm:model` | Labels, time-split test, refit, candidate scores → `data/llm/model.json`. |
+| 5. Filter + page | `/api/ipo-llm` | Candidates in model order (score ≥ 50%), kept if the Portfolio rating is Good or Excellent, up to 6. |
+
+**Extraction.** The model only points at text; code reads and checks it:
+
+- *Summary financial table* (SEBI's summary of the offer document, first 80 pages): the model copies the lines for net worth, revenue, profit after tax, basic EPS, NAV per share and total borrowings. Code reads the numbers from each line, checks they appear on the page in that order next to the row's label, and takes the column years from the page's own header (March columns = full fiscal years; part-year columns are dropped).
+- *Promoters' pre-offer holding* and *top-10 customer share*: one percentage each, with a quote that must be on the cited page, contain the number, and name promoters / customers.
+- *Not extracted:* fresh issue vs offer for sale. The cover wording varies too much for code (e.g. a regex took the first selling shareholder's slice as the whole offer), and the 8B model left the amounts empty.
+
+**Features** (from the prospectus, plus the issue price): revenue growth a year, profit margin, return on net worth, borrowings ÷ net worth, EPS ÷ issue price, NAV ÷ issue price, promoters' pre-offer %, top-10 customer % and whether it was disclosed. Clipped at the 5th / 95th percentile, gaps filled with the median.
+
+**Label:** the stock's return from 6 to 18 months after listing beat the Nifty 50's over the same dates (rotation_bars.db closes; Nifty from Yahoo `^NSEI`).
+
+**Model:** logistic regression with an L2 penalty. Tested by time: trained on the older 70% of labelled IPOs and tested on the newest 30%; the page's hover shows the test (accuracy vs always guessing, AUC, how often the top fifth beat the Nifty). Then refit on all labelled IPOs.
+
+**Candidates:** listed 6–18 months ago, so they have traded 6+ months and the 12-month horizon starts about now.

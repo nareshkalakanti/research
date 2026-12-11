@@ -5,7 +5,7 @@ import { openSqliteNamed } from "@/lib/sqlite-utils";
 import { toYfinanceSymbol } from "@/lib/yfinance";
 
 /**
- * Min / max intrinsic value (README-filters.md › "A model for min and max intrinsic value").
+ * Min / max intrinsic value (notes/README-filters.md › "A model for min and max intrinsic value").
  *
  *   B   = book value per share from the last results published (March figures count from June)
  *   P/B = month-end close ÷ the B known that month

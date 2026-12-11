@@ -6,7 +6,7 @@ import type { IntrinsicRange } from "@/lib/napkin/intrinsic-range";
 /**
  * Napkin › Min / max intrinsic value: monthly price against the min line (lowest P/B of the
  * previous 5 years × book value per share) and the max line (highest P/B × the same).
- * README-filters.md › "A model for min and max intrinsic value".
+ * notes/README-filters.md › "A model for min and max intrinsic value".
  */
 
 const W = 720;

@@ -56,7 +56,7 @@ import { roce3yFromAnnual, sales3yFromAnnual } from "./value-legs-math";
  *   Sales growth        10-year CAGR > 10%
  *   ROCE                10-year average > 10%
  *   Interest coverage   (PBT + interest) ÷ interest > 2.5, latest year (no interest = pass;
- *                       README-filters.md: "Interest coverage ratio > 2.5")
+ *                       notes/README-filters.md: "Interest coverage ratio > 2.5")
  *   Capex (net block)   net block more than 2× the previous year
  *   Quality turnover    other income ÷ total revenue (sales + other income) < 10% (+1, else −1)
  *
@@ -117,7 +117,7 @@ export type ReviewRow = {
 
 /** offCycleDays: an off-cycle shareholding filing this soon after a quarter end is left out. */
 /** prom3yMin: promoter stake must be up at least this many percentage points over 3 years (reference: LTM +0.37 → 0, Alembic +0.52 → +1). */
-/** promoterMin: promoter holding level (README-filters.md: "Promoter holding > 40"). */
+/** promoterMin: promoter holding level (notes/README-filters.md: "Promoter holding > 40"). */
 export const MGMT = { pledgeMax: 0, institutionalMin: 1, offCycleDays: 15, prom3yMin: 0.5, promoterMin: 40 } as const;
 const PROM3Y_RULE = `up ≥ ${MGMT.prom3yMin} pp vs 3 yrs ago`;
 const HOLDERS_RULE = "number of shareholders down vs the previous filing or a year ago";
@@ -127,7 +127,7 @@ const HOLDERS_RULE = "number of shareholders down vs the previous filing or a ye
  * ₹268 Cr < market cap → 0).
  */
 const CASH_RULE = "cash − debt > market cap +2 · debt > market cap −1";
-/** dividendMax: dividend yield below this (%) scores +1 (README-filters.md: "Dividend yield < 1.0"). */
+/** dividendMax: dividend yield below this (%) scores +1 (notes/README-filters.md: "Dividend yield < 1.0"). */
 export const VALN = { peerMin: 3, expensive: 2, growthCap: 20, psHistYears: 5, psHistMin: 2, dividendMax: 1 } as const;
 /** Final rating on the total (out of 19): Excellent 13+ · Good 9–12 · Average 5–8 · Poor ≤ 4. */
 export const RATING = { excellent: 13, good: 9, average: 5 } as const;
@@ -669,7 +669,7 @@ async function scoreFundamental(t: string): Promise<FundCheck[]> {
  *   Holding investor        FII + DII hold 1% or more
  *   Promoter holding, 3 yrs promoter stake up ≥ 0.5 pp on 3 years ago
  *   Promoter holding, qtr   promoter stake higher than last quarter (unchanged = 0)
- *   Promoter holding        promoter stake above 40% (README-filters.md)
+ *   Promoter holding        promoter stake above 40% (notes/README-filters.md)
  */
 type DatedPoint = { d: string; v: number };
 const monthIndex = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
@@ -916,7 +916,7 @@ async function ownPsHistory(
  *   Intrinsic value      price < EPS × (8.5 + 2g), g = 5-yr EPS growth capped 0–20 % +1 · > 2× −1
  *   Cash rich rating     cash − debt > market cap +2 · debt > market cap −1 (Screener's Cash
  *                        Equivalents / Debt peer columns, else Yahoo)
- *   Dividend yield       < 1% +1 (README-filters.md); no Screener figure = not scored
+ *   Dividend yield       < 1% +1 (notes/README-filters.md); no Screener figure = not scored
  */
 async function scoreValuation(
   t: string,
@@ -1093,7 +1093,7 @@ const scoreMemo = new Map<string, ScoreBundle>();
  * or across heavy share issuance is not scored. 21:45: peer median without
  * the stock itself; growth across a business change not scored; book value
  * per share keeps loss years; intrinsic value not scored after a loss year.
- * 2026-12-11: README-filters.md rules: interest coverage > 2.5, promoter
+ * 2026-12-11: notes/README-filters.md rules: interest coverage > 2.5, promoter
  * holding > 40% (management), dividend yield < 1% (valuation, optional)).
  */
 const RULES_CHANGED_AT = Date.parse("2026-12-11T09:20:00Z");

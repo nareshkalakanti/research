@@ -1,6 +1,6 @@
 /**
  * Proof of concept: local-LLM extraction from an IPO Red Herring Prospectus
- * (README-llm.md › "Local LLM extraction"). Standalone: reads only the PDF given,
+ * (notes/README-llm.md › "Local LLM extraction"). Standalone: reads only the PDF given,
  * uses no app data, writes nothing but its output file.
  *
  *   npm run poc:rhp -- path/to/rhp.pdf [--model qwen3:8b-16k] [--check qwen3:4b-16k] [--out .tmp/rhp-poc.json]
