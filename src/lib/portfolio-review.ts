@@ -39,7 +39,6 @@ import {
   screenerPausedUntil,
 } from "./screener-fetch";
 import { loadHtIvMap } from "./strategy/ht-store";
-import { fetchCashDebt } from "./yfinance";
 import { rotationCloses } from "./rotation-bars";
 import { trailingYear } from "./ttm";
 import { latestAnnualEpsPat, pickCurrentEps } from "./napkin/current-eps";
@@ -906,7 +905,7 @@ async function ownMultipleHistory(
  *   Graham analysis      price < √(22.5 × EPS × book value per share) +1 · > 2× −1
  *   Intrinsic value      price < EPS × (8.5 + 2g), g = 5-yr EPS growth capped 0–20 % +1 · > 2× −1
  *   Cash rich rating     cash − debt > market cap +2 · debt > market cap −1 (Screener's Cash
- *                        Equivalents / Debt peer columns, else Yahoo)
+ *                        Equivalents / Debt peer columns only; no Yahoo)
  */
 async function scoreValuation(
   t: string,
@@ -1082,18 +1081,13 @@ async function scoreValuation(
       }
     } else out.push({ id: "iv", label: "Intrinsic value analysis", rule: "price < EPS × (8.5 + 2g) +1 · > 2× −1", value: "—", points: null, note: "No EPS / price" });
   }
-  // Cash rich — Screener's own Cash Equivalents / Debt (peer table columns) first, else Yahoo.
+  // Cash rich — Screener only: its Cash Equivalents / Debt (peer table columns);
+  // debt else Screener's balance-sheet borrowings. No Screener cash figure: not scored.
   {
-    const scrCash = sp?.cash_own ?? null;
-    const cd =
-      scrCash != null && sp?.debt_own != null
-        ? { cash_cr: null, debt_cr: null }
-        : await fetchCashDebt(t, market).catch(() => ({ cash_cr: null, debt_cr: null }));
-    const cashCr = scrCash ?? cd.cash_cr;
-    const debt = (scrCash != null ? sp?.debt_own : null) ?? cd.debt_cr ?? last(bs?.borrowings) ?? null;
-    const cashSrc = scrCash != null ? "Screener" : "Yahoo";
+    const cashCr = sp?.cash_own ?? null;
+    const debt = sp?.debt_own ?? last(bs?.borrowings) ?? null;
     if (cashCr == null || mcap == null) {
-      out.push({ id: "cash", label: "Cash rich rating", rule: CASH_RULE, value: "—", points: null, note: "No cash figure (Screener / Yahoo)" });
+      out.push({ id: "cash", label: "Cash rich rating", rule: CASH_RULE, value: "—", points: null, note: "No cash figure on Screener" });
     } else {
       const net = cashCr - (debt ?? 0);
       out.push({
@@ -1102,7 +1096,7 @@ async function scoreValuation(
         rule: CASH_RULE,
         value: `${net >= 0 ? "+" : "−"}₹${Math.abs(Math.round(net)).toLocaleString("en-IN")} Cr`,
         points: net > mcap ? 2 : (debt ?? 0) > mcap ? -1 : 0,
-        note: `cash ₹${Math.round(cashCr).toLocaleString("en-IN")} Cr − debt ₹${Math.round(debt ?? 0).toLocaleString("en-IN")} Cr vs market cap ₹${Math.round(mcap).toLocaleString("en-IN")} Cr · ${cashSrc}`,
+        note: `cash ₹${Math.round(cashCr).toLocaleString("en-IN")} Cr − debt ₹${Math.round(debt ?? 0).toLocaleString("en-IN")} Cr vs market cap ₹${Math.round(mcap).toLocaleString("en-IN")} Cr · Screener`,
       });
     }
   }
@@ -1132,8 +1126,9 @@ const scoreMemo = new Map<string, ScoreBundle>();
  * reference tool: management / 5, valuation −5 … +6, total / 17).
  * 2026-12-11: interest coverage back to > 5 (the red-flags slide).
  * 2026-12-11: P/B against its own 5-year median, P/CF added (valuation −6 … +7, total / 18).
+ * 2026-12-11: cash rich from Screener only (no Yahoo fallback).
  */
-const RULES_CHANGED_AT = Date.parse("2026-12-11T16:23:00Z");
+const RULES_CHANGED_AT = Date.parse("2026-12-11T16:34:00Z");
 
 /** stale: also return a saved score past its refresh time (pages show saved scores; only "Score now" refreshes). */
 function readDiskScore(ticker: string, stale = false): ScoreBundle | null {

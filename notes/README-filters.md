@@ -308,7 +308,7 @@ The app's Portfolio scoring (Napkin › Evaluation and the Portfolio page, `src/
 | P/CF vs own history | Market cap ÷ last operating cash flow below its own median at the last 5 year-ends: +1; above 2×: −1; negative cash flow: 0 (added 11 Dec 2026) | P/CF < 5-year median |
 | Graham number | Price below √(22.5 × EPS × BVPS): +1; above 2×: −1 | — |
 | Intrinsic value | Price below EPS × (8.5 + 2g), g capped at 20%: +1; above 2×: −1 | — |
-| Cash rich | Cash − debt > market cap: +2; debt > market cap: −1 | — |
+| Cash rich | Cash − debt > market cap: +2; debt > market cap: −1. Screener only (its Cash Equivalents and Debt; no Yahoo fallback since 11 Dec 2026, so no Screener cash figure = not scored) | — |
 
 **Only in the README** (not scored in the app)
 

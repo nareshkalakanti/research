@@ -1159,6 +1159,11 @@ export type CycleRow = {
   /** Median company return per year; null when too few companies have that history. */
   ret3y: number | null;
   ret5y: number | null;
+  /** Average (mean) company return per year, as on the reference slide; same coverage rule. */
+  avg3y: number | null;
+  avg5y: number | null;
+  /** The same classification on the averages. */
+  status_avg: CycleStatus;
   n: number;
   cov3y: number;
   cov5y: number;
@@ -1211,6 +1216,21 @@ export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ 
     const m = s.length >> 1;
     return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
   };
+  const mean = (xs: number[]) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null);
+  const classify = (n: number, c3: number | null, c5: number | null): CycleStatus =>
+    n < WIND.minStocks
+      ? "few"
+      : c3 == null && c5 == null
+        ? "no_history"
+        : c5 != null && c5 < CYCLE.deepOut5y
+          ? "deep_out"
+          : c3 != null && c3 < CYCLE.out3y
+            ? "out"
+            : c5 != null && c5 > CYCLE.extremeHot5y
+              ? "extreme_hot"
+              : c3 != null && c3 > CYCLE.hot3y
+                ? "hot"
+                : "neutral";
   const rows: CycleRow[] = [];
   for (const [industry, e] of by) {
     const ret3y = median(e.r3);
@@ -1221,23 +1241,23 @@ export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ 
     const need = Math.max(Math.min(3, e.n), Math.ceil(e.n / 2));
     const c3 = e.r3.length >= need ? ret3y : null;
     const c5 = e.r5.length >= need ? ret5y : null;
-    const status: CycleStatus =
-      e.n < WIND.minStocks
-        ? "few"
-        : c3 == null && c5 == null
-          ? "no_history"
-          : c5 != null && c5 < CYCLE.deepOut5y
-        ? "deep_out"
-        : c3 != null && c3 < CYCLE.out3y
-          ? "out"
-          : c5 != null && c5 > CYCLE.extremeHot5y
-            ? "extreme_hot"
-            : c3 != null && c3 > CYCLE.hot3y
-              ? "hot"
-              : "neutral";
+    const status = classify(e.n, c3, c5);
+    const a3 = e.r3.length >= need ? mean(e.r3) : null;
+    const a5 = e.r5.length >= need ? mean(e.r5) : null;
     const r2 = (v: number | null) => (v == null ? null : Math.round(v * 100) / 100);
     // Uncounted horizons are not shown either: a figure that contradicts the label misleads.
-    rows.push({ industry, status, ret3y: r2(c3), ret5y: r2(c5), n: e.n, cov3y: e.r3.length, cov5y: e.r5.length });
+    rows.push({
+      industry,
+      status,
+      ret3y: r2(c3),
+      ret5y: r2(c5),
+      avg3y: r2(a3),
+      avg5y: r2(a5),
+      status_avg: classify(e.n, a3, a5),
+      n: e.n,
+      cov3y: e.r3.length,
+      cov5y: e.r5.length,
+    });
   }
   rows.sort((a, b) => (a.ret3y ?? 1e9) - (b.ret3y ?? 1e9));
   const data = { rows, as_of: asOf };

@@ -937,6 +937,9 @@ type CycleRow = {
   status: CycleStatus;
   ret3y: number | null;
   ret5y: number | null;
+  avg3y?: number | null;
+  avg5y?: number | null;
+  status_avg?: CycleStatus;
   n: number;
   cov3y: number;
   cov5y: number;
@@ -1651,8 +1654,10 @@ function CycleView({
                 <tr>
                   <th>Industry</th>
                   <th>Status</th>
-                  <th className="num" title="Median company return a year over 3 years">3Y median a year</th>
-                  <th className="num" title="Median company return a year over 5 years">5Y median a year</th>
+                  <th className="num" title="Average company return a year over 3 years (as on the reference slide)">3Y avg</th>
+                  <th className="num" title="Median company return a year over 3 years (the status uses this)">3Y median</th>
+                  <th className="num" title="Average company return a year over 5 years (as on the reference slide)">5Y avg</th>
+                  <th className="num" title="Median company return a year over 5 years (the status uses this)">5Y median</th>
                   <th className="num">Companies</th>
                   <th className="num">Data coverage (3Y / 5Y)</th>
                 </tr>
@@ -1665,15 +1670,23 @@ function CycleView({
                         {r.industry} ↗
                       </button>
                     </td>
-                    <td>
+                    <td
+                      title={
+                        r.status_avg && r.status_avg !== r.status
+                          ? `By median: ${CYCLE_LABEL[r.status]}\nBy average: ${CYCLE_LABEL[r.status_avg]}`
+                          : undefined
+                      }
+                    >
                       <CycleTag row={r} />
                     </td>
+                    <td className={`num ${(r.avg3y ?? 0) < 0 ? "neg" : ""}`}>{pct(r.avg3y ?? null)}</td>
                     <td
                       className={`num ${(r.ret3y ?? 0) < 0 ? "neg" : ""}`}
                       title={r.ret3y == null ? `Not enough history: ${r.cov3y} of ${r.n} companies have 3 years of prices` : undefined}
                     >
                       {pct(r.ret3y)}
                     </td>
+                    <td className={`num ${(r.avg5y ?? 0) < 0 ? "neg" : ""}`}>{pct(r.avg5y ?? null)}</td>
                     <td
                       className={`num ${(r.ret5y ?? 0) < 0 ? "neg" : ""}`}
                       title={r.ret5y == null ? `Not enough history: ${r.cov5y} of ${r.n} companies have 5 years of prices` : undefined}
