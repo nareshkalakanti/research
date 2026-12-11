@@ -20,6 +20,12 @@ import { toYfinanceSymbol } from "@/lib/yfinance";
 export const WINDOW_MONTHS = 60;
 /** Fewer months than this and no line is drawn. */
 const MIN_MONTHS = 24;
+/**
+ * Months after listing left out of the window (the post-IPO run-up: Route Mobile, listed
+ * Sep 2020, traded at P/B 15–18 through 2021 and set a max of ₹6,487 against a ₹429 price
+ * in Dec 2026). Only once MIN_MONTHS of later history exist; until then, since listing.
+ */
+const IPO_SKIP_MONTHS = 24;
 /** Price history asked of Yahoo. A first bar well after its start means the stock listed since. */
 const HISTORY_YEARS = 11;
 
@@ -37,6 +43,8 @@ export type IntrinsicMonth = {
   /** The 5-year window behind the lines (first and last month, YYYY-MM). */
   from: string | null;
   to: string | null;
+  /** The first 2 years after listing were left out of this window. */
+  ipoSkip?: boolean;
   /** The months that set the lowest and highest P/B in that window. */
   lo: { pb: number; ym: string } | null;
   hi: { pb: number; ym: string } | null;
@@ -74,6 +82,8 @@ export type IntrinsicRange = {
     to: string;
     /** Results the current B comes from (YYYY-MM-DD). */
     bFrom: string;
+    /** The first 2 years after listing were left out of the window. */
+    ipoSkip: boolean;
     /** year: March results · half: Screener's half-year balance sheet · derived: next March book − Oct–Mar profit. */
     bKind: BookKind;
   } | null;
@@ -216,6 +226,11 @@ function halfYearBook(
   return out;
 }
 
+function addMonths(ym: string, n: number): string {
+  const t = +ym.slice(0, 4) * 12 + (+ym.slice(5, 7) - 1) + n;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
+}
+
 /** Results for a period end count from the third month after it (March from June, September from December). */
 function knownFrom(date: string): string {
   const y = +date.slice(0, 4);
@@ -243,9 +258,18 @@ export function buildIntrinsicRange(
     const usable = s != null && (!listed || s.date.slice(0, 7) >= listed);
     return { ...bar, b: usable ? s.b : null, pb: usable ? bar.close / s.b : null };
   });
+  // Listed inside the history: leave the first 2 years after listing out of a window that
+  // has MIN_MONTHS without them.
+  const skipBefore = listed ? addMonths(listed, IPO_SKIP_MONTHS) : null;
+  const windowAt = (i: number) => {
+    const all = rows.slice(Math.max(0, i - WINDOW_MONTHS), i).filter((x) => x.pb != null);
+    if (!skipBefore) return { prior: all, ipoSkip: false };
+    const later = all.filter((x) => x.ym >= skipBefore);
+    return later.length >= MIN_MONTHS && later.length < all.length ? { prior: later, ipoSkip: true } : { prior: all, ipoSkip: false };
+  };
   const months: IntrinsicMonth[] = rows.map((r, i) => {
-    const prior = rows.slice(Math.max(0, i - WINDOW_MONTHS), i).filter((x) => x.pb != null);
-    const base = { ym: r.ym, close: r.close, b: r.b, pb: r.pb, n: prior.length, from: prior[0]?.ym ?? null, to: prior.at(-1)?.ym ?? null };
+    const { prior, ipoSkip } = windowAt(i);
+    const base = { ym: r.ym, close: r.close, b: r.b, pb: r.pb, n: prior.length, from: prior[0]?.ym ?? null, to: prior.at(-1)?.ym ?? null, ipoSkip };
     if (prior.length < MIN_MONTHS || r.b == null) return { ...base, min: null, max: null, lo: null, hi: null };
     const lo = prior.reduce((a, x) => (x.pb! < a.pb! ? x : a));
     const hi = prior.reduce((a, x) => (x.pb! > a.pb! ? x : a));
@@ -260,7 +284,7 @@ export function buildIntrinsicRange(
   const last = rows.at(-1);
   let now: IntrinsicRange["now"] = null;
   if (last && last.b != null && last.pb != null) {
-    const prior = rows.slice(Math.max(0, rows.length - 1 - WINDOW_MONTHS), rows.length - 1).filter((x) => x.pb != null);
+    const { prior, ipoSkip } = windowAt(rows.length - 1);
     if (prior.length >= MIN_MONTHS) {
       const lo = prior.reduce((a, x) => (x.pb! < a.pb! ? x : a));
       const hi = prior.reduce((a, x) => (x.pb! > a.pb! ? x : a));
@@ -279,6 +303,7 @@ export function buildIntrinsicRange(
         to: prior.at(-1)!.ym,
         bFrom: bAt(last.ym)!.date,
         bKind: bAt(last.ym)!.kind,
+        ipoSkip,
       };
     }
   }

@@ -82,6 +82,7 @@ export const APP_GROUPS: AppGroup[] = [
       { id: "value", label: "Market Cycle", view: { param: "v", value: "winds" } },
       { id: "value", label: "Ranking", view: { param: "v", value: null } },
       { id: "value", label: "Industry Cycle", view: { param: "v", value: "cycle" } },
+      { id: "value", label: "Groups", view: { param: "v", value: "groups" } },
     ],
   },
   {

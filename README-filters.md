@@ -99,6 +99,8 @@ The slides don't give the formula behind the red and green lines. This model use
 
 The lines move once a year as B updates. They also move when an old month drops out of the 5-year window.
 
+**Recent listings:** for a stock that listed inside the price history, P/B counts only on book value published after listing. The first 2 years after listing are also left out of the window, once there are 24 months without them. Until then the window runs from listing. That keeps a post-IPO run-up from setting the lines for 5 years: Route Mobile listed in Sep 2020 and traded at a P/B of 15–18 through 2021. On that P/B, the max in Dec 2026 was ₹6,487 against a price of ₹429. Without those months it is ₹2,289.
+
 **Test: 20 Microns** (Screener book value and monthly prices; window Dec 2021 to Nov 2026, 60 months)
 
 | | P/B | Month | × current B (₹136.8) |
@@ -225,5 +227,3 @@ The app's Portfolio scoring (Napkin › Evaluation and the Portfolio page, `src/
 **Totals:** ours is Fundamental (6) + Management (6) = Quality out of 12, plus Valuation (up to +7), for a total out of 19. The ratings are Excellent 13+, Good 9–12, Average 5–8, Poor 4 or less (the same cut-offs as when the total was out of 17). The slide's filters are plain yes/no checks with no total.
 
 **Where the two still disagree on the same metric:** ROCE, 10-year average > 10% against 3-year > 15%.
-
-The Value page also has an optional **Interest cover > 2.5×** filter (an on/off button in its filter row) with the same rule.

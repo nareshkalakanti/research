@@ -80,12 +80,24 @@ type ScreenerLegs = {
   salesNa?: ValueNa | null;
   /** 3-yr window starts in a trough (below 60% of an earlier year): a recovery, not growth. */
   salesRecovery?: boolean;
-  /** Latest full year's interest coverage: (PBT + interest) ÷ interest. */
-  icr?: IcrLeg | null;
 };
 
-/** Interest coverage, latest full year (Screener P&L). `none`: no interest paid. */
-export type IcrLeg = { v: number | null; none: boolean; fy: string };
+/**
+ * Full-year columns, oldest → newest: a column counts when it comes 9+ months after the
+ * last one kept. Drops half-year columns (Sep after March) and a short transition period
+ * when the year-end moves (Nestle India: Dec 2023, then Mar 2024 three months later,
+ * then Mar 2025) — the most common month would keep only the old December years.
+ */
+function fullYearIdx(dates: string[]): number[] {
+  const mi = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+  const out: number[] = [];
+  dates.forEach((d, i) => {
+    if (!/^\d{4}-\d{2}/.test(d)) return;
+    const prev = out.length ? dates[out[out.length - 1]!]! : null;
+    if (prev == null || mi(d) - mi(prev) >= 9) out.push(i);
+  });
+  return out;
+}
 
 function loadScreenerLegs(): Map<string, ScreenerLegs> {
   const out = new Map<string, ScreenerLegs>();
@@ -98,11 +110,8 @@ function loadScreenerLegs(): Map<string, ScreenerLegs> {
       }>) {
         try {
           const a = JSON.parse(r.annual_json) as { dates: string[]; sales: Array<number | null>; roce: Array<number | null> };
-          // Annual columns only (the most common month — drops half-year columns).
-          const months = new Map<string, number>();
-          for (const d of a.dates) months.set(d.slice(5, 7), (months.get(d.slice(5, 7)) ?? 0) + 1);
-          const main = [...months].sort((x, y) => y[1] - x[1])[0]?.[0];
-          const idx = a.dates.map((d, i) => (d.slice(5, 7) === main ? i : -1)).filter((i) => i >= 0);
+          // Full-year columns only (no half-years; follows a change of year-end).
+          const idx = fullYearIdx(a.dates);
           const sales = idx.map((i) => a.sales[i] ?? null);
           const roce = idx.map((i) => a.roce[i] ?? null);
           const sales3y = sales3yFromAnnual(sales);
@@ -118,41 +127,17 @@ function loadScreenerLegs(): Map<string, ScreenerLegs> {
           /* bad row */
         }
       }
-      // Interest coverage, latest full year: (PBT + interest) ÷ interest (Screener P&L).
-      for (const r of db.prepare(`SELECT UPPER(ticker) AS t, pl_json FROM screener_annual_pl_cache`).all() as Array<{ t: string; pl_json: string }>) {
-        try {
-          const p = JSON.parse(r.pl_json) as { dates?: string[]; interest?: Array<number | null>; pbt?: Array<number | null> };
-          if (!p.dates?.length || !p.interest || !p.pbt) continue;
-          const months = new Map<string, number>();
-          for (const d of p.dates) months.set(d.slice(5, 7), (months.get(d.slice(5, 7)) ?? 0) + 1);
-          const main = [...months].sort((x, y) => y[1] - x[1])[0]?.[0];
-          let i = p.dates.length - 1;
-          while (i >= 0 && p.dates[i]!.slice(5, 7) !== main) i--;
-          const interest = i >= 0 ? p.interest[i] : null;
-          const pbt = i >= 0 ? p.pbt[i] : null;
-          if (interest == null || pbt == null) continue;
-          const fy = p.dates[i]!.slice(0, 4);
-          const icr: IcrLeg = interest <= 0.01 ? { v: null, none: true, fy } : { v: (pbt + interest) / interest, none: false, fy };
-          const e = out.get(r.t);
-          if (e) e.icr = icr;
-          else out.set(r.t, { sales3y: null, roce3y: null, fy: null, icr });
-        } catch {
-          /* skip */
-        }
-      }
       // Latest book value (equity + reserves) → P/B when Yahoo has none.
       for (const r of db.prepare(`SELECT UPPER(ticker) AS t, bs_json FROM screener_annual_bs_cache`).all() as Array<{ t: string; bs_json: string }>) {
         try {
           const b = JSON.parse(r.bs_json) as { dates: string[]; book_value: Array<number | null> };
-          // Last full-year (most common month, i.e. March) book value — not the half-year column.
-          const months = new Map<string, number>();
-          for (const d of b.dates) months.set(d.slice(5, 7), (months.get(d.slice(5, 7)) ?? 0) + 1);
-          const main = [...months].sort((x, y) => y[1] - x[1])[0]?.[0];
+          // Last full-year book value — not the half-year column (follows a change of year-end).
+          const full = fullYearIdx(b.dates);
           let bv: number | null = null;
           let bvLatest: number | null = null;
-          for (let i = b.dates.length - 1; i >= 0; i--) {
-            const v = b.book_value[i];
-            if (b.dates[i]!.slice(5, 7) !== main || v == null) continue;
+          for (let k = full.length - 1; k >= 0; k--) {
+            const v = b.book_value[full[k]!];
+            if (v == null) continue;
             if (bvLatest == null) bvLatest = v;
             if (v > 0) {
               bv = v;
@@ -213,8 +198,6 @@ export type ValueStock = {
   na: ValueNa | null;
   /** Sales growth measured from a trough: shown, but ranked last on growth. */
   sales_recovery: boolean;
-  /** Interest coverage, latest full year (null / missing = no Screener P&L saved). */
-  icr?: IcrLeg | null;
 };
 
 /** Below this market cap (₹ Cr) the gap fill skips a stock unless asked to include micro-caps. */
@@ -303,7 +286,6 @@ function computeValueUniverse(): ValueUniverse {
       pb,
       na,
       sales_recovery: sc?.sales3y != null && !!sc.salesRecovery,
-      icr: sc?.icr ?? null,
       src:
         sales3y == null && roce3y == null && pb == null
           ? null
@@ -520,24 +502,20 @@ export function marketDisplayScore(above: number, below: number): number {
   return Math.round((1 + (above - below) / n) * 10000) / 10000;
 }
 
+/**
+ * The level decides, with the same cut-offs as the Upcycle / Downcycle page rows
+ * (1.20 / 0.80 on the 0–2 scale). Above 1.20, a score that has turned down from its
+ * 12-week peak (6+ below it and lower than 6 weeks ago) is a REVERSAL.
+ */
 export function marketScoreSignal(points: Array<{ score: number }>): MarketScoreSignal {
-  if (points.length < 2) {
-    const s = points[0]?.score ?? 1;
-    if (s >= 1.02) return "UPCYCLE";
-    if (s <= 0.98) return "DOWNCYCLE";
-    return "NEUTRAL";
-  }
+  if (!points.length) return "NEUTRAL";
   const cur = points[points.length - 1]!.score;
+  if (cur <= 1 + WIND.out) return "DOWNCYCLE";
+  if (cur < 1 + WIND.favour) return "NEUTRAL";
   const look = Math.min(6, points.length - 1);
-  const prev = points[points.length - 1 - look]!.score;
-  const delta = cur - prev;
+  const delta = cur - points[points.length - 1 - look]!.score;
   const peak = Math.max(...points.slice(-Math.min(12, points.length)).map((p) => p.score));
-  if (peak >= 1.08 && cur < peak - 0.06 && delta < 0) return "REVERSAL";
-  if (cur >= 1.0 && delta >= -0.02) return "UPCYCLE";
-  if (cur <= 1.0 && delta <= 0.02) return "DOWNCYCLE";
-  if (delta > 0.04) return "UPCYCLE";
-  if (delta < -0.04) return "DOWNCYCLE";
-  return "NEUTRAL";
+  return cur < peak - 0.06 && delta < 0 ? "REVERSAL" : "UPCYCLE";
 }
 
 /**
@@ -556,28 +534,9 @@ export async function buildMarketScoreHistory(opts?: {
     if (hit && Date.now() - hit.at < 60 * 60_000) return hit.data;
   }
 
-  // Same companies as the Market cycle and Industry cycle pages (Value universe).
-  const screener = loadScreenerIndustryMap();
-  const stocks = buildScannerData().rows.filter((r) => {
-    if (isRightsOrPartlyPaid(r.t, r.name)) return false;
-    const tax = valueTaxonomy(r.t, screener);
-    if (!tax) return false;
-    if (isMarket) return true;
-    return tax.industry === industry;
-  });
-  const years = rotationFetchYears();
-  const seriesList = await runConcurrent(stocks, 8, async (r) => {
-    try {
-      const bars = await rotationCloses(r.t, r.market || "NSE", years);
-      if (bars.length < WIND.smaDays + 5) return null;
-      const last = bars[bars.length - 1]!;
-      if (Date.now() - Date.parse(`${last.date}T12:00:00Z`) > 21 * 86_400_000) return null;
-      return bars;
-    } catch {
-      return null;
-    }
-  });
-  const alive = seriesList.filter((b): b is NonNullable<typeof b> => !!b && b.length > 0);
+  // The same companies as the page rows (pricedValueStocks), so the latest point matches the row.
+  const priced = await pricedValueStocks(opts?.fresh);
+  const alive = priced.rows.filter((r) => isMarket || r.industry === industry).map((r) => r.bars);
   if (!alive.length) {
     const empty: MarketScoreSeries = {
       industry,
@@ -591,26 +550,28 @@ export async function buildMarketScoreHistory(opts?: {
     return empty;
   }
 
-  // Shared trading calendar = longest series (date alignment only).
-  let calendar = alive[0]!;
+  // Shared trading calendar = longest series that reaches the latest date (date alignment only).
+  const lastDate = alive.reduce((m, b) => (b[b.length - 1]!.date > m ? b[b.length - 1]!.date : m), "");
+  let calendar: Array<{ date: string; close: number }> | null = null;
   for (const bars of alive) {
-    if (bars.length > calendar.length) calendar = bars;
+    if (bars[bars.length - 1]!.date === lastDate && (!calendar || bars.length > calendar.length)) calendar = bars;
   }
+  const cal = calendar ?? alive[0]!;
   const SAMPLE_STEP = 5;
   const MAX_POINTS = 72;
   const firstIdx = WIND.smaDays - 1;
   const sampleIdx: number[] = [];
-  for (let i = calendar.length - 1; i >= firstIdx; i -= SAMPLE_STEP) sampleIdx.push(i);
+  for (let i = cal.length - 1; i >= firstIdx; i -= SAMPLE_STEP) sampleIdx.push(i);
   sampleIdx.reverse();
   const trimmed =
     sampleIdx.length > MAX_POINTS
       ? sampleIdx.slice(sampleIdx.length - MAX_POINTS)
       : sampleIdx;
   // Always include the latest bar.
-  if (trimmed[trimmed.length - 1] !== calendar.length - 1) {
-    trimmed.push(calendar.length - 1);
+  if (trimmed[trimmed.length - 1] !== cal.length - 1) {
+    trimmed.push(cal.length - 1);
   }
-  const sampleDates = trimmed.map((i) => calendar[i]!.date);
+  const sampleDates = trimmed.map((i) => cal[i]!.date);
 
   const byDate = new Map<string, { up: number; down: number }>();
   for (const d of sampleDates) byDate.set(d, { up: 0, down: 0 });
@@ -620,11 +581,10 @@ export async function buildMarketScoreHistory(opts?: {
     for (const date of sampleDates) {
       while (j + 1 < bars.length && bars[j + 1]!.date <= date) j += 1;
       if (bars[j]!.date > date) continue;
-      if (j < WIND.smaDays - 1) continue;
-      // Skip if this stock's last bar for this date is stale vs sample (>10 sessions gap).
+      // Same rule as the rows: no trade for 3+ weeks before this date, not counted.
       const gap =
         (Date.parse(`${date}T12:00:00Z`) - Date.parse(`${bars[j]!.date}T12:00:00Z`)) / 86_400_000;
-      if (gap > 14) continue;
+      if (gap > 21) continue;
       const sma = smaCalendar(bars, j);
       if (sma == null) continue;
       const e = byDate.get(date)!;

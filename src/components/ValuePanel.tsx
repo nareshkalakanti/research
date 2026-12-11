@@ -38,13 +38,7 @@ type Stock = {
   na?: "no_revenue" | "short_history" | "erratic" | "negative_equity" | null;
   /** 3-yr sales growth measured from a trough: shown, ranked last on growth. */
   sales_recovery?: boolean;
-  /** Interest coverage, latest full year (Screener P&L); none = no interest paid. */
-  icr?: { v: number | null; none: boolean; fy: string } | null;
 };
-
-/** Ratio filter (README-filters.md): interest coverage ratio > 2.5. */
-const ICR_MIN = 2.5;
-const icrPass = (r: Pick<Stock, "icr">) => !!r.icr && (r.icr.none || (r.icr.v != null && r.icr.v > ICR_MIN));
 
 const NA_LABEL: Record<NonNullable<Stock["na"]>, { short: string; title: string }> = {
   no_revenue: { short: "No revenue", title: "No or tiny sales (under ₹1 Cr) in the 3-year window: growth has no meaning" },
@@ -61,7 +55,6 @@ function NaChip({ na }: { na: NonNullable<Stock["na"]> }) {
   );
 }
 type Industry = { name: string; n: number; ranked: number };
-type GovGroup = { key: string; name: string; n: number; ranked: number };
 type Wind = {
   industry: string;
   sector: string | null;
@@ -81,16 +74,10 @@ type Filters = {
   q: string;
   sectors: string[];
   industries: string[];
-  /** Governance `group_key` values (empty = all). */
-  groups: string[];
   minCount: number;
   minCap: string;
   maxCap: string;
   exch: string;
-  /** Only stocks in a governance business group (any group). */
-  inGroup: boolean;
-  /** Only stocks with interest coverage > 2.5× in the latest full year. */
-  icr: boolean;
   /** Set when a company is picked from the suggestions: show that code only. */
   code?: string;
 };
@@ -100,13 +87,10 @@ const EMPTY: Filters = {
   q: "",
   sectors: [],
   industries: [],
-  groups: [],
   minCount: 0,
   minCap: "",
   maxCap: "",
   exch: "all",
-  inGroup: false,
-  icr: false,
 };
 
 const EXCH_IDS: ExchangeId[] = ["all", "NSE", "NSE SME", "BSE", "BSE SME"];
@@ -151,13 +135,10 @@ const isDefault = (f: Filters) =>
   !f.q.trim() &&
   !f.sectors.length &&
   !f.industries.length &&
-  !f.groups.length &&
   !f.minCount &&
   !f.minCap &&
   !f.maxCap &&
-  boardOf(f.exch) === "all" &&
-  !f.inGroup &&
-  !f.icr;
+  boardOf(f.exch) === "all";
 
 /** One industry opened from a link (all sizes, so the companies seen elsewhere are here). */
 const industryFilters = (name: string): Filters => ({ ...EMPTY, industries: [name], minCap: "" });
@@ -180,6 +161,9 @@ function setIndParam(name: string, mode: "push" | "replace"): void {
 
 const PAGE = 25;
 
+/** Market cap with two decimals (₹16,727.26 Cr), as in the ranking table. */
+const cr2 = (v: number | null) =>
+  v == null ? "—" : `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cr`;
 const cr = (v: number | null) => (v == null ? "—" : `₹${v.toLocaleString("en-IN", { maximumFractionDigits: v < 100 ? 2 : 0 })} Cr`);
 const pct = (v: number | null) => (v == null ? "—" : `${v.toFixed(2)}%`);
 
@@ -323,6 +307,7 @@ function FillBar({ missing, fetchable, onDone }: { missing: number; fetchable: n
 const VALUE_SUBTABS = [
   "rank",
   "cycle",
+  "groups",
   "valuation",
   "winds",
   "earnings",
@@ -342,6 +327,7 @@ function pushRankIndustry(name: string, returnTab: ValueSubTab): void {
 const RETURN_TAB_LABEL: Partial<Record<ValueSubTab, string>> = {
   winds: "Upcycle / Downcycle",
   cycle: "Industry cycle",
+  groups: "Groups",
   valuation: "Valuation",
   earnings: "Earnings Trends",
 };
@@ -350,7 +336,6 @@ export function ValuePanel() {
   const [tab, setTab] = useUrlEnumParam("v", VALUE_SUBTABS, "rank");
   const [rows, setRows] = useState<Stock[] | null>(null);
   const [industries, setIndustries] = useState<Industry[]>([]);
-  const [groups, setGroups] = useState<GovGroup[]>([]);
   const [asOf, setAsOf] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [draft, setDraft] = useState<Filters>(() => {
@@ -383,14 +368,12 @@ export function ValuePanel() {
           error?: string;
           rows?: Stock[];
           industries?: Industry[];
-          groups?: GovGroup[];
           as_of?: string | null;
           unranked_fetchable?: number;
         };
         if (!live) return;
         if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
         setRows(j.rows ?? []);
-        setGroups(j.groups ?? []);
         setIndustries(j.industries ?? []);
         setAsOf(j.as_of ?? null);
         setFetchable(j.unranked_fetchable ?? 0);
@@ -419,7 +402,7 @@ export function ValuePanel() {
     setPage(0);
   }, []);
 
-  /** Draft + rank immediately (Industry / Group / Board picks). */
+  /** Apply Ranking (and Reset): rank on these filters. */
   const applyNow = useCallback(
     (next: Filters) => {
       setDraft(next);
@@ -432,31 +415,9 @@ export function ValuePanel() {
     [apply],
   );
 
-  /** Debounce typed filters (search · min/max cap) into applied ranking. */
-  useEffect(() => {
-    const id = window.setTimeout(() => {
-      setApplied((prev) => {
-        if (
-          prev.q === draft.q &&
-          prev.minCap === draft.minCap &&
-          prev.maxCap === draft.maxCap &&
-          prev.minCount === draft.minCount &&
-          prev.exch === draft.exch &&
-          prev.inGroup === draft.inGroup &&
-          prev.icr === draft.icr &&
-          prev.code === draft.code &&
-          prev.industries === draft.industries &&
-          prev.groups === draft.groups &&
-          prev.sectors === draft.sectors
-        ) {
-          return prev;
-        }
-        setPage(0);
-        return draft;
-      });
-    }, 250);
-    return () => window.clearTimeout(id);
-  }, [draft]);
+  /** Filter changes wait for Apply Ranking. */
+  const stage = useCallback((next: Filters) => setDraft(next), []);
+  const pending = draft !== applied;
 
   // Remember the stock filter (not an industry opened from a link).
   useEffect(() => {
@@ -510,19 +471,14 @@ export function ValuePanel() {
     return () => window.removeEventListener("popstate", onPop);
   }, [apply, openedInd, returnTab]);
 
-  /** Board · cap · group: the set that industry sizes and picker counts are read from. */
+  /** Board · cap: the set that industry sizes and picker counts are read from. */
   const scope = useCallback(
-    (f: Filters, skip: { industry?: boolean; group?: boolean } = {}) => {
+    (f: Filters, skip: { industry?: boolean } = {}) => {
       const band = capBand(f);
       const board = boardOf(f.exch);
       return (rows ?? []).filter((r) => {
         if (!matchesBoard(r, board)) return false;
         if (!inCap(r, band)) return false;
-        if (f.icr && !icrPass(r)) return false;
-        if (!skip.group) {
-          if (f.inGroup && !r.group_key) return false;
-          if (f.groups.length && !f.groups.includes(r.group_key ?? "")) return false;
-        }
         if (!skip.industry) {
           if (f.sectors.length && !f.sectors.includes(r.sector ?? "")) return false;
           if (f.industries.length && !f.industries.includes(r.industry ?? "")) return false;
@@ -559,15 +515,10 @@ export function ValuePanel() {
       .filter((i) => (n.get(i.name) ?? 0) > 0 || draft.industries.includes(i.name))
       .map((i) => ({ id: i.name, label: i.name, count: n.get(i.name) ?? 0, title: `${i.ranked} of ${i.n} ranked in all of Value` }));
   }, [industries, scope, draft]);
-  const groupOptions = useMemo(() => {
-    const n = new Map<string, number>();
-    for (const r of scope(draft, { group: true })) if (r.group_key) n.set(r.group_key, (n.get(r.group_key) ?? 0) + 1);
-    return groups
-      .filter((g) => (n.get(g.key) ?? 0) > 0 || draft.groups.includes(g.key))
-      .map((g) => ({ id: g.key, label: g.name, count: n.get(g.key) ?? 0, title: `${g.ranked} of ${g.n} ranked in all of Value` }));
-  }, [groups, scope, draft]);
 
   const rankedN = useMemo(() => ranked.filter((r) => r.rank != null).length, [ranked]);
+  const shownIndustries = useMemo(() => new Set(ranked.map((r) => r.industry ?? "")).size, [ranked]);
+  const best = useMemo(() => ranked.find((r) => r.rank === 1) ?? null, [ranked]);
 
   const unranked = ranked.length - rankedN;
   /** Unranked because the company's own results rule it out (not a data gap). */
@@ -608,6 +559,8 @@ export function ValuePanel() {
               <span className={`vx-eyebrow${tab === "winds" ? " vx-eyebrow--cycle" : ""}`}>
                 {tab === "cycle"
                   ? "Industry cycle map"
+                  : tab === "groups"
+                    ? "Business groups"
                   : tab === "valuation"
                     ? "Sector valuation"
                     : tab === "earnings"
@@ -618,6 +571,10 @@ export function ValuePanel() {
                 {tab === "cycle" ? (
                   <>
                     Industry <span>Cycle</span>
+                  </>
+                ) : tab === "groups" ? (
+                  <>
+                    Group <span>Ranking</span>
                   </>
                 ) : tab === "valuation" ? (
                   <>
@@ -673,9 +630,9 @@ export function ValuePanel() {
             <StockFilterBar
               value={{ min: draft.minCap, max: draft.maxCap, industries: draft.industries, exch: boardOf(draft.exch) }}
               onChange={(p: Partial<StockFilter>) => {
-                // Typed caps follow the debounce; picks apply at once (an industry pick clears sectors, as before).
-                if (p.min != null || p.max != null) setDraft({ ...draft, minCap: p.min ?? draft.minCap, maxCap: p.max ?? draft.maxCap });
-                else applyNow({ ...draft, ...(p.industries ? { industries: p.industries, sectors: [] } : {}), ...(p.exch ? { exch: p.exch } : {}) });
+                // Every change waits for Apply Ranking (an industry pick clears sectors, as before).
+                if (p.min != null || p.max != null) stage({ ...draft, minCap: p.min ?? draft.minCap, maxCap: p.max ?? draft.maxCap });
+                else stage({ ...draft, ...(p.industries ? { industries: p.industries, sectors: [] } : {}), ...(p.exch ? { exch: p.exch } : {}) });
               }}
               rows={filterRows}
               industryOptions={industryOptions}
@@ -707,7 +664,7 @@ export function ValuePanel() {
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
                             setSuggestOn(false);
-                            applyNow({ ...draft, q: "", code: undefined, industries: [i.name], sectors: [] });
+                            stage({ ...draft, q: "", code: undefined, industries: [i.name], sectors: [] });
                           }}
                         >
                           <strong>{i.name}</strong>
@@ -724,7 +681,7 @@ export function ValuePanel() {
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
                             setSuggestOn(false);
-                            applyNow({ ...draft, q: r.t, code: r.t, industries: [], sectors: [] });
+                            stage({ ...draft, q: r.t, code: r.t, industries: [], sectors: [] });
                           }}
                         >
                           <strong>{r.name}</strong>
@@ -739,48 +696,11 @@ export function ValuePanel() {
                   </ul>
                 ) : null}
               </label>
-              <div className="vx-field vx-filters-pick vx-filters-group">
-                <span className="vx-label">Group</span>
-                <div className="vx-group-row">
-                  <MultiPick
-                    label="Group"
-                    allLabel="All groups"
-                    values={draft.groups}
-                    onChange={(v) => applyNow({ ...draft, groups: v })}
-                    options={groupOptions}
-                    searchable
-                  />
-                  <button
-                    type="button"
-                    className={`vx-only${draft.inGroup ? " on" : ""}`}
-                    aria-pressed={draft.inGroup}
-                    title="Only stocks that belong to a business group"
-                    onClick={() => applyNow({ ...draft, inGroup: !draft.inGroup })}
-                  >
-                    In a group
-                  </button>
-                </div>
-              </div>
-              <div className="vx-field vx-filters-compact">
-                <span className="vx-label">Interest cover</span>
-                <button
-                  type="button"
-                  className={`vx-only${draft.icr ? " on" : ""}`}
-                  aria-pressed={draft.icr}
-                  title={
-                    "Interest coverage ratio > 2.5: (PBT + interest) ÷ interest, latest full year (Screener P&L).\n" +
-                    "No interest paid counts as a pass. Stocks with no saved P&L are left out."
-                  }
-                  onClick={() => applyNow({ ...draft, icr: !draft.icr })}
-                >
-                  &gt; 2.5×
-                </button>
-              </div>
               <label className="vx-field vx-filters-compact">
                 <span className="vx-label">Industry size</span>
                 <select
                   value={draft.minCount}
-                  onChange={(e) => applyNow({ ...draft, minCount: Number(e.target.value) })}
+                  onChange={(e) => stage({ ...draft, minCount: Number(e.target.value) })}
                   title="Keep industries with at least this many companies after the other filters"
                 >
                   <option value={0}>Any</option>
@@ -791,8 +711,16 @@ export function ValuePanel() {
                   ))}
                 </select>
               </label>
-              {!isDefault(draft) ? (
-                <div className="vx-actions vx-filters-actions">
+              <div className="vx-actions vx-filters-actions">
+                <button
+                  type="submit"
+                  className="vx-btn"
+                  disabled={!pending}
+                  title={pending ? "Rank on the filters above" : "The ranking already uses these filters"}
+                >
+                  Apply Ranking
+                </button>
+                {!isDefault(draft) || !isDefault(applied) ? (
                   <button
                     type="button"
                     className="vx-btn"
@@ -803,17 +731,31 @@ export function ValuePanel() {
                   >
                     Reset
                   </button>
-                </div>
-              ) : null}
+                ) : null}
+              </div>
             </div>
           </form>
 
           {rows ? <FillBar missing={missingAll} fetchable={fetchable} onDone={reload} /> : null}
 
+          {rows ? (
+            <div className="vx-kpis">
+              <div className="vx-card vx-kpi" title={`${rankedN.toLocaleString("en-IN")} of them ranked`}>
+                <span className="vx-label">Companies shown</span>
+                <strong>{ranked.length.toLocaleString("en-IN")}</strong>
+              </div>
+              <div className="vx-card vx-kpi">
+                <span className="vx-label">Industries</span>
+                <strong>{shownIndustries.toLocaleString("en-IN")}</strong>
+              </div>
+              <div className="vx-card vx-kpi" title={best ? `${best.name} (${best.t}) · score ${best.total ?? "—"}` : undefined}>
+                <span className="vx-label">Best ranked</span>
+                <strong>{best?.name ?? "—"}</strong>
+              </div>
+            </div>
+          ) : null}
           <div className="pcd-meta">
-            <span>
-              {rows ? `${ranked.length.toLocaleString("en-IN")} companies · ${rankedN.toLocaleString("en-IN")} ranked` : "Ranked companies"}
-            </span>
+            <span>Ranked companies</span>
             <span>
               {noData ? `${noData.toLocaleString("en-IN")} without legs (listed last) · ` : ""}
               {notRankable ? `${notRankable.toLocaleString("en-IN")} not rankable · ` : ""}
@@ -869,7 +811,6 @@ export function ValuePanel() {
                             </a>
                             <span className="vx-sub">
                               {r.t}
-                              {r.market !== "NSE" ? <em>{r.market}</em> : null}
                               <ReviewPlusButton ticker={r.t} bag={PORTFOLIO_BAG} />
                               <a className="np-chip" href={napkinUrl(r.t)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
                                 NP
@@ -886,7 +827,7 @@ export function ValuePanel() {
                               {r.industry ?? "—"}
                             </button>
                           </td>
-                          <td className="num">{cr(r.mcap)}</td>
+                          <td className="num">{cr2(r.mcap)}</td>
                           <td className="num">
                             <span>
                               {r.sales3y == null && r.na && r.na !== "negative_equity" ? <NaChip na={r.na} /> : pct(r.sales3y)}
@@ -934,6 +875,8 @@ export function ValuePanel() {
         </>
       ) : tab === "cycle" ? (
         <CycleView rows={rows} onOpen={openIndustry} />
+      ) : tab === "groups" ? (
+        <GroupsView rows={rows} />
       ) : tab === "valuation" ? (
         <ValuationView />
       ) : tab === "earnings" ? (
@@ -1117,13 +1060,14 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
     const c = { outlist: 0, upcycle: 0, downcycle: 0, all: 0 };
     for (const r of enriched) {
       if (r.is_market || r.n < minN) continue;
+      if (picked.length && !picked.includes(r.industry)) continue;
       c.all++;
       if (r.outOfFavor) c.outlist++;
       if (r.signal === "UPCYCLE") c.upcycle++;
       if (r.signal === "DOWNCYCLE") c.downcycle++;
     }
     return c;
-  }, [enriched, minN]);
+  }, [enriched, minN, picked]);
 
   const list = useMemo(() => {
     const industries = enriched
@@ -1279,6 +1223,145 @@ const CYCLE_RULE: Record<CycleStatus, string> = {
   few: "under 3 companies",
   no_history: "under half have 3Y prices",
 };
+/**
+ * Value › Groups: every business group (governance `company_groups`) with its listed
+ * companies ranked inside the group, as the ranking tool does for an industry
+ * (Sales 3Y ↑ + ROCE 3Y ↑ + P/B ↓ ranks, lowest total first). Groups by total market cap.
+ */
+function GroupsView({ rows }: { rows: Stock[] | null }) {
+  const list = useMemo(() => {
+    if (!rows) return [];
+    const by = new Map<string, { key: string; name: string; members: Stock[] }>();
+    for (const r of rows) {
+      if (!r.group_key) continue;
+      const g = by.get(r.group_key) ?? { key: r.group_key, name: r.group_name || r.group_key, members: [] };
+      g.members.push(r);
+      by.set(r.group_key, g);
+    }
+    return [...by.values()]
+      .map((g) => {
+        const ranked = rankSet(g.members);
+        const have = new Set(ranked.map((r) => r.t));
+        const rest = g.members.filter((r) => !have.has(r.t)).sort((a, b) => (b.mcap ?? 0) - (a.mcap ?? 0));
+        const mcap = g.members.reduce((a, r) => a + (r.mcap ?? 0), 0);
+        return { ...g, ranked, rest, mcap };
+      })
+      .sort((a, b) => b.mcap - a.mcap);
+  }, [rows]);
+  const companies = list.reduce((a, g) => a + g.members.length, 0);
+  const rankedN = list.reduce((a, g) => a + g.ranked.length, 0);
+
+  const coCell = (r: Stock) => {
+    const web = websiteUrl(r.web);
+    return (
+      <td className="vx-pick">
+        <a className="vx-co" href={tradingviewUrl(r.t, r.market)} target="_blank" rel="noopener noreferrer">
+          {r.name}
+        </a>
+        <span className="vx-sub">
+          {r.t}
+          <ReviewPlusButton ticker={r.t} bag={PORTFOLIO_BAG} />
+          <a className="np-chip" href={napkinUrl(r.t)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
+            NP
+          </a>
+          {web ? (
+            <a className="np-chip" href={web} target="_blank" rel="noopener noreferrer" title={r.web ?? ""}>
+              Web
+            </a>
+          ) : null}
+        </span>
+      </td>
+    );
+  };
+
+  return (
+    <>
+      <div className="vx-cyc-sum" role="group" aria-label="Business groups summary">
+        {[
+          { k: "Groups", v: list.length, rule: "with a listed company in Value" },
+          { k: "Companies", v: companies, rule: "in a business group" },
+          { k: "Ranked", v: rankedN, rule: "sales, ROCE and P/B all known" },
+        ].map((b) => (
+          <div key={b.k} className="vx-cyc-box vx-cyc-box--neutral">
+            <span className="vx-cyc-box-k">{b.k}</span>
+            <strong>{rows ? b.v.toLocaleString("en-IN") : "…"}</strong>
+            <span className="vx-cyc-box-rule">{b.rule}</span>
+          </div>
+        ))}
+      </div>
+      {!rows ? (
+        <p className="vx-empty">Loading groups…</p>
+      ) : (
+        <div className="vx-card vx-table-card">
+          <div className="vx-table-head">
+            <span className="vx-label vx-label--title">Companies ranked inside each group</span>
+            <span className="vx-hint">Groups by total market cap</span>
+          </div>
+          <div className="vx-scroll">
+            <table className="vx-table">
+              <thead>
+                <tr>
+                  <th>Group / company</th>
+                  <th className="num">Market cap</th>
+                  <th className="num">Sales growth 3Y</th>
+                  <th className="num">ROCE 3Y</th>
+                  <th className="num">P/B</th>
+                  <th className="num" title="Rank inside the group · total of the three ranks">Rank</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((g) => (
+                  <Fragment key={g.key}>
+                    <tr className="vx-grp">
+                      <td>
+                        <span className="vx-grp-name">{g.name}</span>
+                      </td>
+                      <td className="num">{cr(g.mcap)}</td>
+                      <td colSpan={4} className="vx-hint">
+                        {g.members.length} {g.members.length === 1 ? "company" : "companies"} · {g.ranked.length} ranked
+                      </td>
+                    </tr>
+                    {g.ranked.map((r) => (
+                      <tr key={r.t}>
+                        {coCell(r)}
+                        <td className="num">{cr(r.mcap)}</td>
+                        <td className="num">
+                          {pct(r.sales3y)} <span className="vx-r">({r.gR})</span>
+                        </td>
+                        <td className="num">
+                          {pct(r.roce3y)} <span className="vx-r">({r.rR})</span>
+                        </td>
+                        <td className="num">
+                          {r.pb?.toFixed(2)} <span className="vx-r">({r.pR})</span>
+                        </td>
+                        <td className="num vx-total">
+                          #{r.rank} <span className="vx-r">· {r.total}</span>
+                        </td>
+                      </tr>
+                    ))}
+                    {g.rest.map((r) => (
+                      <tr key={r.t}>
+                        {coCell(r)}
+                        <td className="num">{cr(r.mcap)}</td>
+                        <td className="num">{pct(r.sales3y)}</td>
+                        <td className="num">{pct(r.roce3y)}</td>
+                        <td className="num">{r.pb != null && r.pb > 0 ? r.pb.toFixed(2) : "—"}</td>
+                        <td className="num">
+                          <span className="vx-nodata">{r.na ? "Not rankable" : "No data yet"}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 const PICKS_MIN_CAP = 200;
 const PICKS_PER_INDUSTRY = 3;
 

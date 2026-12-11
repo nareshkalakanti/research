@@ -22363,7 +22363,7 @@ button.rot-grp-chip:disabled {
   display: grid;
   grid-template-columns: 1fr 1fr 1.4fr;
   gap: 12px;
-  margin-bottom: 14px;
+  margin: 12px 0 14px;
 }
 .vx-kpi {
   padding: 14px 18px;

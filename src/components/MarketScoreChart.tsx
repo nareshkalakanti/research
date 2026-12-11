@@ -15,7 +15,7 @@ type Series = {
 
 /** 0–2 scale with Neutral at 1.0: no "+" sign — 0.78 is below neutral. */
 function fmtScore(n: number): string {
-  return n.toFixed(4);
+  return n.toFixed(2);
 }
 
 function fmtAxisDate(iso: string, isLast: boolean): string {
@@ -128,8 +128,21 @@ export function MarketScoreChart({ industry }: { industry: string }) {
   const tone =
     data?.signal === "UPCYCLE" ? "up" : data?.signal === "DOWNCYCLE" ? "down" : data?.signal === "REVERSAL" ? "rev" : "neu";
   const score = data?.current ?? null;
-  // Meter: 0 → left (0.5), 1 → mid, 1.5 → right.
-  const meterPct = score == null ? 50 : Math.min(100, Math.max(0, ((score - 0.5) / 1.0) * 100));
+  // Meter over the whole 0–2 scale: 0 → left, 1.0 → mid, 2 → right.
+  const meterPct = score == null ? 50 : Math.min(100, Math.max(0, (score / 2) * 100));
+  // The level sets the signal; the 6-week direction goes in the hover.
+  const trend = useMemo(() => {
+    const pts = data?.points ?? [];
+    if (pts.length < 2) return undefined;
+    const cur = pts[pts.length - 1]!;
+    const prev = pts[Math.max(0, pts.length - 7)]!;
+    const d = cur.score - prev.score;
+    const dir = d > 0.04 ? "rising" : d < -0.04 ? "falling" : "flat";
+    return `${fmtScore(prev.score)} on ${prev.date} → ${fmtScore(cur.score)} on ${cur.date}: ${dir}`;
+  }, [data]);
+  const sigTitle =
+    "Upcycle at 1.20 or more, Downcycle at 0.80 or less, Neutral between. Reversal: above 1.20 but turned down from its 12-week peak." +
+    (trend ? `\nLast 6 weeks: ${trend}` : "");
 
   return (
     <div className={`vx-mscore vx-mscore--${tone}`}>
@@ -145,7 +158,7 @@ export function MarketScoreChart({ industry }: { industry: string }) {
             {score != null ? fmtScore(score) : "—"}
           </span>
         </div>
-        <div className="vx-mscore-col vx-mscore-col--sig">
+        <div className="vx-mscore-col vx-mscore-col--sig" title={sigTitle}>
           <span className="vx-mscore-k">SIGNAL</span>
           {data ? (
             <span className="vx-mscore-sig">

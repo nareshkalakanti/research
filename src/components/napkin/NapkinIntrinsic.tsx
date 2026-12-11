@@ -82,12 +82,14 @@ export function NapkinIntrinsic({ ticker, exchange }: { ticker: string; exchange
 
   const zone = n.pos < 0 ? "Buying zone: below min" : n.pos > 1 ? "Selling zone: above max" : `${Math.round(n.pos * 100)}% of the band`;
   // Under 60 months: a stock that listed inside the history counts from its first post-listing results.
-  const winName = (months: number) => (months >= 60 ? "5-year window" : ok.listed ? "Since listing" : "Window");
-  const win = (from: string | null, to: string | null, months: number) =>
-    `${winName(months)} ${monLabel(from)} – ${monLabel(to)}${months >= 60 ? "" : ` (${months} months)`}`;
+  const winName = (months: number, ipoSkip?: boolean) =>
+    months >= 60 ? "5-year window" : ipoSkip ? "Window" : ok.listed ? "Since listing" : "Window";
+  const win = (from: string | null, to: string | null, months: number, ipoSkip?: boolean) =>
+    `${winName(months, ipoSkip)} ${monLabel(from)} – ${monLabel(to)}${months >= 60 ? "" : ` (${months} months)`}` +
+    (ipoSkip ? ` · first 2 years after listing (${monLabel(ok.listed)}) left out` : "");
   const zoneTitle =
     "Where the price sits between the lines: 0% on the min line, 100% on the max line.\n" +
-    `${win(n.from, n.to, n.n)}.\n` +
+    `${win(n.from, n.to, n.n, n.ipoSkip)}.\n` +
     `P/B now ${n.pb.toFixed(2)} · low ${n.lo.pb.toFixed(2)} (${monLabel(n.lo.ym)}) · high ${n.hi.pb.toFixed(2)} (${monLabel(n.hi.ym)}).\n` +
     "Selling zone also needs the sector to be in an up cycle (not measured here).";
   const h = hover != null ? view.ms[hover] : null;
@@ -97,14 +99,14 @@ export function NapkinIntrinsic({ ticker, exchange }: { ticker: string; exchange
       <div className="nai-stats">
         <span
           className="nai-stat"
-          title={`Lowest P/B, ${win(n.from, n.to, n.n)}: ${n.lo.pb.toFixed(2)} in ${monLabel(n.lo.ym)}\n× book value per share ${rs(n.b)} = ${rs(n.min)}`}
+          title={`Lowest P/B, ${win(n.from, n.to, n.n, n.ipoSkip)}: ${n.lo.pb.toFixed(2)} in ${monLabel(n.lo.ym)}\n× book value per share ${rs(n.b)} = ${rs(n.min)}`}
         >
           <em>Min</em>
           <b className="nai-min">{rs(n.min)}</b>
         </span>
         <span
           className="nai-stat"
-          title={`Highest P/B, ${win(n.from, n.to, n.n)}: ${n.hi.pb.toFixed(2)} in ${monLabel(n.hi.ym)}\n× book value per share ${rs(n.b)} = ${rs(n.max)}`}
+          title={`Highest P/B, ${win(n.from, n.to, n.n, n.ipoSkip)}: ${n.hi.pb.toFixed(2)} in ${monLabel(n.hi.ym)}\n× book value per share ${rs(n.b)} = ${rs(n.max)}`}
         >
           <em>Max</em>
           <b className="nai-max">{rs(n.max)}</b>
@@ -194,7 +196,7 @@ export function NapkinIntrinsic({ ticker, exchange }: { ticker: string; exchange
             ) : null}
             {h.from && h.to && h.min != null ? (
               <span className="nai-tip-win">
-                {win(h.from, h.to, h.n)}
+                {win(h.from, h.to, h.n, h.ipoSkip)}
               </span>
             ) : null}
           </div>
