@@ -121,7 +121,7 @@ How the lines stepped each June as book value rose (Yahoo monthly prices from 20
 | Jun 2025 | ₹122.6 | ₹65 | ₹387 |
 | Jun 2026 | ₹136.8 | ₹121 | ₹432 |
 
-In Napkin this is the **Min - Max intrinsic value** section: monthly price with the two lines, and the min, max, price, position and book value per share above it. A **P/B · P/S · P/CF** switch draws the same lines on sales or operating cash flow per share (see Fiem below). A dashed **median** line (the 5-year median multiple × the per-share figure) marks the comfortable-buy level (see the valuation formula below).
+In Napkin this is the **Intrinsic value** section: monthly price with the two lines, and the min, max, price, position and book value per share above it. A **P/B · P/S · P/CF** switch draws the same lines on sales or operating cash flow per share (see Fiem below). A dashed **median** line (the 5-year median multiple × the per-share figure) marks the comfortable-buy level (see the valuation formula below).
 
 **Limits:**
 

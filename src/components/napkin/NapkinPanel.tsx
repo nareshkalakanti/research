@@ -281,10 +281,10 @@ export function NapkinPanel() {
               </div>
             </NapkinFold>
 
-            <NapkinFold id="intrinsic" title="Min - Max intrinsic value">
+            <NapkinFold id="intrinsic" title="Intrinsic value">
               <div className="napkin-sheet-section napkin-earn-block">
                 <div className="napkin-earn-card">
-                  <h3 className="napkin-mm-title">Min - Max intrinsic value</h3>
+                  <h3 className="napkin-mm-title">Intrinsic value</h3>
                   <NapkinIntrinsic key={data.ticker} ticker={data.ticker} exchange={data.exchange || null} />
                 </div>
               </div>

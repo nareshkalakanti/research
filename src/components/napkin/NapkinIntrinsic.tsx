@@ -10,6 +10,9 @@ import type { IntrinsicRange } from "@/lib/napkin/intrinsic-range";
  * the same lines on price ÷ sales per share (the Fiem slide, same note › "Fiem"), P/CF on
  * operating cash flow per share. The dashed line is the 5-year median: below it the stock
  * can be bought comfortably (same note › "Valuation formula", Tata Power).
+ *
+ * Kept simple: price and the median line by default (min / max behind a toggle), on a log
+ * price scale so an early buy zone (Mazagon at ₹120 against ₹2,000 now) stays visible.
  */
 
 const W = 720;
@@ -37,14 +40,17 @@ const monLabel = (ym: string | null | undefined) =>
     ? `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`
     : "—";
 
-function niceTicks(lo: number, hi: number, n = 4): number[] {
-  const raw = (hi - lo) / n;
-  const p = 10 ** Math.floor(Math.log10(raw || 1));
-  const step =
-    [1, 2, 2.5, 5, 10].map((k) => k * p).find((s) => s >= raw) ?? raw;
+/** Price ticks for a log scale: 1-2-5 steps in each decade, thinned to about 5. */
+function logTicks(lo: number, hi: number): number[] {
   const out: number[] = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push(v);
-  return out;
+  for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++)
+    for (const k of [1, 2, 5]) {
+      const v = k * 10 ** e;
+      if (v >= lo && v <= hi) out.push(v);
+    }
+  if (out.length <= 6) return out;
+  const step = Math.ceil(out.length / 5);
+  return out.filter((_, i) => i % step === 0);
 }
 
 type Basis = "pb" | "ps" | "pcf";
@@ -86,6 +92,8 @@ export function NapkinIntrinsic({
   } | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [basis, setBasis] = useState<Basis>("pb");
+  /** Min / max lines: off by default, the median rule is the main read. */
+  const [band, setBand] = useState(false);
   const key = `${ticker}|${exchange ?? ""}`;
 
   useEffect(() => {
@@ -122,18 +130,17 @@ export function NapkinIntrinsic({
     const first = ok.months.findIndex((m) => m.min != null || m.med != null);
     const ms = first >= 0 ? ok.months.slice(first) : [];
     if (ms.length < 2) return null;
-    const vals = ms.flatMap((m) => [
-      m.close,
-      m.min ?? m.close,
-      m.max ?? m.close,
-      m.med ?? m.close,
-    ]);
-    const lo = Math.min(...vals) * 0.95;
-    const hi = Math.max(...vals) * 1.03;
+    const vals = ms
+      .flatMap((m) => [m.close, m.med, ...(band ? [m.min, m.max] : [])])
+      .filter((v): v is number => v != null && v > 0);
+    const lo = Math.min(...vals) * 0.92;
+    const hi = Math.max(...vals) * 1.08;
     const x = (i: number) =>
       PAD.l + (i / (ms.length - 1)) * (W - PAD.l - PAD.r);
+    // Log scale: equal height for each doubling.
+    const L = (v: number) => Math.log(Math.max(v, lo));
     const y = (v: number) =>
-      PAD.t + (1 - (v - lo) / (hi - lo)) * (H - PAD.t - PAD.b);
+      PAD.t + (1 - (L(v) - L(lo)) / (L(hi) - L(lo))) * (H - PAD.t - PAD.b);
     const path = (
       get: (m: (typeof ms)[number]) => number | null,
       step: boolean,
@@ -161,41 +168,54 @@ export function NapkinIntrinsic({
       y,
       lo,
       hi,
-      ticks: niceTicks(lo, hi, 5),
+      ticks: logTicks(lo, hi),
       years,
       price: path((m) => m.close, false),
       min: path((m) => m.min, true),
       max: path((m) => m.max, true),
       med: path((m) => m.med, true),
     };
-  }, [ok]);
+  }, [ok, band]);
 
   const bases = (["pb", "ps", "pcf"] as const).filter(
     (b) => b === "pb" || loaded?.[b],
   );
-  const switcher =
-    bases.length > 1 ? (
-      <div className="nai-basis" role="group" aria-label="Lines on">
-        {bases.map((b) => (
-          <button
-            key={b}
-            type="button"
-            className={basis === b ? "on" : ""}
-            onClick={() => setBasis(b)}
-            title={BASIS[b].title}
-          >
-            {BASIS[b].m}
-          </button>
-        ))}
+  const switcher = (
+    <div className="nai-bar">
+      {bases.length > 1 ? (
+        <div className="nai-basis" role="group" aria-label="Lines on">
+          {bases.map((b) => (
+            <button
+              key={b}
+              type="button"
+              className={basis === b ? "on" : ""}
+              onClick={() => setBasis(b)}
+              title={BASIS[b].title}
+            >
+              {BASIS[b].m}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className="nai-basis">
+        <button
+          type="button"
+          className={band ? "on" : ""}
+          onClick={() => setBand((v) => !v)}
+          title="Show the min and max lines (lowest and highest multiple of the previous 5 years)"
+        >
+          Min / Max
+        </button>
       </div>
-    ) : null;
+    </div>
+  );
 
   if (!data)
-    return <p className="nai-note">Loading min - max intrinsic value…</p>;
+    return <p className="nai-note">Loading intrinsic value…</p>;
   if (!ok)
     return (
       <p className="nai-note">
-        Min - Max intrinsic value not available:{" "}
+        Intrinsic value not available:{" "}
         {"error" in data ? data.error : ""}
       </p>
     );
@@ -214,12 +234,14 @@ export function NapkinIntrinsic({
 
   const zone =
     n.pos < 0
-      ? "Buying zone: below min"
+      ? "Below min: buying zone"
       : n.pos > 1
-        ? "Selling zone: above max"
-        : n.mid != null && n.pb < n.mid
-          ? "Below median: comfortable buy"
-          : `${Math.round(n.pos * 100)}% of the band`;
+        ? "Above max: selling zone"
+        : n.mid == null
+          ? `${Math.round(n.pos * 100)}% of the band`
+          : n.pb < n.mid
+            ? "Below median: comfortable buy"
+            : "Above median";
   // Under 60 months: a stock that listed inside the history counts from its first post-listing results.
   const winName = (months: number, ipoSkip?: boolean) =>
     months >= 60
@@ -240,12 +262,27 @@ export function NapkinIntrinsic({
       ? ` · first 2 years after listing (${monLabel(ok.listed)}) left out`
       : "");
   const zoneTitle =
-    "Where the price sits between the lines: 0% on the min line, 100% on the max line.\n" +
+    `${M} now ${n.pb.toFixed(2)}${n.mid != null ? ` · 5-year median ${n.mid.toFixed(2)}` : ""}. Below the median: the stock can be bought comfortably.\n` +
     `${win(n.from, n.to, n.n, n.ipoSkip)}.\n` +
-    `${M} now ${n.pb.toFixed(2)} · low ${n.lo.pb.toFixed(2)} (${monLabel(n.lo.ym)}) · ${n.mid != null ? `median ${n.mid.toFixed(2)} · ` : ""}high ${n.hi.pb.toFixed(2)} (${monLabel(n.hi.ym)}).\n` +
-    `Below the median ${M}: the stock can be bought comfortably. Band position ${Math.round(n.pos * 100)}%.\n` +
-    "Selling zone also needs the sector to be in an up cycle (not measured here).";
+    `Band: low ${n.lo.pb.toFixed(2)} (${monLabel(n.lo.ym)}) · high ${n.hi.pb.toFixed(2)} (${monLabel(n.hi.ym)}); price at ${Math.round(n.pos * 100)}% of it (0% min, 100% max).\n` +
+    "Above max is a selling zone only with the sector in an up cycle (not measured here).";
   const h = hover != null ? view.ms[hover] : null;
+  const perTitle =
+    basis === "pcf"
+      ? `Operating cash flow per share ${rs(n.b)}, results for ${n.bFrom} (Screener cash flow from operations ÷ shares). March results count from June.`
+      : basis === "ps"
+        ? `Sales per share ${rs(n.b)}, results for ${n.bFrom} (Screener yearly sales ÷ shares). March results count from June.`
+        : (n.bKind === "half"
+            ? `Book value per share ${rs(n.b)}, half-year balance sheet for ${n.bFrom} (Screener book value ÷ shares). September results count from December.`
+            : n.bKind === "derived"
+              ? `Book value per share ${rs(n.b)} for ${n.bFrom}: the next March book less the October–March profit (Screener half-yearly results). September results count from December.`
+              : `Book value per share ${rs(n.b)}, results for ${n.bFrom} (Screener book value ÷ shares). March results count from June.`) +
+          (ok.screener
+            ? `\nScreener's Book Value: ${rs(ok.screener.bv)}${ok.screener.at ? ` (balance sheet ${ok.screener.at})` : ""}` +
+              (Math.abs(ok.screener.bv / n.b - 1) > 0.15
+                ? " · differs by more than 15% from ours"
+                : " · matches ours within 15%")
+            : "");
 
   return (
     <div className="nai">
@@ -253,67 +290,45 @@ export function NapkinIntrinsic({
       <div className="nai-stats">
         <span
           className="nai-stat"
-          title={`Lowest ${M}, ${win(n.from, n.to, n.n, n.ipoSkip)}: ${n.lo.pb.toFixed(2)} in ${monLabel(n.lo.ym)}\n× ${per} ${rs(n.b)} = ${rs(n.min)}`}
-        >
-          <em>Min</em>
-          <b className="nai-min">{rs(n.min)}</b>
-        </span>
-        <span
-          className="nai-stat"
-          title={`Highest ${M}, ${win(n.from, n.to, n.n, n.ipoSkip)}: ${n.hi.pb.toFixed(2)} in ${monLabel(n.hi.ym)}\n× ${per} ${rs(n.b)} = ${rs(n.max)}`}
-        >
-          <em>Max</em>
-          <b className="nai-max">{rs(n.max)}</b>
-        </span>
-        {n.mid != null && n.med != null ? (
-          <span
-            className="nai-stat"
-            title={`Median ${M}, ${win(n.from, n.to, n.n, n.ipoSkip)}: ${n.mid.toFixed(2)}\n× ${per} ${rs(n.b)} = ${rs(n.med)}\nBelow it the stock can be bought comfortably.`}
-          >
-            <em>Median</em>
-            <b>{rs(n.med)}</b>
-          </span>
-        ) : null}
-        <span
-          className="nai-stat"
           title={`Latest monthly close, ${monLabel(n.ym)}. ${M} ${n.pb.toFixed(2)}.`}
         >
           <em>Price</em>
           <b>{rs(n.price)}</b>
         </span>
+        {n.mid != null && n.med != null ? (
+          <span
+            className="nai-stat"
+            title={`Median ${M}, ${win(n.from, n.to, n.n, n.ipoSkip)}: ${n.mid.toFixed(2)}\n× ${perTitle}\n= ${rs(n.med)}. Below it the stock can be bought comfortably.`}
+          >
+            <em>Median</em>
+            <b>{rs(n.med)}</b>
+          </span>
+        ) : null}
         <span className="nai-stat" title={zoneTitle}>
-          <em>Position</em>
+          <em>
+            {M} {n.pb.toFixed(1)}
+            {n.mid != null ? ` · median ${n.mid.toFixed(1)}` : ""}
+          </em>
           <b>{zone}</b>
         </span>
-        <span
-          className="nai-stat"
-          title={
-            basis === "pcf"
-              ? `Operating cash flow per share from results for ${n.bFrom} (Screener cash flow from operations ÷ shares). March results count from June.`
-              : basis === "ps"
-                ? `Sales per share from results for ${n.bFrom} (Screener yearly sales ÷ shares). March results count from June.`
-                : (n.bKind === "half"
-                    ? `Book value per share from the half-year balance sheet for ${n.bFrom} (Screener book value ÷ shares). September results count from December.`
-                    : n.bKind === "derived"
-                      ? `Book value per share for ${n.bFrom}: the next March book less the October–March profit (Screener half-yearly results). September results count from December.`
-                      : `Book value per share from results for ${n.bFrom} (Screener book value ÷ shares). March results count from June.`) +
-                  (ok.screener
-                    ? `\nScreener's Book Value: ${rs(ok.screener.bv)}${ok.screener.at ? ` (balance sheet ${ok.screener.at})` : ""}` +
-                      (Math.abs(ok.screener.bv / n.b - 1) > 0.15
-                        ? " · differs by more than 15% from ours"
-                        : " · matches ours within 15%")
-                    : "")
-          }
-        >
-          <em>
-            {basis === "pcf"
-              ? "Cash flow / share"
-              : basis === "ps"
-                ? "Sales / share"
-                : "Book / share"}
-          </em>
-          <b>{rs(n.b)}</b>
-        </span>
+        {band ? (
+          <>
+            <span
+              className="nai-stat"
+              title={`Lowest ${M}, ${win(n.from, n.to, n.n, n.ipoSkip)}: ${n.lo.pb.toFixed(2)} in ${monLabel(n.lo.ym)}\n× ${per} ${rs(n.b)} = ${rs(n.min)}`}
+            >
+              <em>Min</em>
+              <b className="nai-min">{rs(n.min)}</b>
+            </span>
+            <span
+              className="nai-stat"
+              title={`Highest ${M}, ${win(n.from, n.to, n.n, n.ipoSkip)}: ${n.hi.pb.toFixed(2)} in ${monLabel(n.hi.ym)}\n× ${per} ${rs(n.b)} = ${rs(n.max)}`}
+            >
+              <em>Max</em>
+              <b className="nai-max">{rs(n.max)}</b>
+            </span>
+          </>
+        ) : null}
       </div>
 
       <div className="nai-chart">
@@ -357,8 +372,12 @@ export function NapkinIntrinsic({
               {yy.ym.slice(0, 4)}
             </text>
           ))}
-          <path className="nai-line-max" d={view.max} />
-          <path className="nai-line-min" d={view.min} />
+          {band ? (
+            <>
+              <path className="nai-line-max" d={view.max} />
+              <path className="nai-line-min" d={view.min} />
+            </>
+          ) : null}
           <path className="nai-line-med" d={view.med} />
           <path className="nai-line-price" d={view.price} />
           {hover != null && h ? (
@@ -395,7 +414,7 @@ export function NapkinIntrinsic({
               Price {rs(h.close)}
               {h.pb != null ? ` · ${M} ${h.pb.toFixed(2)}` : ""}
             </span>
-            {h.max != null ? (
+            {band && h.max != null ? (
               <span>
                 Max {rs(h.max)}
                 {h.hi
@@ -408,7 +427,7 @@ export function NapkinIntrinsic({
                 Median {rs(h.med)} · {M} {h.mid.toFixed(2)}
               </span>
             ) : null}
-            {h.min != null ? (
+            {band && h.min != null ? (
               <span>
                 Min {rs(h.min)}
                 {h.lo
@@ -428,20 +447,25 @@ export function NapkinIntrinsic({
             <i className="nai-key nai-key-price" />
             Price
           </span>
-          <span title={`Highest ${M} of the previous 5 years × ${per}`}>
-            <i className="nai-key nai-key-max" />
-            Max intrinsic value
-          </span>
           <span
             title={`Median ${M} of the previous 5 years × ${per}: below it, a comfortable buy`}
           >
             <i className="nai-key nai-key-med" />
             Median
           </span>
-          <span title={`Lowest ${M} of the previous 5 years × ${per}`}>
-            <i className="nai-key nai-key-min" />
-            Min intrinsic value
-          </span>
+          {band ? (
+            <>
+              <span title={`Highest ${M} of the previous 5 years × ${per}`}>
+                <i className="nai-key nai-key-max" />
+                Max
+              </span>
+              <span title={`Lowest ${M} of the previous 5 years × ${per}`}>
+                <i className="nai-key nai-key-min" />
+                Min
+              </span>
+            </>
+          ) : null}
+          <span className="nai-legend-note">Log price scale</span>
         </div>
       </div>
     </div>

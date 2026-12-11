@@ -29027,6 +29027,8 @@ html[data-theme] .topbar .btn-logout { height: 34px; padding: 0 12px; border-rad
 .nai-key-max { background: var(--danger); }
 .nai-key-med { background: repeating-linear-gradient(90deg, var(--muted) 0 4px, transparent 4px 6px); }
 .nai-tip-win { color: var(--muted); margin-top: 2px; }
+.nai-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.nai-legend-note { margin-left: auto; }
 .nai-basis { display: inline-flex; align-self: flex-start; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .nai-basis button { appearance: none; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.74rem; padding: 2px 10px; cursor: pointer; }
 .nai-basis button + button { border-left: 1px solid var(--line); }
