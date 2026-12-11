@@ -118,7 +118,8 @@ export function NapkinIntrinsic({
   // Chart from the first month with a line, so the price is read against the band.
   const view = useMemo(() => {
     if (!ok) return null;
-    const first = ok.months.findIndex((m) => m.min != null);
+    // The median of a recent listing starts before min and max.
+    const first = ok.months.findIndex((m) => m.min != null || m.med != null);
     const ms = first >= 0 ? ok.months.slice(first) : [];
     if (ms.length < 2) return null;
     const vals = ms.flatMap((m) => [
@@ -415,7 +416,7 @@ export function NapkinIntrinsic({
                   : ""}
               </span>
             ) : null}
-            {h.from && h.to && h.min != null ? (
+            {h.from && h.to && (h.min != null || h.med != null) ? (
               <span className="nai-tip-win">
                 {win(h.from, h.to, h.n, h.ipoSkip)}
               </span>

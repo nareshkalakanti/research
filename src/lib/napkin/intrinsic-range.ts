@@ -24,6 +24,12 @@ export const WINDOW_MONTHS = 60;
 /** Fewer months than this and no line is drawn. */
 const MIN_MONTHS = 24;
 /**
+ * A stock that listed inside the history gets its median line from listing once it has
+ * this many months (min and max still need MIN_MONTHS): Mazagon Dock, listed Oct 2020,
+ * was a median-slide buy in Dec 2021 – Mar 2022 with 6–9 months of P/B.
+ */
+const MED_MIN_MONTHS_LISTED = 6;
+/**
  * Months after listing left out of the window (the post-IPO run-up: Route Mobile, listed
  * Sep 2020, traded at P/B 15–18 through 2021 and set a max of ₹6,487 against a ₹429 price
  * in Dec 2026). Only once MIN_MONTHS of later history exist; until then, since listing.
@@ -341,7 +347,12 @@ export function buildIntrinsicRange(
   const months: IntrinsicMonth[] = rows.map((r, i) => {
     const { prior, ipoSkip } = windowAt(i);
     const base = { ym: r.ym, close: r.close, b: r.b, pb: r.pb, n: prior.length, from: prior[0]?.ym ?? null, to: prior.at(-1)?.ym ?? null, ipoSkip };
-    if (prior.length < MIN_MONTHS || r.b == null || !(r.b > 0)) return { ...base, min: null, max: null, lo: null, hi: null, mid: null, med: null };
+    if (r.b == null || !(r.b > 0)) return { ...base, min: null, max: null, lo: null, hi: null, mid: null, med: null };
+    if (prior.length < MIN_MONTHS) {
+      // Recent listing: the median from listing, without min and max.
+      const mid = listed && prior.length >= MED_MIN_MONTHS_LISTED ? medianOf(prior.map((x) => x.pb!)) : null;
+      return { ...base, min: null, max: null, lo: null, hi: null, mid, med: mid != null ? mid * r.b : null };
+    }
     const lo = prior.reduce((a, x) => (x.pb! < a.pb! ? x : a));
     const hi = prior.reduce((a, x) => (x.pb! > a.pb! ? x : a));
     const mid = medianOf(prior.map((x) => x.pb!));

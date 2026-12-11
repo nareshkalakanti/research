@@ -179,13 +179,13 @@ The P/B version at the same date gives the same min (0.70 × ₹180 = ₹126) bu
 |---|---|---|---|---|---|
 | Fiem (P/S chart) | Jun 2019 – Mar 2020 | Market cap / sales ~0.3, median line ~1.0, "15X – 7X" | P/S 0.23–0.49 vs median 1.12–1.16 · P/B 0.70–1.35 vs 2.84–2.98 · P/CF 2.8–5.3 vs 9.4–10.6 | **Yes, all three, every month** | ₹127 (Mar 2020) → ₹2,323 (Jul 2026), 18× |
 | GRM Overseas (P/B chart) | Mar – Sep 2020 | P/B ~0.5–0.7, median line ~1.6, "80X – 6X" | P/B 0.67–0.96 vs median 1.13–1.17 (Feb–Jul 2020) · P/S 0.05–0.08 vs 0.09 (Feb–Jun) | **Yes, P/B and P/S.** P/CF: no line (cash flow not saved for enough years) | ₹3 (Mar 2020, split-adjusted) → ₹277 (Jan 2022), 92× |
-| Mazagon Dock (P/B chart) | Dec 2021 – Mar 2022 | P/B ~1.5–2, median lines drawn ~4 and ~6, "20X – 8.5X" | P/B 1.41–1.64 (matches) | **No line:** listed Oct 2020, only 6–9 months of history in the box (24 needed) | ₹120 (Mar 2022) → ₹3,478 (May 2025), 29× |
+| Mazagon Dock (P/B chart) | Dec 2021 – Mar 2022 | P/B ~1.5–2, median lines drawn ~4 and ~6, "20X – 8.5X" | P/B 1.41–1.64 (matches) vs median from listing 1.49–1.52 (from Dec 2021) · P/S 1.19–1.39 vs 1.27–1.29 | **Yes, P/B and P/S in Feb–Mar 2022**, only just (1.41 vs 1.52). Not in Dec 2021 – Jan 2022 | ₹120 (Mar 2022) → ₹3,478 (May 2025), 29× |
 
 **What the test shows:**
 
 - The rule fires on Fiem and GRM, in the slides' boxes.
 - Our median levels sit near the slides' drawn lines (Fiem 1.13 vs ~1.0; GRM 1.15 vs ~1.6), not on them. The slides' exact window isn't stated.
-- **It misses Mazagon Dock.** A stock listed less than 2 years before the buy has no median in our model. The Portfolio score then falls back to the industry median, but Napkin shows no line. How the slide got a median for Mazagon in 2021–22 isn't shown.
+- **Mazagon Dock needed a median from listing.** It listed in Oct 2020, so the box had only 6–9 months of prices. Napkin now draws the median line from listing once there are 6 months (min and max still need 24). On that, the rule fires in Feb–Mar 2022, only just. The slide's hand-drawn lines (about 4 and 6 on its P/B axis) are far above ours, and how it got them isn't shown.
 
 **Against what we use (our working, not implemented):**
 
