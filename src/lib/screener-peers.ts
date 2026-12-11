@@ -212,7 +212,10 @@ export function rememberPeersFromHtml(ticker: string, html: string): boolean {
   if (peersTableLacksColumns(section)) {
     const now = new Date().toISOString();
     writeRow({ ticker: COLUMNS_MARK, warehouse_id: null, industry: null, peers_json: null, fetched_at: now, blocked_until: null });
-    writeRow({ ...base, peers_json: null, fetched_at: now });
+    // Keep the last table that had the columns (its P/B, P/S, cash, debt): a page
+    // without them must not wipe figures saved before (11 Dec 2026: the account's
+    // peer columns changed to industry KPIs and 8 saved tables were lost).
+    writeRow({ ...base, peers_json: prev?.peers_json ?? null, fetched_at: prev?.peers_json ? prev.fetched_at : now });
     return false;
   }
   const companyId = html.match(/data-company-id="(\d+)"/)?.[1] ?? null;
