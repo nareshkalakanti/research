@@ -84,6 +84,34 @@ Step 3 done on this machine instead of a cloud model. Ollama already runs here w
 - A full prospectus takes minutes on the 8B model, not seconds: fine for an overnight batch.
 - Financial tables (restated statements) are hard for small models. Read them with code (text layout or a table extractor), and use the LLM only to name the rows.
 
+### Proof of concept: `scripts/llm-rhp-poc.ts`
+
+A small standalone run of the local flow above. It reads only the PDF given and uses no app data.
+
+```
+npm run poc:rhp -- path/to/rhp.pdf [--model qwen3:8b-16k] [--check qwen3:4b-16k] [--out .tmp/rhp-poc.json]
+```
+
+For each of 4 questions (fresh issue size, offer-for-sale shares, top 10 customer share, promoter pre-offer holding):
+
+1. Text per page with `pdftotext -layout`.
+2. The 3 pages with the most keyword hits are sent to Ollama, which returns JSON: `{found, value, period, page, quote}`.
+3. Checks in code: the cited page was one of those sent; the quote's words appear on that page in order (within 3× the quote's length, because cover-page tables split rows across columns); every number in `value` appears in the quote.
+4. With `--check`, a second model must give the same numbers.
+
+Anything that fails a check is stored as null, with the reason. `period` is shown but not checked, because it often sits in a table header rather than in the quoted row.
+
+First run (Ellenbarrie Industrial Gases RHP, June 2025, 418 pages, public on sebi.gov.in; `qwen3:8b-16k` with `--check qwen3:4b-16k`; about 7.5 minutes):
+
+| Question | Result |
+|---|---|
+| Fresh issue size | verified: ₹ 4,000 million (page 1) |
+| Offer for sale shares | verified: 11,313,130 (page 1) |
+| Top 10 customer share | rejected: the 8B model read 47.09%, 40.95%, 37.56% from the right row (page 33), but the 4B check gave only 47.09%, so they disagree |
+| Promoter pre-offer holding | verified: 86.96% (page 22, the Promoters' total: 61.66% + 25.30%) |
+
+Earlier runs showed why the checks matter: one asked for customer concentration and the model answered with revenue growth figures, which the number check rejected.
+
 ### Still to decide
 
 - Reading A or B for "6 months".
