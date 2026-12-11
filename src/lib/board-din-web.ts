@@ -278,7 +278,7 @@ export async function gatherBoardDinEvidence(opts: {
   for (const url of candidates) {
     const text = await fetchText(url);
     if (!text) continue;
-    // Skip Cloudflare / empty challenge pages.
+    // Skip bot-check / empty pages ("just a moment", "enable javascript").
     if (/security verification|just a moment|enable javascript/i.test(text)) {
       continue;
     }
