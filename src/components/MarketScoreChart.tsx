@@ -15,7 +15,9 @@ type Series = {
 
 /** 0–2 scale with Neutral at 1.0: no "+" sign — 0.78 is below neutral. */
 function fmtScore(n: number): string {
-  return n.toFixed(2);
+  // 3 decimals within 0.01 of a signal cut-off (0.80 / 1.20), as on the page rows.
+  const near = Math.abs(n - 0.8) < 0.01 || Math.abs(n - 1.2) < 0.01;
+  return n.toFixed(near ? 3 : 2);
 }
 
 function fmtAxisDate(iso: string, isLast: boolean): string {

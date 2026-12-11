@@ -922,7 +922,10 @@ const signalTone = (s: WindSignal) => (s === "UPCYCLE" ? "up" : s === "DOWNCYCLE
 
 /** 0–2 scale with Neutral at 1.0: no "+" sign — 0.78 is below neutral, not a gain. */
 function fmtWindScore(score: number): string {
-  return (1 + score).toFixed(2);
+  // 3 decimals within 0.01 of a cut-off (0.80 / 1.20), so 0.805 (Neutral) does not read as 0.80 (Downcycle).
+  const v = 1 + score;
+  const near = Math.abs(v - (1 - WIND_BAND)) < 0.01 || Math.abs(v - (1 + WIND_BAND)) < 0.01;
+  return v.toFixed(near ? 3 : 2);
 }
 
 const fmtSigned = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;

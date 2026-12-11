@@ -529,13 +529,13 @@ export async function buildMarketScoreHistory(opts?: {
   const industry = (opts?.industry ?? "").trim() || WIND.marketLabel;
   const isMarket = industry === WIND.marketLabel;
   const cacheKey = isMarket ? "__market__" : industry.toLowerCase();
+  // The same companies as the page rows (pricedValueStocks), so the latest point matches the row.
+  // Cached per price list: when the rows' list is rebuilt, the chart is too.
+  const priced = await pricedValueStocks(opts?.fresh);
   if (!opts?.fresh) {
     const hit = marketScoreCache.get(cacheKey);
-    if (hit && Date.now() - hit.at < 60 * 60_000) return hit.data;
+    if (hit && hit.at === priced.at) return hit.data;
   }
-
-  // The same companies as the page rows (pricedValueStocks), so the latest point matches the row.
-  const priced = await pricedValueStocks(opts?.fresh);
   const alive = priced.rows.filter((r) => isMarket || r.industry === industry).map((r) => r.bars);
   if (!alive.length) {
     const empty: MarketScoreSeries = {
@@ -546,7 +546,7 @@ export async function buildMarketScoreHistory(opts?: {
       signal: "NEUTRAL",
       points: [],
     };
-    marketScoreCache.set(cacheKey, { at: Date.now(), data: empty });
+    marketScoreCache.set(cacheKey, { at: priced.at, data: empty });
     return empty;
   }
 
@@ -616,7 +616,7 @@ export async function buildMarketScoreHistory(opts?: {
     signal: marketScoreSignal(points),
     points,
   };
-  marketScoreCache.set(cacheKey, { at: Date.now(), data });
+  marketScoreCache.set(cacheKey, { at: priced.at, data });
   return data;
 }
 
@@ -628,7 +628,10 @@ function median(xs: number[]): number | null {
 }
 
 type PricedStock = { t: string; industry: string; sector: string | null; bars: Array<{ date: string; close: number }> };
-let pricedCache: { at: number; rows: PricedStock[]; as_of: string | null } | null = null;
+type PricedList = { at: number; rows: PricedStock[]; as_of: string | null };
+let pricedCache: PricedList | null = null;
+/** A build in progress: calls that arrive meanwhile share it, so every page counts one list. */
+let pricedBuilding: Promise<PricedList> | null = null;
 
 /**
  * The companies both cycle pages count: the Value universe (Scanner rows with a
@@ -636,8 +639,16 @@ let pricedCache: { at: number; rows: PricedStock[]; as_of: string | null } | nul
  * (traded in the last 3 weeks) and enough of them for a 50-day average.
  * One list, so an industry has the same company count on both pages.
  */
-async function pricedValueStocks(fresh?: boolean): Promise<{ rows: PricedStock[]; as_of: string | null }> {
+async function pricedValueStocks(fresh?: boolean): Promise<PricedList> {
+  if (pricedBuilding) return pricedBuilding;
   if (!fresh && pricedCache && Date.now() - pricedCache.at < 10 * 60_000) return pricedCache;
+  pricedBuilding = buildPricedList().finally(() => {
+    pricedBuilding = null;
+  });
+  return pricedBuilding;
+}
+
+async function buildPricedList(): Promise<PricedList> {
   const scan = buildScannerData();
   const screener = loadScreenerIndustryMap();
   const years = rotationFetchYears();
@@ -672,8 +683,9 @@ async function pricedValueStocks(fresh?: boolean): Promise<{ rows: PricedStock[]
  * falling. Uses the Rotation price cache (refreshed after each close).
  */
 export async function buildHeadwinds(opts?: { fresh?: boolean }): Promise<{ rows: WindRow[]; as_of: string | null }> {
-  if (!opts?.fresh && windCache && Date.now() - windCache.at < 10 * 60_000) return windCache.data;
+  // Cached per price list, like the Market Score chart and the Industry cycle labels.
   const priced = await pricedValueStocks(opts?.fresh);
+  if (!opts?.fresh && windCache && windCache.at === priced.at) return windCache.data;
   const asOf = priced.as_of;
   const stats = priced.rows.map(({ industry, sector, bars }) => ({
     industry,
@@ -729,7 +741,7 @@ export async function buildHeadwinds(opts?: { fresh?: boolean }): Promise<{ rows
     });
   }
   const data = { rows, as_of: asOf };
-  windCache = { at: Date.now(), data };
+  windCache = { at: priced.at, data };
   return data;
 }
 
@@ -1167,8 +1179,8 @@ let cycleCache: { at: number; data: { rows: CycleRow[]; as_of: string | null } }
  * hot 3Y > 25% · neutral the rest.
  */
 export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ rows: CycleRow[]; as_of: string | null }> {
-  if (!opts?.fresh && cycleCache && Date.now() - cycleCache.at < 30 * 60_000) return cycleCache.data;
   const priced = await pricedValueStocks(opts?.fresh);
+  if (!opts?.fresh && cycleCache && cycleCache.at === priced.at) return cycleCache.data;
   const asOf = priced.as_of;
   const by = new Map<string, { n: number; r3: number[]; r5: number[] }>();
   for (const { industry, bars } of priced.rows) {
@@ -1229,7 +1241,7 @@ export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ 
   }
   rows.sort((a, b) => (a.ret3y ?? 1e9) - (b.ret3y ?? 1e9));
   const data = { rows, as_of: asOf };
-  cycleCache = { at: Date.now(), data };
+  cycleCache = { at: priced.at, data };
   return data;
 }
 
