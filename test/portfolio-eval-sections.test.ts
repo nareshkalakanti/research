@@ -33,6 +33,7 @@ const MANAGEMENT = [
 const VALUATION = [
   { id: "pb", label: "P/B peer valuation" },
   { id: "ps", label: "P/S peer valuation" },
+  { id: "pcf", label: "P/CF valuation" },
   { id: "graham", label: "Graham analysis" },
   { id: "iv", label: "Intrinsic value analysis" },
   { id: "cash", label: "Cash Rich Rating" },
@@ -48,7 +49,7 @@ const SIGNED_POINT_EXAMPLES = [
 
 assert.equal(FUNDAMENTAL.length, 6);
 assert.equal(MANAGEMENT.length, 5);
-assert.equal(VALUATION.length, 5);
+assert.equal(VALUATION.length, 6);
 
 assert.equal(FUND.cagr, 10);
 assert.equal(FUND.roce, 10);
@@ -72,9 +73,9 @@ const mgmtIds = new Set(MANAGEMENT.map((c) => c.id));
 const valIds = new Set(VALUATION.map((c) => c.id));
 assert.equal(fundIds.size, 6);
 assert.equal(mgmtIds.size, 5);
-assert.equal(valIds.size, 5);
+assert.equal(valIds.size, 6);
 
-// Quality max = F(6) + M(5); total max documented as 17 (quality 11 + valuation up to +6).
+// Quality max = F(6) + M(5); total max 18 (quality 11 + valuation up to +7).
 assert.equal(FUNDAMENTAL.length + MANAGEMENT.length, 11);
 
 for (const ex of SIGNED_POINT_EXAMPLES) {

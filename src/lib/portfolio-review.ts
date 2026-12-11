@@ -2,12 +2,12 @@ import { annualPoints, bookValuePerShare, businessBreak, cagrCheck, ROCE_MIN, ro
 import { runConcurrent } from "./scrape-pool";
 import { buildScannerData } from "./scanner";
 import { loadScreenerIndustryMap, resolveScreenerSectorIndustry } from "./screener-industries";
-import { fetchScreenerTopRatios } from "./screener-ratios";
 import {
   annualCachesFresh,
   cachedAnnualPlBs,
   fetchScreenerAnnual,
   fetchScreenerAnnualBs,
+  fetchScreenerAnnualCf,
   fetchScreenerAnnualPl,
   clearScreenerStatementCaches,
   ingestCompanyPageHtml,
@@ -55,8 +55,8 @@ import { roce3yFromAnnual, sales3yFromAnnual } from "./value-legs-math";
  *                       so new share issues don't count as growth)
  *   Sales growth        10-year CAGR > 10%
  *   ROCE                10-year average > 10%
- *   Interest coverage   (PBT + interest) ÷ interest > 2.5, latest year (no interest = pass;
- *                       notes/README-filters.md: "Interest coverage ratio > 2.5")
+ *   Interest coverage   (PBT + interest) ÷ interest > 5, latest year (no interest = pass;
+ *                       notes/README-filters.md › "Quality checks and red flags": > 5)
  *   Capex (net block)   net block more than 2× the previous year
  *   Quality turnover    other income ÷ total revenue (sales + other income) < 10% (+1, else −1)
  *
@@ -72,7 +72,7 @@ export {
 } from "./portfolio-review-types";
 import { PORTFOLIO_BAG, parseReviewBag, type ReviewBag } from "./portfolio-review-types";
 
-export const FUND = { cagr: 10, roce: 10, icr: 2.5, capexX: 2, otherIncomeMax: 10 } as const;
+export const FUND = { cagr: 10, roce: 10, icr: 5, capexX: 2, otherIncomeMax: 10 } as const;
 
 export type FundCheck = {
   id: string;
@@ -99,17 +99,17 @@ export type ReviewRow = {
   fundamental: number;
   scored: number;
   checks: FundCheck[];
-  /** Management score out of 6 (shareholding checks). */
+  /** Management score out of 5 (shareholding checks). */
   management: number;
   m_scored: number;
   m_checks: FundCheck[];
-  /** Quality = fundamental + management (out of 12). */
+  /** Quality = fundamental + management (out of 11). */
   quality: number;
-  /** Valuation score, −5 … +7. */
+  /** Valuation score, −6 … +7. */
   valuation: number;
   v_scored: number;
   v_checks: FundCheck[];
-  /** Quality + valuation, out of 19. */
+  /** Quality + valuation, out of 18. */
   total: number;
   total_max: number;
   rating: "Excellent" | "Good" | "Average" | "Poor" | "Incomplete" | "No data";
@@ -117,8 +117,7 @@ export type ReviewRow = {
 
 /** offCycleDays: an off-cycle shareholding filing this soon after a quarter end is left out. */
 /** prom3yMin: promoter stake must be up at least this many percentage points over 3 years (reference: LTM +0.37 → 0, Alembic +0.52 → +1). */
-/** promoterMin: promoter holding level (notes/README-filters.md: "Promoter holding > 40"). */
-export const MGMT = { pledgeMax: 0, institutionalMin: 1, offCycleDays: 15, prom3yMin: 0.5, promoterMin: 40 } as const;
+export const MGMT = { pledgeMax: 0, institutionalMin: 1, offCycleDays: 15, prom3yMin: 0.5 } as const;
 const PROM3Y_RULE = `up ≥ ${MGMT.prom3yMin} pp vs 3 yrs ago`;
 const HOLDERS_RULE = "number of shareholders down vs the previous filing or a year ago";
 /**
@@ -127,9 +126,8 @@ const HOLDERS_RULE = "number of shareholders down vs the previous filing or a ye
  * ₹268 Cr < market cap → 0).
  */
 const CASH_RULE = "cash − debt > market cap +2 · debt > market cap −1";
-/** dividendMax: dividend yield below this (%) scores +1 (notes/README-filters.md: "Dividend yield < 1.0"). */
-export const VALN = { peerMin: 3, expensive: 2, growthCap: 20, psHistYears: 5, psHistMin: 2, dividendMax: 1 } as const;
-/** Final rating on the total (out of 19): Excellent 13+ · Good 9–12 · Average 5–8 · Poor ≤ 4. */
+export const VALN = { peerMin: 3, expensive: 2, growthCap: 20, psHistYears: 5, psHistMin: 2 } as const;
+/** Final rating on the total (out of 18): Excellent 13+ · Good 9–12 · Average 5–8 · Poor ≤ 4. */
 export const RATING = { excellent: 13, good: 9, average: 5 } as const;
 
 /** Per industry: each company's P/B and P/S (the median is taken without the stock itself). */
@@ -669,7 +667,6 @@ async function scoreFundamental(t: string): Promise<FundCheck[]> {
  *   Holding investor        FII + DII hold 1% or more
  *   Promoter holding, 3 yrs promoter stake up ≥ 0.5 pp on 3 years ago
  *   Promoter holding, qtr   promoter stake higher than last quarter (unchanged = 0)
- *   Promoter holding        promoter stake above 40% (notes/README-filters.md)
  */
 type DatedPoint = { d: string; v: number };
 const monthIndex = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
@@ -853,17 +850,6 @@ async function scoreManagement(t: string): Promise<FundCheck[]> {
       out.push({ id: "promq", label: "Change in promoter holding (quarterly)", rule: "up vs last quarter", value: "—", points: null, note: "No promoter history" });
     }
   }
-  // 6) Promoter holding level, latest filing.
-  {
-    const rule = `promoters > ${MGMT.promoterMin}%`;
-    const now = seq(sh?.promoters).at(-1) ?? null;
-    const filed = seq(sh?.public).length > 0;
-    if (now) {
-      out.push({ id: "promoter", label: "Promoter holding", rule, value: `${now.v.toFixed(2)}%`, points: now.v > MGMT.promoterMin ? 1 : 0, note: `latest filing ${q(now.d)}` });
-    } else if (filed) {
-      out.push({ id: "promoter", label: "Promoter holding", rule, value: "0.00%", points: 0, note: "no promoter group (all shares with the public)" });
-    } else out.push({ id: "promoter", label: "Promoter holding", rule, value: "—", points: null, note: "No shareholding data" });
-  }
   return out;
 }
 
@@ -874,14 +860,16 @@ const median = (xs: number[]) => {
 };
 
 /**
- * P/S at each of the last VALN.psHistYears financial-year ends: year-end close ×
- * shares (profit ÷ EPS, else Screener's share count) ÷ that year's sales.
- * Saved prices only fetch when the stock has none stored.
+ * A multiple at each of the last VALN.psHistYears financial-year ends: year-end close ×
+ * shares (profit ÷ EPS, else Screener's share count) ÷ that year's figure (sales for
+ * P/S, book value for P/B, operating cash flow for P/CF; years without a positive
+ * figure are left out). Saved prices only fetch when the stock has none stored.
  */
-async function ownPsHistory(
+async function ownMultipleHistory(
   t: string,
   market: string,
   pl: { dates: string[]; revenue: Array<number | null>; pat: Array<number | null>; eps: Array<number | null>; shares_cr: Array<number | null> },
+  figureAt: (date: string, i: number) => number | null | undefined,
 ): Promise<Array<{ fy: string; ps: number }>> {
   const bars = await rotationCloses(t, market, 6).catch(() => []);
   if (!bars.length) return [];
@@ -892,7 +880,7 @@ async function ownPsHistory(
   const out: Array<{ fy: string; ps: number }> = [];
   pl.dates.forEach((d, i) => {
     if (d.slice(5, 7) !== main) return;
-    const rev = pl.revenue[i];
+    const rev = figureAt(d, i);
     const pat = pl.pat[i];
     const eps = pl.eps[i];
     const shares = pat != null && eps != null && pat > 0 && eps > 0 ? pat / eps : pl.shares_cr[i];
@@ -906,17 +894,19 @@ async function ownPsHistory(
 }
 
 /**
- * Valuation score (−5 … +7):
- *   P/B peer valuation   P/B < industry median +1 · > 2× median −1
+ * Valuation score (−6 … +7):
+ *   P/B valuation        P/B < own median P/B at the last 5 year-ends +1 · > 2× −1
+ *                        (under 2 years of history: industry median as before)
  *   P/S valuation        P/S < own median P/S at the last 5 year-ends +1 · > 2× −1
  *                        (under 2 years of history: peer median as for P/B)
  *                        (Screener's peer table + Median row when logged in, else
  *                        our industry's median)
+ *   P/CF valuation       market cap ÷ last operating cash flow < own median P/CF at the
+ *                        last 5 year-ends +1 · > 2× −1 (negative cash flow 0)
  *   Graham analysis      price < √(22.5 × EPS × book value per share) +1 · > 2× −1
  *   Intrinsic value      price < EPS × (8.5 + 2g), g = 5-yr EPS growth capped 0–20 % +1 · > 2× −1
  *   Cash rich rating     cash − debt > market cap +2 · debt > market cap −1 (Screener's Cash
  *                        Equivalents / Debt peer columns, else Yahoo)
- *   Dividend yield       < 1% +1 (notes/README-filters.md); no Screener figure = not scored
  */
 async function scoreValuation(
   t: string,
@@ -951,9 +941,28 @@ async function scoreValuation(
   const pbMine = mcap && bv && bv > 0 ? mcap / bv : ctx.htPb.get(t) ?? null;
   const pbUse = sp?.pb_own ?? pbMine;
   const bvNow = bs ? latestFullYearBookValue(bs.dates, bs.book_value) : null;
+  // P/B: against the stock's own median P/B at its last 5 year-ends (the slide: buy
+  // comfortably below the 5-year median, Tata Power 2020). Under 2 years: peer median.
+  const pbHist =
+    pbUse != null && pbUse > 0 && pl && bs
+      ? await ownMultipleHistory(t, market, pl, (d) => {
+          const k = bs.dates.indexOf(d);
+          return k >= 0 ? bs.book_value[k] : null;
+        })
+      : [];
   if (bvNow != null && bvNow <= 0) {
     // Negative equity: any P/B from Yahoo / Screener is meaningless. Score as expensive.
-    out.push({ id: "pb", label: "P/B peer valuation", rule: "< industry median +1 · > 2× −1", value: "Negative equity", points: -1, note: `book value ₹${Math.round(bvNow).toLocaleString("en-IN")} Cr (last full year): no P/B` });
+    out.push({ id: "pb", label: "P/B valuation", rule: `< own ${VALN.psHistYears}-yr median P/B +1 · > 2× −1`, value: "Negative equity", points: -1, note: `book value ₹${Math.round(bvNow).toLocaleString("en-IN")} Cr (last full year): no P/B` });
+  } else if (pbUse != null && pbUse > 0 && pbHist.length >= VALN.psHistMin) {
+    const med = median(pbHist.map((x) => x.ps));
+    out.push({
+      id: "pb",
+      label: "P/B valuation",
+      rule: `< own ${VALN.psHistYears}-yr median P/B +1 · > 2× −1`,
+      value: `${pbUse.toFixed(2)} vs ${med.toFixed(2)}`,
+      points: pts(band(pbUse / med)),
+      note: `own median P/B at ${pbHist.length} year-ends (${pbHist.map((x) => `FY${x.fy.slice(2)} ${x.ps.toFixed(1)}`).join(", ")})`,
+    });
   } else if (pbUse != null && pbUse > 0 && spOk && sp?.pb_median != null && sp.pb_median > 0) {
     out.push({ id: "pb", label: "P/B peer valuation", rule: "< industry median +1 · > 2× −1", value: `${pbUse.toFixed(2)} vs ${sp.pb_median.toFixed(2)}`, points: pts(band(pbUse / sp.pb_median)), note: spNote("P/B") });
   } else {
@@ -973,7 +982,7 @@ async function scoreValuation(
   // Under 2 years of history: Screener's peer median, else ours.
   const psMine = mcap && sales && sales > 0 ? mcap / sales : null;
   const psUse = sp?.ps_own ?? psMine;
-  const psHist = psUse != null && psUse > 0 && pl ? await ownPsHistory(t, market, pl) : [];
+  const psHist = psUse != null && psUse > 0 && pl ? await ownMultipleHistory(t, market, pl, (_d, i) => pl.revenue[i]) : [];
   if (psUse != null && psUse > 0 && psHist.length >= VALN.psHistMin) {
     const med = median(psHist.map((x) => x.ps));
     out.push({
@@ -995,6 +1004,37 @@ async function scoreValuation(
       const ps = mcap / salesUse;
       out.push({ id: "ps", label: "P/S peer valuation", rule: "< industry median +1 · > 2× −1", value: `${ps.toFixed(2)} vs ${pm.m.toFixed(2)}`, points: pts(band(ps / pm.m)), note: `median P/S of ${pm.n} other companies · ${ind}` });
     } else out.push({ id: "ps", label: "P/S peer valuation", rule: "< industry median +1 · > 2× −1", value: "—", points: null, note: pm ? "No sales" : `Fewer than ${VALN.peerMin} other companies with data${ind ? ` · ${ind}` : ""}` });
+  }
+  // P/CF: market cap ÷ the last year's operating cash flow, against its own median
+  // P/CF at the last 5 year-ends (years with negative cash flow left out).
+  {
+    const cf = await fetchScreenerAnnualCf(t).catch(() => null);
+    const cfoAt = (d: string) => {
+      const k = cf ? cf.dates.indexOf(d) : -1;
+      return k >= 0 ? cf!.cfo[k] : null;
+    };
+    const cfo = cf ? last(cf.cfo) : null;
+    const rule = `< own ${VALN.psHistYears}-yr median P/CF +1 · > 2× −1`;
+    if (cfo == null || mcap == null) out.push({ id: "pcf", label: "P/CF valuation", rule, value: "—", points: null, note: "No operating cash flow (Screener)" });
+    else if (cfo <= 0)
+      out.push({ id: "pcf", label: "P/CF valuation", rule, value: "Negative cash flow", points: 0, note: `operating cash flow ₹${Math.round(cfo).toLocaleString("en-IN")} Cr (last year): no P/CF` });
+    else {
+      const pcf = mcap / cfo;
+      const hist = pl ? await ownMultipleHistory(t, market, pl, (d) => cfoAt(d)) : [];
+      if (hist.length < VALN.psHistMin)
+        out.push({ id: "pcf", label: "P/CF valuation", rule, value: pcf.toFixed(1), points: null, note: `Not scored: fewer than ${VALN.psHistMin} year-ends with positive cash flow` });
+      else {
+        const med = median(hist.map((x) => x.ps));
+        out.push({
+          id: "pcf",
+          label: "P/CF valuation",
+          rule,
+          value: `${pcf.toFixed(1)} vs ${med.toFixed(1)}`,
+          points: pts(band(pcf / med)),
+          note: `market cap ÷ operating cash flow ₹${Math.round(cfo).toLocaleString("en-IN")} Cr · own median P/CF at ${hist.length} year-ends (${hist.map((x) => `FY${x.fy.slice(2)} ${x.ps.toFixed(1)}`).join(", ")})`,
+        });
+      }
+    }
   }
   // EPS (TTM from quarters, else latest annual) and book value per share
   const shares = mcap && price ? mcap / price : null; // crore shares
@@ -1066,13 +1106,6 @@ async function scoreValuation(
       });
     }
   }
-  // Dividend yield (Screener's top ratios): optional, not scored without a figure.
-  {
-    const rule = `dividend yield < ${VALN.dividendMax}% +1`;
-    const dy = (await fetchScreenerTopRatios(t, { needDividend: true }).catch(() => null))?.dividend_yield ?? null;
-    if (dy == null) out.push({ id: "dividend", label: "Dividend yield", rule, value: "—", points: null, note: "No dividend yield on Screener (not scored)" });
-    else out.push({ id: "dividend", label: "Dividend yield", rule, value: `${dy.toFixed(2)}%`, points: dy < VALN.dividendMax ? 1 : 0, note: "Screener" });
-  }
   return out;
 }
 
@@ -1095,8 +1128,12 @@ const scoreMemo = new Map<string, ScoreBundle>();
  * per share keeps loss years; intrinsic value not scored after a loss year.
  * 2026-12-11: notes/README-filters.md rules: interest coverage > 2.5, promoter
  * holding > 40% (management), dividend yield < 1% (valuation, optional)).
+ * 2026-12-11: dividend yield and promoter holding > 40% removed (checks as in the
+ * reference tool: management / 5, valuation −5 … +6, total / 17).
+ * 2026-12-11: interest coverage back to > 5 (the red-flags slide).
+ * 2026-12-11: P/B against its own 5-year median, P/CF added (valuation −6 … +7, total / 18).
  */
-const RULES_CHANGED_AT = Date.parse("2026-12-11T09:20:00Z");
+const RULES_CHANGED_AT = Date.parse("2026-12-11T16:23:00Z");
 
 /** stale: also return a saved score past its refresh time (pages show saved scores; only "Score now" refreshes). */
 function readDiskScore(ticker: string, stale = false): ScoreBundle | null {
@@ -1221,7 +1258,7 @@ type ScanRow = {
 
 type ValueLegs = { sales3y: number | null; roce3y: number | null; pb: number | null };
 
-/** Aggregate F / M / V checklists into section scores, total / 19, and final rating. */
+/** Aggregate F / M / V checklists into section scores, total / 18, and final rating. */
 export function rowFromScores(
   ticker: string,
   added_at: string,
@@ -1240,7 +1277,7 @@ export function rowFromScores(
   const quality = fundamental + management;
   const total = quality + valuation;
   // A whole section with nothing scored (shareholding or statements not
-  // loaded) would rate the stock on part of the 17 points: say so instead.
+  // loaded) would rate the stock on part of the 18 points: say so instead.
   const rating: ReviewRow["rating"] =
     !scored && !mScored
       ? "No data"
@@ -1274,7 +1311,7 @@ export function rowFromScores(
     v_scored: vScored,
     v_checks: val,
     total,
-    total_max: 19,
+    total_max: 18,
     rating,
   };
 }

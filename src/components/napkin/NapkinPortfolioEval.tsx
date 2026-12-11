@@ -7,7 +7,7 @@ import { checkBubbleTone, finalRatingTone, tablePillTone } from "@/lib/review-sc
 
 /**
  * Evaluation on Napkin (second row, below Score /20):
- * Fundamental /6 · Management /6 · Quality /12 · Valuation (−5…+7 cell, /7 drawer) · Total /19.
+ * Fundamental /6 · Management /5 · Quality /11 · Valuation (−6…+7 cell, /7 drawer) · Total /18.
  * Matches Portfolio review labels, drawer score, and checklist layout.
  * Pill colours from screenshot gold (`review-score-tone`).
  */
@@ -40,7 +40,7 @@ type EvalRow = {
 
 type DrawerKind = "fundamental" | "management" | "quality" | "valuation";
 
-/** Same labels / max as Portfolio review (drawer uses /6; cell shows −5…+6). */
+/** Same labels / max as Portfolio review (drawer uses /7; cell shows −6…+7). */
 const DRAWER: Record<
   DrawerKind,
   { title: string; label: string; max: number; }
@@ -53,12 +53,12 @@ const DRAWER: Record<
   management: {
     title: "Management parameters",
     label: "Management score",
-    max: 6,
+    max: 5,
   },
   quality: {
     title: "Quality parameters",
     label: "Quality score",
-    max: 12,
+    max: 11,
   },
   valuation: {
     title: "Valuation parameters",
@@ -68,8 +68,8 @@ const DRAWER: Record<
 };
 
 const FUND_MAX = 6;
-const MGMT_MAX = 6;
-const QUALITY_MAX = 12;
+const MGMT_MAX = 5;
+const QUALITY_MAX = 11;
 
 function metricOk(v: string | null | undefined): string | null {
   const t = (v || "").trim();
@@ -260,13 +260,13 @@ export function NapkinPortfolioEval({
                           type="button"
                           className={`vx-score vx-score--val vx-score--${tablePillTone(row.valuation, row.v_scored > 0)}`}
                           onClick={() => row.v_scored > 0 && setDrawer("valuation")}
-                          title="Valuation checklist · −5…+6"
+                          title="Valuation checklist · −6…+7"
                         >
                           {row.v_scored ? row.valuation : "—"}
                         </button>
                       </td>
                       <td className="num vx-total-cell">
-                        {row.total} <small>/ {row.total_max || 19}</small>
+                        {row.total} <small>/ {row.total_max || 18}</small>
                       </td>
                       <td>
                         <span

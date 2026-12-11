@@ -35,14 +35,14 @@ export type ReviewDrawerKind = "fundamental" | "management" | "quality" | "valua
 
 const DRAWER: Record<ReviewDrawerKind, { title: string; label: string; max: number; }> = {
   fundamental: { title: "Fundamental parameters", label: "Fundamental score", max: 6 },
-  management: { title: "Management parameters", label: "Management score", max: 6 },
-  quality: { title: "Quality parameters", label: "Quality score", max: 12 },
+  management: { title: "Management parameters", label: "Management score", max: 5 },
+  quality: { title: "Quality parameters", label: "Quality score", max: 11 },
   valuation: { title: "Valuation parameters", label: "Valuation score", max: 7 },
 };
 
 const FUND_MAX = 6;
-const MGMT_MAX = 6;
-const QUALITY_MAX = 12;
+const MGMT_MAX = 5;
+const QUALITY_MAX = 11;
 
 export const REVIEW_SCORE_HEADERS: Array<{ label: string; title: string; num: boolean }> = [
   { label: "Fundamental score", title: "", num: true },
@@ -115,13 +115,13 @@ export function ReviewScoreCells({
           type="button"
           className={`vx-score vx-score--val vx-score--${tablePillTone(r.valuation, r.v_scored > 0)}`}
           onClick={() => onOpen(r, "valuation")}
-          title="Valuation checklist · −5…+6"
+          title="Valuation checklist · −6…+7"
         >
           {r.v_scored ? r.valuation : "—"}
         </button>
       </td>
       <td className="num vx-total-cell">
-        {r.total} <small>/ {r.total_max || 19}</small>
+        {r.total} <small>/ {r.total_max || 18}</small>
       </td>
       <td>
         <span className={`vx-rating vx-rating--${finalRatingTone(r.rating)}`}>{r.rating}</span>

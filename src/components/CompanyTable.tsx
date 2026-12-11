@@ -1,22 +1,15 @@
 "use client";
 
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
-import { Loading } from "@/components/Loading";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   companyFundTags,
   FundWatchlistTags,
 } from "@/components/FundWatchlistTags";
-import { ExpandBusiness } from "@/components/ExpandBusiness";
-import { ExpandMetricsStrip } from "@/components/ExpandMetricsStrip";
-import { QuartersRankCard } from "@/components/QuartersRankCard";
-import { QuoteTapeCard } from "@/components/QuoteTapeCard";
-import { HighlightedText } from "@/components/HighlightedText";
+import { PortfolioScoreLine } from "@/components/PortfolioScoreLine";
 import { GOV_RATNA_LABELS } from "@/lib/gov-psu-meta";
 import type { Company } from "@/lib/types";
 import { matchTagSource } from "@/lib/pattern";
-import { useExpandBrief } from "@/lib/use-expand-brief";
-import { useExpandQuarters } from "@/lib/use-expand-quarters";
 import { formatInr, formatMcap, formatMomPct, formatRsiM } from "@/lib/types";
 import { SecCell } from "@/components/SecCell";
 import { napkinUrl } from "@/lib/links";
@@ -889,11 +882,9 @@ function CompanyRows({
   company: r,
   open,
   panel,
-  showMore,
   showMatched,
   showMissing,
   signalMode,
-  hideBrief = false,
   allowDelete,
   onDeleteStock,
   deleteLabel,
@@ -901,9 +892,7 @@ function CompanyRows({
   deleteTitle,
   colSpan,
   onToggleAbout,
-  onToggleMore,
   onPanel,
-  onNoteSaved,
   onScrapeDone,
 }: {
   company: Company;
@@ -942,8 +931,6 @@ function CompanyRows({
   const scraped = r.scraped_about?.trim() || "";
   const highlights = r.highlights ?? [];
   const scrapeHighlights = r.scrape_highlights ?? [];
-  const short = about.length > 320 && !showMore;
-  const text = short ? `${about.slice(0, 320).trim()}…` : about;
 
   /** One chip per term: About (or both) → blue; scrape-only → orange. Theme scan only. */
   const displayMatchTags = useMemo(() => {
@@ -967,21 +954,6 @@ function CompanyRows({
     }
     return tags.slice(0, 6);
   }, [showMatched, highlights, scrapeHighlights]);
-
-  const quarterData = useExpandQuarters(
-    r.ticker,
-    r.market,
-    r.price,
-    open,
-  );
-  const briefData = useExpandBrief(
-    r.ticker,
-    r.market,
-    r.price,
-    quarterData,
-    // Scan hides the brief — don't spend an LLM call building it.
-    open && panel === "about" && !hideBrief,
-  );
 
   const matchWhy =
     showMatched && r.matched?.length
@@ -1061,15 +1033,7 @@ function CompanyRows({
           <div className="company-watch-row">
             <WatchButton ticker={r.ticker} />
             <div className="company-cell-stack">
-              <a
-                className="company-name wl-tv-name"
-                href={r.tv}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={`${r.ticker} — TradingView`}
-              >
-                {r.name}
-              </a>
+              <span className="company-name">{r.name}</span>
               <button type="button" className="company-cell" onClick={onToggleAbout}>
                 {!open && r.headquarters ? (
                   <span className="company-meta">
@@ -1290,36 +1254,10 @@ function CompanyRows({
         <tr className="about-row">
           <td colSpan={colSpan}>
             <div className="about-box">
-              <ExpandMetricsStrip
-                panel={quarterData.panel}
-                forwardPe={quarterData.forward_pe}
-                yoy={quarterData.yoy}
-                extras={quarterData.extras}
-                loading={quarterData.loading}
-                empty={
-                  !quarterData.loading &&
-                  !quarterData.error &&
-                  !quarterData.panel &&
-                  quarterData.forward_pe == null &&
-                  quarterData.yoy?.eps_yoy == null
-                }
-              />
+              {/* Portfolio score, loaded when the row opens. */}
+              <PortfolioScoreLine ticker={r.ticker} />
+              {showMissing || (allowDelete && onDeleteStock) ? (
               <div className="about-tabs" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={panel === "about"}
-                  className={`about-tab ${panel === "about" ? "on" : ""}`}
-                  onClick={() => onPanel("about")}
-                >
-                  About
-                  {highlights.length > 0 ? (
-                    <em
-                      className="about-tab-dot about-tab-dot--about"
-                      title="Keyword match in About"
-                    />
-                  ) : null}
-                </button>
                 {showMissing ? (
                   <button
                     type="button"
@@ -1354,25 +1292,6 @@ function CompanyRows({
                     ) : null}
                   </button>
                 ) : null}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={panel === "qtr"}
-                  className={`about-tab ${panel === "qtr" ? "on" : ""}`}
-                  onClick={() => onPanel("qtr")}
-                >
-                  Quarters
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={panel === "notes"}
-                  className={`about-tab ${panel === "notes" ? "on" : ""}`}
-                  onClick={() => onPanel("notes")}
-                >
-                  Notes
-                  {r.has_note ? <em className="about-tab-dot" /> : null}
-                </button>
                 {allowDelete && onDeleteStock ? (
                   <button
                     type="button"
@@ -1401,19 +1320,9 @@ function CompanyRows({
                   </button>
                 ) : null}
               </div>
+              ) : null}
 
-              {panel === "qtr" ? (
-                <div className="about-qtr-stack">
-                  <div className="about-qtr-card">
-                    <QuartersRankCard data={quarterData} price={r.price} />
-                  </div>
-                  <QuoteTapeCard
-                    ticker={r.ticker}
-                    market={r.market}
-                    active={open && panel === "qtr"}
-                  />
-                </div>
-              ) : panel === "sector" ? (
+              {panel === "sector" ? (
                 <SectorEditPanel
                   company={{
                     ...r,
@@ -1432,409 +1341,11 @@ function CompanyRows({
                     onScrapeDone?.();
                   }}
                 />
-              ) : panel === "about" ? (
-                <>
-                  {r.headquarters ? (
-                    <div className="about-meta">
-                      <span className="about-meta-label">Location</span>
-                      <span>{r.headquarters}</span>
-                    </div>
-                  ) : null}
-                  {(() => {
-                    const ceo = r.ceo?.trim() || "";
-                    const md = r.managing_director?.trim() || "";
-                    const leaderName = ceo || md;
-                    const leaderLabel = ceo ? "CEO" : "MD";
-                    if (!leaderName && !r.founded_year) return null;
-                    return (
-                      <div className="about-meta">
-                        {leaderName ? (
-                          <>
-                            <span className="about-meta-label">{leaderLabel}</span>
-                            <span>{leaderName}</span>
-                          </>
-                        ) : null}
-                        {r.founded_year ? (
-                          <>
-                            <span className="about-meta-label">Founded</span>
-                            <span>{r.founded_year}</span>
-                          </>
-                        ) : null}
-                      </div>
-                    );
-                  })()}
-                  {showMatched && highlights.length > 0 ? (
-                    <div className="matched-tags about-match-tags">
-                      {highlights.map((t) => (
-                        <span key={t} className="tag tag-about-hit">
-                          {t}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  {text ? (
-                    <>
-                      <div className="about-label">About</div>
-                      <p>
-                        <HighlightedText
-                          text={text}
-                          keywords={showMatched ? highlights : []}
-                          source="about"
-                        />
-                      </p>
-                    </>
-                  ) : !briefData.brief && !briefData.loading ? (
-                    <p>No about text available.</p>
-                  ) : null}
-                  {about.length > 320 ? (
-                    <button
-                      type="button"
-                      className="show-more"
-                      onClick={onToggleMore}
-                    >
-                      {showMore ? "Show less" : "Show more"}
-                    </button>
-                  ) : null}
-                  {hideBrief ? null : <ExpandBusiness data={briefData} />}
-                </>
-              ) : (
-                <NotesPanel ticker={r.ticker} onSaved={onNoteSaved} />
-              )}
+              ) : null}
             </div>
           </td>
         </tr>
       ) : null}
-    </>
-  );
-}
-
-function NotesPanel({
-  ticker,
-  onSaved,
-}: {
-  ticker: string;
-  onSaved: (body: string | null) => void;
-}) {
-  type Attachment = {
-    id: number;
-    ticker: string;
-    filename: string;
-    mime: string;
-    size: number;
-    ocr_text: string | null;
-    created_at: string;
-    url: string;
-  };
-
-  const [body, setBody] = useState("");
-  const [saved, setSaved] = useState<string | null>(null);
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [showMore, setShowMore] = useState(false);
-  const [ocrOpen, setOcrOpen] = useState<number | null>(null);
-  const fileRef = useRef<HTMLInputElement | null>(null);
-
-  const reload = useCallback(async () => {
-    const res = await fetch(`/api/notes?ticker=${encodeURIComponent(ticker)}`);
-    const j = (await res.json()) as {
-      note?: { body: string; updated_at: string } | null;
-      attachments?: Attachment[];
-    };
-    const text = j.note?.body?.trim() || "";
-    const atts = j.attachments ?? [];
-    setSaved(text || null);
-    setBody(text);
-    setAttachments(atts);
-    setUpdatedAt(j.note?.updated_at ?? null);
-    setEditing(!text && atts.length === 0);
-    return { text, atts };
-  }, [ticker]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setShowMore(false);
-    setOcrOpen(null);
-    void reload()
-      .catch(() => {
-        if (!cancelled) setError("Could not load note");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [reload]);
-
-  async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/notes", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ticker, body }),
-      });
-      if (!res.ok) throw new Error("save failed");
-      const { text, atts } = await reload();
-      setEditing(!(text || atts.length));
-      onSaved(text || atts.length ? text || "(screenshots)" : null);
-    } catch {
-      setError("Save failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function clear() {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch(
-        `/api/notes?ticker=${encodeURIComponent(ticker)}`,
-        { method: "DELETE" },
-      );
-      if (!res.ok) throw new Error("clear failed");
-      setSaved(null);
-      setBody("");
-      setAttachments([]);
-      setUpdatedAt(null);
-      setEditing(true);
-      onSaved(null);
-    } catch {
-      setError("Clear failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function uploadFiles(files: FileList | File[]) {
-    const list = [...files].filter((f) => f.type.startsWith("image/"));
-    if (!list.length) {
-      setError("Pick image screenshots (PNG, JPEG, WebP, GIF)");
-      return;
-    }
-    setUploading(true);
-    setError(null);
-    try {
-      const form = new FormData();
-      form.set("ticker", ticker);
-      for (const f of list) form.append("files", f);
-      const res = await fetch("/api/notes/attachments", {
-        method: "POST",
-        body: form,
-      });
-      const j = (await res.json()) as {
-        ok?: boolean;
-        attachments?: Attachment[];
-        errors?: string[];
-        error?: string;
-      };
-      if (!res.ok && !j.attachments?.length) {
-        throw new Error(j.error || "Upload failed");
-      }
-      setAttachments(j.attachments ?? []);
-      if (j.errors?.length) setError(j.errors.join(" · "));
-      onSaved(saved || body.trim() || "(screenshots)");
-      setEditing(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Upload failed");
-    } finally {
-      setUploading(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  }
-
-  async function removeAttachment(id: number) {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/notes/attachments?id=${id}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) throw new Error("delete failed");
-      setAttachments((prev) => prev.filter((a) => a.id !== id));
-    } catch {
-      setError("Could not remove screenshot");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (loading) {
-    return <Loading label="Loading note" variant="inline" />;
-  }
-
-  const display = saved || "";
-  const short = display.length > 320 && !showMore;
-  const text = short ? `${display.slice(0, 320).trim()}…` : display;
-  const hasContent = Boolean(saved) || attachments.length > 0;
-
-  const shots = (
-    <div className="notes-shots">
-      <div className="notes-shots-head">
-        <span className="about-label">Screenshots</span>
-        <span className="notes-muted">
-          {attachments.length
-            ? `${attachments.length} saved · OCR for AI`
-            : "Attach charts / filings for AI to read"}
-        </span>
-      </div>
-      {attachments.length > 0 ? (
-        <ul className="notes-shot-grid">
-          {attachments.map((a) => (
-            <li key={a.id} className="notes-shot">
-              <a href={a.url} target="_blank" rel="noopener noreferrer">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={a.url} alt={`Screenshot ${a.id}`} />
-              </a>
-              <div className="notes-shot-meta">
-                {a.ocr_text ? (
-                  <button
-                    type="button"
-                    className="notes-shot-ocr"
-                    onClick={() =>
-                      setOcrOpen((cur) => (cur === a.id ? null : a.id))
-                    }
-                  >
-                    {ocrOpen === a.id ? "Hide OCR" : "OCR text"}
-                  </button>
-                ) : (
-                  <span className="notes-muted" title="Install tesseract for OCR">
-                    No OCR
-                  </span>
-                )}
-                {(editing || !saved) && (
-                  <button
-                    type="button"
-                    className="notes-shot-del"
-                    disabled={busy}
-                    onClick={() => void removeAttachment(a.id)}
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-              {ocrOpen === a.id && a.ocr_text ? (
-                <pre className="notes-shot-ocr-text">{a.ocr_text}</pre>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {(editing || !hasContent) && (
-        <div className="notes-upload">
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            multiple
-            hidden
-            onChange={(e) => {
-              if (e.target.files?.length) void uploadFiles(e.target.files);
-            }}
-          />
-          <button
-            type="button"
-            className="notes-btn"
-            disabled={uploading || busy}
-            onClick={() => fileRef.current?.click()}
-          >
-            {uploading ? "Uploading…" : "Add screenshots"}
-          </button>
-          <span className="notes-muted">Multiple PNG/JPEG · max 8 MB each</span>
-        </div>
-      )}
-    </div>
-  );
-
-  if (!editing && hasContent) {
-    return (
-      <>
-        <div className="about-label">Notes</div>
-        {display ? <p>{text}</p> : <p className="notes-muted">No text note — screenshots only.</p>}
-        {display.length > 320 ? (
-          <button
-            type="button"
-            className="show-more"
-            onClick={() => setShowMore((v) => !v)}
-          >
-            {showMore ? "Show less" : "Show more"}
-          </button>
-        ) : null}
-        {shots}
-        <div className="notes-actions">
-          {updatedAt ? (
-            <span className="notes-muted">
-              Saved {updatedAt.slice(0, 10)}
-            </span>
-          ) : null}
-          <button
-            type="button"
-            className="notes-btn"
-            onClick={() => {
-              setBody(saved || "");
-              setEditing(true);
-            }}
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            className="notes-btn ghost"
-            disabled={busy}
-            onClick={() => void clear()}
-          >
-            Clear all
-          </button>
-        </div>
-        {error ? <p className="notes-error">{error}</p> : null}
-      </>
-    );
-  }
-
-  return (
-    <>
-      <div className="about-label">Notes</div>
-      <textarea
-        className="notes-input"
-        rows={6}
-        value={body}
-        placeholder="Thesis, risks, catalysts, valuation notes…"
-        onChange={(e) => setBody(e.target.value)}
-      />
-      {shots}
-      <div className="notes-actions">
-        {hasContent ? (
-          <button
-            type="button"
-            className="notes-btn ghost"
-            disabled={busy}
-            onClick={() => {
-              setBody(saved || "");
-              setEditing(false);
-            }}
-          >
-            Cancel
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="notes-btn primary"
-          disabled={busy}
-          onClick={() => void save()}
-        >
-          {busy ? "Saving…" : "Save"}
-        </button>
-      </div>
-      {error ? <p className="notes-error">{error}</p> : null}
     </>
   );
 }

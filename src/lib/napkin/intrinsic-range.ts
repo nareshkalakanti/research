@@ -1,4 +1,4 @@
-import { cachedAnnualPlBs, fetchScreenerPlAndBs } from "@/lib/screener-annual";
+import { cachedAnnualCf, cachedAnnualPlBs, fetchScreenerAnnualCf, fetchScreenerPlAndBs } from "@/lib/screener-annual";
 import { loadCachedQuartersSeries } from "@/lib/screener-quarters";
 import { fetchScreenerTopRatios } from "@/lib/screener-ratios";
 import { openSqliteNamed } from "@/lib/sqlite-utils";
@@ -12,6 +12,9 @@ import { toYfinanceSymbol } from "@/lib/yfinance";
  *   min = lowest  P/B of the previous 60 months × current B
  *   max = highest P/B of the previous 60 months × current B
  *   position = (P/B now − lowest) ÷ (highest − lowest)
+ *
+ * The same lines on P/S (sales per share in place of B) come in `ps`: the method that
+ * reproduces the Fiem slide's min ₹130 / max ₹900 (notes/README-filters.md › "Fiem").
  *
  * Prices are Yahoo monthly closes (split-adjusted); book value per share is Screener's
  * book value ÷ (PAT ÷ EPS), whose EPS Screener restates for splits and bonuses.
@@ -48,6 +51,9 @@ export type IntrinsicMonth = {
   /** The months that set the lowest and highest P/B in that window. */
   lo: { pb: number; ym: string } | null;
   hi: { pb: number; ym: string } | null;
+  /** Median P/B of that window, and × B: below it the stock can be bought comfortably. */
+  mid: number | null;
+  med: number | null;
 };
 
 export type IntrinsicRange = {
@@ -75,6 +81,9 @@ export type IntrinsicRange = {
     hi: { pb: number; ym: string };
     min: number;
     max: number;
+    /** Median multiple of the window, and × B (the comfortable-buy line). */
+    mid: number;
+    med: number;
     /** 0 = on the min line, 1 = on the max line. */
     pos: number;
     n: number;
@@ -87,6 +96,13 @@ export type IntrinsicRange = {
     /** year: March results · half: Screener's half-year balance sheet · derived: next March book − Oct–Mar profit. */
     bKind: BookKind;
   } | null;
+  /**
+   * The same lines on price ÷ sales per share (P/S) in place of P/B: in these, `b` is sales
+   * per share and `pb` the P/S. Null without two years of Screener sales.
+   */
+  ps?: { months: IntrinsicMonth[]; now: IntrinsicRange["now"] } | null;
+  /** The same on operating cash flow per share (P/CF). Years with negative cash flow have no P/CF. */
+  pcf?: { months: IntrinsicMonth[]; now: IntrinsicRange["now"] } | null;
 };
 
 type Bar = { ym: string; close: number };
@@ -153,16 +169,36 @@ function sharesFromMcap(ticker: string): number | null {
  * (with 15% slack); otherwise the equity-capital figure is used.
  */
 function bookPerShare(ticker: string, faceValue: number | null, sme = false): BookPoint[] {
+  const { bs } = cachedAnnualPlBs(ticker);
+  const { out, now, capNow } = perShare(ticker, faceValue, (date) => {
+    const bi = bs ? bs.dates.indexOf(date) : -1;
+    return bi >= 0 ? bs!.book_value[bi] : null;
+  });
+  if (!bs) return [];
+  if (sme) out.push(...halfYearBook(ticker, bs, out, now, capNow));
+  return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+/**
+ * March year-end → a ₹ Cr figure per share (book value or sales), on the share count each
+ * year described above bookPerShare.
+ */
+function perShare(
+  ticker: string,
+  faceValue: number | null,
+  figure: (date: string, i: number) => number | null,
+  keepNonPositive = false,
+): { out: BookPoint[]; now: number | null; capNow: number | null } {
   const { pl, bs } = cachedAnnualPlBs(ticker);
-  if (!pl || !bs) return [];
+  if (!pl || !bs) return { out: [], now: null, capNow: null };
   const capNow = [...bs.equity_capital].reverse().find((x): x is number => x != null && x > 0) ?? null;
   // Today's shares: equity capital ÷ Screener's face value, else market cap ÷ price.
   const now = capNow && faceValue && faceValue > 0 ? capNow / faceValue : sharesFromMcap(ticker);
   const out: BookPoint[] = [];
   pl.dates.forEach((d, i) => {
     const bi = bs.dates.indexOf(d);
-    const book = bi >= 0 ? bs.book_value[bi] : null;
-    if (book == null || !(book > 0)) return;
+    const value = figure(d, i);
+    if (bi < 0 || value == null || (!keepNonPositive && !(value > 0))) return;
     const pat = pl.pat[i];
     const eps = pl.eps?.[i];
     const fromEps = pat != null && eps != null && eps !== 0 && pat !== 0 ? pat / eps : null;
@@ -178,11 +214,45 @@ function bookPerShare(ticker: string, faceValue: number | null, sme = false): Bo
       shares = fromEps >= lo && fromEps <= hi ? fromEps : fromCap;
     }
     if (shares == null || !(shares > 0)) return;
-    out.push({ date: d, b: book / shares, kind: "year" });
+    out.push({ date: d, b: value / shares, kind: "year" });
   });
-  if (sme) out.push(...halfYearBook(ticker, bs, out, now, capNow));
-  return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+  return { out, now, capNow };
 }
+
+/**
+ * March year-end → sales per share (Screener's yearly sales ÷ the same share count), for the
+ * P/S lines (notes/README-filters.md › "Fiem: reverse-engineering the slide"). Yearly
+ * figures only, SME included: a half-year's sales is not a year's.
+ */
+function salesPerShare(ticker: string, faceValue: number | null): BookPoint[] {
+  const { pl } = cachedAnnualPlBs(ticker);
+  return perShare(ticker, faceValue, (_d, i) => pl?.revenue[i] ?? null).out;
+}
+
+/**
+ * March year-end → operating cash flow per share (Screener's cash-flow statement), for
+ * the P/CF lines. Negative years are kept, so that a year of negative cash flow has no
+ * P/CF rather than carrying the year before.
+ */
+function cashFlowPerShare(ticker: string, faceValue: number | null): BookPoint[] {
+  const cf = cachedAnnualCf(ticker);
+  if (!cf) return [];
+  return perShare(
+    ticker,
+    faceValue,
+    (d) => {
+      const k = cf.dates.indexOf(d);
+      return k >= 0 ? cf.cfo[k] : null;
+    },
+    true,
+  ).out;
+}
+
+const medianOf = (xs: number[]) => {
+  const v = [...xs].sort((a, b) => a - b);
+  const m = v.length >> 1;
+  return v.length % 2 ? v[m]! : (v[m - 1]! + v[m]!) / 2;
+};
 
 /**
  * SME companies report half-yearly. September book value per share:
@@ -256,7 +326,8 @@ export function buildIntrinsicRange(
     const s = bAt(bar.ym);
     // Pre-listing book value (year-end before the listing month) gives no usable P/B.
     const usable = s != null && (!listed || s.date.slice(0, 7) >= listed);
-    return { ...bar, b: usable ? s.b : null, pb: usable ? bar.close / s.b : null };
+    // A negative per-share figure (cash flow) gives no multiple that month.
+    return { ...bar, b: usable ? s.b : null, pb: usable && s.b > 0 ? bar.close / s.b : null };
   });
   // Listed inside the history: leave the first 2 years after listing out of a window that
   // has MIN_MONTHS without them.
@@ -270,13 +341,16 @@ export function buildIntrinsicRange(
   const months: IntrinsicMonth[] = rows.map((r, i) => {
     const { prior, ipoSkip } = windowAt(i);
     const base = { ym: r.ym, close: r.close, b: r.b, pb: r.pb, n: prior.length, from: prior[0]?.ym ?? null, to: prior.at(-1)?.ym ?? null, ipoSkip };
-    if (prior.length < MIN_MONTHS || r.b == null) return { ...base, min: null, max: null, lo: null, hi: null };
+    if (prior.length < MIN_MONTHS || r.b == null || !(r.b > 0)) return { ...base, min: null, max: null, lo: null, hi: null, mid: null, med: null };
     const lo = prior.reduce((a, x) => (x.pb! < a.pb! ? x : a));
     const hi = prior.reduce((a, x) => (x.pb! > a.pb! ? x : a));
+    const mid = medianOf(prior.map((x) => x.pb!));
     return {
       ...base,
       min: lo.pb! * r.b,
       max: hi.pb! * r.b,
+      mid,
+      med: mid * r.b,
       lo: { pb: lo.pb!, ym: lo.ym },
       hi: { pb: hi.pb!, ym: hi.ym },
     };
@@ -288,6 +362,7 @@ export function buildIntrinsicRange(
     if (prior.length >= MIN_MONTHS) {
       const lo = prior.reduce((a, x) => (x.pb! < a.pb! ? x : a));
       const hi = prior.reduce((a, x) => (x.pb! > a.pb! ? x : a));
+      const mid = medianOf(prior.map((x) => x.pb!));
       now = {
         price: last.close,
         ym: last.ym,
@@ -297,6 +372,8 @@ export function buildIntrinsicRange(
         hi: { pb: hi.pb!, ym: hi.ym },
         min: lo.pb! * last.b,
         max: hi.pb! * last.b,
+        mid,
+        med: mid * last.b,
         pos: hi.pb! > lo.pb! ? (last.pb - lo.pb!) / (hi.pb! - lo.pb!) : 0,
         n: prior.length,
         from: prior[0]!.ym,
@@ -316,7 +393,8 @@ const TTL_MS = 30 * 60_000;
 export async function intrinsicRange(ticker: string, exchange: string | null): Promise<IntrinsicRange | { ok: false; error: string }> {
   const key = `${ticker}|${exchange ?? ""}`;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.v;
+  // Entries from before the median line was added are rebuilt.
+  if (hit && Date.now() - hit.at < TTL_MS && (!hit.v.now || hit.v.now.mid != null)) return hit.v;
 
   // Screener's top ratios (page shared with Napkin's own load): face value for the share
   // count, and its Book Value per share as a check on ours.
@@ -362,6 +440,21 @@ export async function intrinsicRange(ticker: string, exchange: string | null): P
   const screener =
     tr?.book_value && tr.book_value > 0 ? { bv: tr.book_value, at: bsDates.at(-1) ?? null, faceValue } : null;
   const v = buildIntrinsicRange(ticker, symbol, bars, book, listed, screener);
+  const sales = salesPerShare(ticker, faceValue);
+  if (sales.length >= 2) {
+    const p = buildIntrinsicRange(ticker, symbol, bars, sales, listed);
+    v.ps = { months: p.months, now: p.now };
+  } else v.ps = null;
+  let cfs = cashFlowPerShare(ticker, faceValue);
+  if (cfs.length < 2) {
+    // Not saved yet: one Screener fetch (it also saves the cash-flow statement).
+    await fetchScreenerAnnualCf(ticker).catch(() => null);
+    cfs = cashFlowPerShare(ticker, faceValue);
+  }
+  if (cfs.length >= 2) {
+    const p = buildIntrinsicRange(ticker, symbol, bars, cfs, listed);
+    v.pcf = { months: p.months, now: p.now };
+  } else v.pcf = null;
   cache.set(key, { at: Date.now(), v });
   if (cache.size > 60) cache.delete(cache.keys().next().value!);
   return v;

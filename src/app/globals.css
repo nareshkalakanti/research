@@ -29010,6 +29010,7 @@ html[data-theme] .topbar .btn-logout { height: 34px; padding: 0 12px; border-rad
 .nai-line-price { fill: none; stroke: var(--ink); stroke-width: 1.1; stroke-linejoin: round; stroke-linecap: round; opacity: 0.9; }
 .nai-line-min { fill: none; stroke: var(--ok); stroke-width: 1.1; stroke-linejoin: round; stroke-linecap: round; opacity: 0.85; }
 .nai-line-max { fill: none; stroke: var(--danger); stroke-width: 1.1; stroke-linejoin: round; stroke-linecap: round; opacity: 0.85; }
+.nai-line-med { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; opacity: 0.9; }
 .nai-cross { stroke: var(--line-strong); stroke-width: 0.8; stroke-dasharray: 3 3; }
 .nai-dot { fill: var(--ink); stroke: var(--surface); stroke-width: 1.5; }
 .nai-tip {
@@ -29024,7 +29025,12 @@ html[data-theme] .topbar .btn-logout { height: 34px; padding: 0 12px; border-rad
 .nai-key-price { background: var(--ink); }
 .nai-key-min { background: var(--ok); }
 .nai-key-max { background: var(--danger); }
+.nai-key-med { background: repeating-linear-gradient(90deg, var(--muted) 0 4px, transparent 4px 6px); }
 .nai-tip-win { color: var(--muted); margin-top: 2px; }
+.nai-basis { display: inline-flex; align-self: flex-start; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.nai-basis button { appearance: none; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.74rem; padding: 2px 10px; cursor: pointer; }
+.nai-basis button + button { border-left: 1px solid var(--line); }
+.nai-basis button.on { background: var(--line); color: var(--ink); }
 
 /* IPO › LLM Strategy (IPO momentum picks) */
 .ipo-llm-card {
@@ -29034,4 +29040,118 @@ html[data-theme] .topbar .btn-logout { height: 34px; padding: 0 12px; border-rad
   display: block;
   margin-top: 10px;
   cursor: help;
+}
+
+/* Portfolio score (Value › Ranking and Signals opened rows): Napkin columns, no borders */
+/* Own colour tokens: on Signals the row is not inside a .vx page, where these are set. */
+.psl,
+.psl-pop {
+  --vx-line: rgba(120, 150, 210, 0.16);
+  --vx-line2: rgba(120, 150, 210, 0.28);
+  --vx-ink: #e8eefc;
+  --vx-muted: #8e9dc0;
+  --vx-teal: #2fe0b8;
+  --vx-red: #ff6b7d;
+  --vx-red-soft: rgba(255, 107, 125, 0.12);
+  --vx-gold: #e2c27a;
+}
+html[data-theme="light"] .psl,
+html[data-theme="light"] .psl-pop {
+  --vx-line: #e3e8f2;
+  --vx-line2: #cdd6e6;
+  --vx-ink: #0f1a33;
+  --vx-muted: #5b6b8c;
+  --vx-teal: #0f9f80;
+  --vx-red: #d63649;
+  --vx-red-soft: rgba(214, 54, 73, 0.08);
+  --vx-gold: #a77d22;
+}
+html[data-theme="dark"] .psl,
+html[data-theme="dark"] .psl-pop {
+  --vx-line: rgba(255, 255, 255, 0.07);
+  --vx-line2: rgba(255, 255, 255, 0.13);
+  --vx-ink: #f3f0ec;
+  --vx-muted: #a29b93;
+  --vx-gold: #f0b455;
+}
+.psl {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(90px, 1fr));
+  align-items: center;
+  justify-items: center;
+  row-gap: 10px;
+  padding: 10px 0 6px;
+}
+.psl-h {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.psl .vx-score {
+  border: 0;
+  box-shadow: none;
+}
+.psl .vx-score {
+  cursor: pointer;
+}
+.psl-num {
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.psl .psl-total {
+  cursor: default;
+}
+.psl-num small {
+  color: var(--muted);
+  font-weight: 500;
+}
+.psl-total {
+  font-size: 1.1em;
+}
+.psl-msg {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 6px 0;
+}
+.vx-rank-row {
+  cursor: pointer;
+}
+.vx-rank-open td {
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Value › Ranking filters: Search · Industry · Stock Count · Min · Max, buttons below */
+.vx-filters .vx-filters-five {
+  display: grid;
+  grid-template-columns: 2.2fr 1.6fr 1.6fr 1fr 1fr;
+  align-items: end;
+  gap: 10px 12px;
+  overflow: visible;
+}
+.vx-filters-five > .vx-field {
+  min-width: 0;
+}
+.vx-filters-five > .vx-field select,
+.vx-filters-five > .vx-field input {
+  width: 100%;
+}
+.vx-filters-five > .vx-filters-actions {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+}
+@media (max-width: 900px) {
+  .vx-filters .vx-filters-five {
+    grid-template-columns: 1fr 1fr;
+  }
+  .vx-filters-five > .vx-filters-search {
+    grid-column: 1 / -1;
+  }
 }

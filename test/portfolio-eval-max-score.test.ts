@@ -1,5 +1,6 @@
 /**
- * Verify ceiling scores: Fundamental 6 · Management 5 · Valuation 6 · Total 17.
+ * Verify ceiling scores: Fundamental 6 · Management 5 · Valuation 7 · Total 18
+ * (the reference snapshot's 5 valuation checks, plus P/CF +1 added 11 Dec 2026).
  * Uses the same aggregation path as the Stock Evaluation table / drawers.
  *
  *   npx tsx test/portfolio-eval-max-score.test.ts
@@ -70,6 +71,8 @@ assert.equal(
   "valuation checks sum to 6 (peers/graham/iv +1 each, cash +2)",
 );
 assert.equal(valn.find((c) => c.id === "cash")?.points, 2);
+// P/CF below its own 5-year median (added after the snapshot): +1, after P/S.
+valn.splice(2, 0, { id: "pcf", label: "P/CF valuation", rule: "gold", value: "1", points: 1 });
 
 const row = rowFromScores(
   maxRow.t,
@@ -83,9 +86,9 @@ const row = rowFromScores(
 assert.equal(row.fundamental, 6);
 assert.equal(row.management, 5);
 assert.equal(row.quality, 11);
-assert.equal(row.valuation, 6);
-assert.equal(row.total, 17);
-assert.equal(row.total_max, 17);
+assert.equal(row.valuation, 7);
+assert.equal(row.total, 18);
+assert.equal(row.total_max, 18);
 assert.equal(row.rating, "Excellent");
 assert.ok(row.total >= RATING.excellent);
 
@@ -100,9 +103,9 @@ assert.deepEqual(
 );
 assert.deepEqual(
   row.v_checks.map((c) => c.id),
-  ["pb", "ps", "graham", "iv", "cash"],
+  ["pb", "ps", "pcf", "graham", "iv", "cash"],
 );
 
 console.log(
-  `ok · F${row.fundamental}/6 · M${row.management}/5 · Q${row.quality}/11 · V${row.valuation} · T${row.total}/17 · ${row.rating}`,
+  `ok · F${row.fundamental}/6 · M${row.management}/5 · Q${row.quality}/11 · V${row.valuation} · T${row.total}/18 · ${row.rating}`,
 );

@@ -1231,6 +1231,12 @@ export type ScreenerAnnualCf = {
   tax_paid: Array<number | null>;
 };
 
+/** Cached yearly cash flow only, never a Screener fetch (expired rows are fine). */
+export function cachedAnnualCf(ticker: string): ScreenerAnnualCf | null {
+  const cf = readCfCache(ticker.trim().toUpperCase(), { allowExpired: true });
+  return cf && cf !== "blocked" ? cf : null;
+}
+
 function emptyCf(): ScreenerAnnualCf {
   return { dates: [], cfo: [], receivables: [], payables: [], inventory: [], tax_paid: [] };
 }

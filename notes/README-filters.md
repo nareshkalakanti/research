@@ -121,13 +121,79 @@ How the lines stepped each June as book value rose (Yahoo monthly prices from 20
 | Jun 2025 | ₹122.6 | ₹65 | ₹387 |
 | Jun 2026 | ₹136.8 | ₹121 | ₹432 |
 
-In Napkin this is the **Min - Max intrinsic value** section: monthly price with the two lines, and the min, max, price, position and book value per share above it.
+In Napkin this is the **Min - Max intrinsic value** section: monthly price with the two lines, and the min, max, price, position and book value per share above it. A **P/B · P/S · P/CF** switch draws the same lines on sales or operating cash flow per share (see Fiem below). A dashed **median** line (the 5-year median multiple × the per-share figure) marks the comfortable-buy level (see the valuation formula below).
 
 **Limits:**
 
 - **The max line is untested.** The slides show no sells to check it against. One bubble month, like Aug 2024 here, sets it for 5 years.
 - **Only book value is used.** That fits the test and the slide's rule, but it ignores earnings, cash flow and debt. A company whose return on equity changes a lot (much higher or lower ROCE or ROE) may move to a new P/B range.
 - **The sector's cycle isn't measured,** and the slide's sell rule needs it.
+
+## Fiem: reverse-engineering the slide (our working)
+
+**On the slide (Valuations, Fiem):** Min intrinsic value 130 · Max intrinsic value (then) 900 · Max intrinsic value (now) 2400 · Exit price 1265. The chart shows Sales bars with a **Market Cap / Sales** line (axis 0.2 to 1.4), Aug 2018 to about mid-2023. The slide gives no formula.
+
+**Data used:** Screener yearly sales and EPS (shares = PAT ÷ EPS: 2.63–2.65 Cr every year since FY17, so no split or bonus to adjust for), Yahoo monthly closes, March results counted from June. Same 60-month window as the P/B model above, with sales per share in place of book value per share.
+
+**Result: the slide's min and max (then) come out of the P/S version of our model**, in Apr–May 2020, just after the March 2020 low:
+
+| | P/S | Month | × sales per share ₹548 (FY19 sales ₹1,449 Cr) | Slide |
+|---|---|---|---|---|
+| Lowest P/S | 0.23 | Mar 2020 (price ₹127) | **₹126** | Min 130 |
+| Highest P/S | 1.63 | Oct 2016 | **₹894** | Max (then) 900 |
+
+The P/B version at the same date gives the same min (0.70 × ₹180 = ₹126) but a max of ₹1,065 (5.91 × ₹180). So P/B does not fit the max; P/S fits both, and the slide's chart is Market Cap / Sales.
+
+**Not reproduced exactly:**
+
+- **Max (now) 2400.** The slide doesn't say when "now" is. Today (Dec 2026) the P/S max is ₹2,629 (P/S 2.46 in Nov 2025 × ₹1,068, FY26 sales ₹2,816 Cr) and the P/B max ₹2,648. The nearest fit is the Sep 2024 high P/S of 2.27 × ₹1,068 = ₹2,424, but that is a guess at the date, not a match.
+- **Exit 1265.** The monthly close was ₹1,184 in May 2024 and ₹1,278 in Jun 2024. The P/S max line then was ₹1,201 (to May, FY23 sales) and ₹1,316 (from June, FY24 sales): the price reached the max line in Apr–Jul 2024. That fits "sell at the max line", but the exit date isn't on the slide.
+- **The chart's line tops out near 1.4,** while our P/S (on the last March sales) reaches 1.62 in Nov 2022. The slide probably uses trailing 12-month sales; not checked.
+
+**Buy to exit:** about ₹130 to ₹1,265, close to 10×.
+
+**In Napkin:** the Min - Max intrinsic value section has a **P/B · P/S** switch. P/S draws these lines; for Fiem, hover Apr 2020 on the chart to see Min ₹126 · Max ₹894.
+
+## Valuation formula: below the 5-year average (slide, handwritten)
+
+- **P/B < 5-year average P/B**
+- **P/S < 5-year average P/S**
+- **P/CF < 5-year average P/CF**
+
+(On the slide, the P/S and P/CF lines use ditto marks for "5 yr avg".)
+
+**Checked on the app's data (our working):** Tata Power's own P/B was 0.54 in Mar 2020 against a 5-year median of 1.38 (₹33 against a median line of ₹85), the slide's box.
+
+**Read as the median:** the "5-year average" is the 5-year **median**. When P/B, P/S or P/CF is below its own 5-year median, the stock can be bought comfortably.
+
+**Example: Tata Power** (slide; values read off the chart, approximate)
+
+- **Chart:** the price on NSE (top) and, below it, book value bars with the price-to-book line, Nov 2012 to 2022.
+- **The median line:** drawn by hand on the P/B line at about 1.6.
+- **The buy:** a boxed period, about late 2019 to late 2020. P/B fell well below the median line, to about 0.4–0.5 near May 2020, while book value per share held at about 65–70.
+- **What followed:** the price went from about ₹30–50 to about ₹250. The slide marks this "8X – 6X".
+
+**Test: the three median slides** (our working). Each slide boxes a buy period and draws the median line by hand. Napkin's lines use the app's data: Yahoo monthly closes, and Screener yearly book value, sales and operating cash flow. The median is over the previous 60 months and needs at least 24 of them. Slide values are read off the charts and are approximate.
+
+| Stock | Slide box | Slide reading | Ours in the box | Below median? | Low close → later high |
+|---|---|---|---|---|---|
+| Fiem (P/S chart) | Jun 2019 – Mar 2020 | Market cap / sales ~0.3, median line ~1.0, "15X – 7X" | P/S 0.23–0.49 vs median 1.12–1.16 · P/B 0.70–1.35 vs 2.84–2.98 · P/CF 2.8–5.3 vs 9.4–10.6 | **Yes, all three, every month** | ₹127 (Mar 2020) → ₹2,323 (Jul 2026), 18× |
+| GRM Overseas (P/B chart) | Mar – Sep 2020 | P/B ~0.5–0.7, median line ~1.6, "80X – 6X" | P/B 0.67–0.96 vs median 1.13–1.17 (Feb–Jul 2020) · P/S 0.05–0.08 vs 0.09 (Feb–Jun) | **Yes, P/B and P/S.** P/CF: no line (cash flow not saved for enough years) | ₹3 (Mar 2020, split-adjusted) → ₹277 (Jan 2022), 92× |
+| Mazagon Dock (P/B chart) | Dec 2021 – Mar 2022 | P/B ~1.5–2, median lines drawn ~4 and ~6, "20X – 8.5X" | P/B 1.41–1.64 (matches) | **No line:** listed Oct 2020, only 6–9 months of history in the box (24 needed) | ₹120 (Mar 2022) → ₹3,478 (May 2025), 29× |
+
+**What the test shows:**
+
+- The rule fires on Fiem and GRM, in the slides' boxes.
+- Our median levels sit near the slides' drawn lines (Fiem 1.13 vs ~1.0; GRM 1.15 vs ~1.6), not on them. The slides' exact window isn't stated.
+- **It misses Mazagon Dock.** A stock listed less than 2 years before the buy has no median in our model. The Portfolio score then falls back to the industry median, but Napkin shows no line. How the slide got a median for Mazagon in 2021–22 isn't shown.
+
+**Against what we use (our working, not implemented):**
+
+| Slide | In use? | Ours |
+|---|---|---|
+| P/B < 5-yr median P/B | Yes | Portfolio: P/B below its own median at the last 5 year-ends: +1 (above 2×: −1); industry median only with under 2 years of history. Napkin: dashed median line |
+| P/S < 5-yr median P/S | Yes | Portfolio: P/S below its own 5-year median: +1 (above 2×: −1). Napkin: median line on the P/S switch |
+| P/CF < 5-yr median P/CF | Yes | Portfolio: market cap ÷ last operating cash flow below its own median at the last 5 year-ends (years with negative cash flow left out): +1, above 2×: −1, negative cash flow now: 0. Napkin: P/CF switch with its median line |
 
 ## The buys on the slides (slides 30 and 31)
 
@@ -178,6 +244,35 @@ Not tested: Tata Motors (no saved Screener data) and GRM Overseas (no Yahoo hist
 - The saved Screener history starts in FY15, so some stocks have 42–57 months of history instead of 60.
 - The max line has not been tested: the slides show no sells to test it against.
 
+## Quality checks and red flags (slide)
+
+**Quality checks** (each over 10 years):
+
+1. Book value growth: 10% CAGR.
+2. EPS growth: 10% (written as "10% CAGR 10 years" on the slide; noted as "10% avg").
+3. ROCE: 10% average.
+4. Promoter holding: consistent / increasing.
+5. Sales growth: 10% CAGR.
+
+**Red flags:**
+
+- Promoter pledging: should be 0%.
+- Quality turnover: other income less than 10% (of revenue).
+- Interest coverage: should be more than 5.
+
+**Against our Portfolio scoring (our working, not implemented):**
+
+| Slide | In use? | Ours |
+|---|---|---|
+| Book value growth 10% CAGR, 10 yrs | Yes | Per share CAGR > 10% over 10 years (5 or 3 if fewer) |
+| EPS growth 10%, 10 yrs | **No** | Not scored anywhere |
+| ROCE 10% avg, 10 yrs | Yes | 10-year average > 10% |
+| Promoter holding consistent / increasing, 10 yrs | Partly | Up ≥ 0.5 pp over 3 years, and up vs last quarter; no 10-year check |
+| Sales growth 10% CAGR, 10 yrs | Yes | CAGR > 10% over 10 years |
+| Pledging = 0% | Yes | 0%: +1 |
+| Quality turnover < 10% | Yes | Other income < 10% of revenue: +1, else −1 |
+| Interest coverage > 5 | Yes | > 5× (chosen over the filter slide's 2.5) |
+
 ## Our Portfolio scoring compared with these filters (our working)
 
 The app's Portfolio scoring (Napkin › Evaluation and the Portfolio page, `src/lib/portfolio-review.ts`) set against the filters above. "—" means no rule there.
@@ -189,12 +284,12 @@ The app's Portfolio scoring (Napkin › Evaluation and the Portfolio page, `src/
 | Book value growth | Per share, CAGR > 10% over 10 years (5 or 3 if fewer). +1 | — (tracked yearly, no cut-off) |
 | Sales growth | CAGR > 10% over 10 years. +1 | — (tracked yearly, no cut-off) |
 | ROCE | 10-year average > 10%. +1 | **3-year > 15%** |
-| Interest coverage | (PBT + interest) ÷ interest **> 2.5×**, latest year. +1 (was > 5× before 11 Dec 2026) | **> 2.5** ✓ |
+| Interest coverage | (PBT + interest) ÷ interest **> 5×**, latest year. +1 (the red-flags slide; > 2.5× for a few hours on 11 Dec 2026) | **> 2.5** (this filter slide) |
 | Capex | Net block > 2× the previous year. +1 | — |
 | Quality turnover | Other income < 10% of revenue. +1, else −1 | — (tracked yearly, no cut-off) |
 | Growth across a business change | Not scored ("Not comparable") | — |
 
-**Management** (ours: 6 checks, 0 or +1 each)
+**Management** (ours: 5 checks, 0 or +1 each)
 
 | Metric | Ours (Portfolio) | README filter |
 |---|---|---|
@@ -203,18 +298,17 @@ The app's Portfolio scoring (Napkin › Evaluation and the Portfolio page, `src/
 | FII + DII | ≥ 1%. +1 | — |
 | Promoter holding, 3 years | Up ≥ 0.5 pp. +1 | — |
 | Promoter holding, quarter | Up vs last quarter. +1 | — |
-| Promoter holding, level | > 40%, latest filing. +1 (added 11 Dec 2026) | **> 40%** ✓ |
 
-**Valuation** (ours: 6 checks)
+**Valuation** (ours: 6 checks, −6 to +7)
 
 | Metric | Ours (Portfolio) | README filter |
 |---|---|---|
-| P/B vs peers | Below the industry median: +1; above 2×: −1 | — (the "Buying/Selling price" slide compares P/B with the industry and its own 5 years, without a score) |
-| P/S vs own history | Below its own 5-year median: +1; above 2×: −1 | — |
+| P/B vs own history | Below its own median P/B at the last 5 year-ends: +1; above 2×: −1 (industry median with under 2 years of history; before 11 Dec 2026 always the industry median) | P/B < 5-year median (Tata Power slide) |
+| P/S vs own history | Below its own 5-year median: +1; above 2×: −1 | P/S < 5-year median |
+| P/CF vs own history | Market cap ÷ last operating cash flow below its own median at the last 5 year-ends: +1; above 2×: −1; negative cash flow: 0 (added 11 Dec 2026) | P/CF < 5-year median |
 | Graham number | Price below √(22.5 × EPS × BVPS): +1; above 2×: −1 | — |
 | Intrinsic value | Price below EPS × (8.5 + 2g), g capped at 20%: +1; above 2×: −1 | — |
 | Cash rich | Cash − debt > market cap: +2; debt > market cap: −1 | — |
-| Dividend yield | < 1%, Screener's figure. +1; not scored when Screener has none (added 11 Dec 2026) | **< 1.0** ✓ |
 
 **Only in the README** (not scored in the app)
 
@@ -223,7 +317,9 @@ The app's Portfolio scoring (Napkin › Evaluation and the Portfolio page, `src/
 | Market cap < ₹5,000 Cr | Only as a filter (the market cap range on Value and the stock lists), not a score |
 | Profit-making company | Not a separate check (it affects EPS-based checks) |
 | ROA, 3 years > 15% | Not anywhere: total assets aren't saved |
+| Dividend yield < 1.0 | Not scored: added 11 Dec 2026, removed the same day (a low yield also comes from a high share price, which works against the other valuation checks) |
+| Promoter holding > 40% | Not scored: added 11 Dec 2026, removed the same day, to keep only the reference tool's 5 management checks |
 
-**Totals:** ours is Fundamental (6) + Management (6) = Quality out of 12, plus Valuation (up to +7), for a total out of 19. The ratings are Excellent 13+, Good 9–12, Average 5–8, Poor 4 or less (the same cut-offs as when the total was out of 17). The slide's filters are plain yes/no checks with no total.
+**Totals:** ours is Fundamental (6) + Management (5) = Quality out of 11, plus Valuation (−6 to +7), for a total out of 18. Until 11 Dec 2026 these were the reference tool's fields exactly (KCP: F 4, M 3, V 4, Q 7/11, total 11/17, Good); then P/B moved to its own 5-year median and P/CF was added (KCP now V 5, total 12/18, Good). The ratings are Excellent 13+, Good 9–12, Average 5–8, Poor 4 or less. The slide's filters are plain yes/no checks with no total.
 
 **Where the two still disagree on the same metric:** ROCE, 10-year average > 10% against 3-year > 15%.

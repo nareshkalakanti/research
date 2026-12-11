@@ -1,8 +1,9 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { PortfolioScoreLine } from "@/components/PortfolioScoreLine";
 import { exchangeMatch, MultiPick, type ExchangeId } from "@/components/FilterBar";
-import { readStockFilter, saveStockFilter, StockFilterBar, type StockFilter } from "@/components/StockFilterBar";
+import { readStockFilter, saveStockFilter } from "@/components/StockFilterBar";
 import { MarketScoreChart } from "@/components/MarketScoreChart";
 import { PageScanButton } from "@/components/PageScanButton";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
@@ -107,7 +108,8 @@ function matchesBoard(r: Pick<Stock, "market">, board: ExchangeId): boolean {
 const SAVE_KEY = "value";
 function savedFilters(): Filters {
   const s = readStockFilter(SAVE_KEY);
-  return { ...EMPTY, minCap: s.min, maxCap: s.max, industries: s.industries, exch: s.exch };
+  // No exchange control on Ranking: a saved exchange choice must not filter unseen.
+  return { ...EMPTY, minCap: s.min, maxCap: s.max, industries: s.industries, exch: "all" };
 }
 
 /** Market cap band; a min above the max is read the other way round. */
@@ -344,6 +346,8 @@ export function ValuePanel() {
   });
   const [applied, setApplied] = useState<Filters>(draft);
   const [page, setPage] = useState(0);
+  /** Ranking row opened to show its Portfolio score. */
+  const [openT, setOpenT] = useState<string | null>(null);
   /** Industry currently shown because of `?ind=` (cleared filters on Back). */
   const [openedInd, setOpenedInd] = useState(readIndParam);
   /** Value subtab to restore when leaving an industry opened from Cycle / Winds / Valuation. */
@@ -388,8 +392,6 @@ export function ValuePanel() {
       live = false;
     };
   }, [reloadKey]);
-
-  const filterRows = useMemo(() => (rows ?? []).map((r) => ({ mcap: r.mcap, industry: r.industry, market: r.market })), [rows]);
 
   /** Real data gaps: legs incomplete and not explained by the company's own results. */
   const missingAll = useMemo(
@@ -627,19 +629,9 @@ export function ValuePanel() {
               applyNow(draft);
             }}
           >
-            <StockFilterBar
-              value={{ min: draft.minCap, max: draft.maxCap, industries: draft.industries, exch: boardOf(draft.exch) }}
-              onChange={(p: Partial<StockFilter>) => {
-                // Every change waits for Apply Ranking (an industry pick clears sectors, as before).
-                if (p.min != null || p.max != null) stage({ ...draft, minCap: p.min ?? draft.minCap, maxCap: p.max ?? draft.maxCap });
-                else stage({ ...draft, ...(p.industries ? { industries: p.industries, sectors: [] } : {}), ...(p.exch ? { exch: p.exch } : {}) });
-              }}
-              rows={filterRows}
-              industryOptions={industryOptions}
-            />
-            <div className="vx-filters-one">
+            <div className="vx-filters-one vx-filters-five">
               <label className="vx-field vx-filters-search">
-                <span className="vx-label">Search</span>
+                <span className="vx-label">Search Company</span>
                 <input
                   type="search"
                   value={draft.q}
@@ -651,7 +643,7 @@ export function ValuePanel() {
                     if (e.key === "Escape") setSuggestOn(false);
                   }}
                   onBlur={() => window.setTimeout(() => setSuggestOn(false), 150)}
-                  placeholder="Company, code or industry"
+                  placeholder="Search by company, NSE or BSE code"
                   autoComplete="off"
                   aria-autocomplete="list"
                 />
@@ -696,20 +688,54 @@ export function ValuePanel() {
                   </ul>
                 ) : null}
               </label>
-              <label className="vx-field vx-filters-compact">
-                <span className="vx-label">Industry size</span>
+              <label className="vx-field">
+                <span className="vx-label">Industry</span>
+                <select
+                  value={draft.industries[0] ?? ""}
+                  onChange={(e) => stage({ ...draft, industries: e.target.value ? [e.target.value] : [], sectors: [] })}
+                >
+                  <option value="">All industries</option>
+                  {industryOptions.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label} ({o.count})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="vx-field">
+                <span className="vx-label">Stock Count</span>
                 <select
                   value={draft.minCount}
                   onChange={(e) => stage({ ...draft, minCount: Number(e.target.value) })}
                   title="Keep industries with at least this many companies after the other filters"
                 >
-                  <option value={0}>Any</option>
+                  <option value={0}>No Filter</option>
                   {[5, 10, 20, 50].map((n) => (
                     <option key={n} value={n}>
                       {n}+ stocks
                     </option>
                   ))}
                 </select>
+              </label>
+              <label className="vx-field">
+                <span className="vx-label">Min Market Cap</span>
+                <input
+                  inputMode="numeric"
+                  value={draft.minCap}
+                  onChange={(e) => stage({ ...draft, minCap: e.target.value.replace(/[^\d.]/g, "") })}
+                  placeholder="₹ Cr"
+                  aria-label="Min market cap in crore"
+                />
+              </label>
+              <label className="vx-field">
+                <span className="vx-label">Max Market Cap</span>
+                <input
+                  inputMode="numeric"
+                  value={draft.maxCap}
+                  onChange={(e) => stage({ ...draft, maxCap: e.target.value.replace(/[^\d.]/g, "") })}
+                  placeholder="₹ Cr"
+                  aria-label="Max market cap in crore"
+                />
               </label>
               <div className="vx-actions vx-filters-actions">
                 <button
@@ -803,7 +829,15 @@ export function ValuePanel() {
                     shown.map((r) => {
                       const web = websiteUrl(r.web);
                       return (
-                        <tr key={r.t} className={r.rank === 1 ? "is-best" : undefined}>
+                        <Fragment key={r.t}>
+                        <tr
+                          className={`vx-rank-row${r.rank === 1 ? " is-best" : ""}${openT === r.t ? " open" : ""}`}
+                          title="Click for the Portfolio score"
+                          onClick={(e) => {
+                            if ((e.target as HTMLElement).closest("a,button")) return;
+                            setOpenT((t) => (t === r.t ? null : r.t));
+                          }}
+                        >
                           <td className="vx-rank">{r.rank ?? "—"}</td>
                           <td>
                             <a className="vx-co" href={tradingviewUrl(r.t, r.market)} target="_blank" rel="noopener noreferrer">
@@ -855,6 +889,15 @@ export function ValuePanel() {
                             {r.total ?? (r.na ? <span className="vx-nodata">Not rankable</span> : <span className="vx-nodata">No data yet</span>)}
                           </td>
                         </tr>
+                        {openT === r.t ? (
+                          <tr className="vx-rank-open">
+                            <td />
+                            <td colSpan={7}>
+                              <PortfolioScoreLine ticker={r.t} />
+                            </td>
+                          </tr>
+                        ) : null}
+                        </Fragment>
                       );
                     })
                   )}

@@ -5,7 +5,7 @@
  *
  * Columns: Fundamental · Management · Quality · Valuation · Total · Final rating
  *   F / M / V → coloured number pills (no /max)
- *   Quality → plain `n / 12` · Total → plain `n / 19` · rating → coloured text
+ *   Quality → plain `n / 11` · Total → plain `n / 18` · rating → coloured text
  *
  * Pill cut (`TABLE_PILL_HIGH_AT_LEAST`) is the smallest score that is green in
  * every gold `table_pills` row (validated by test/review-score-tone.test.ts).
