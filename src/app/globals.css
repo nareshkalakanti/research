@@ -26578,8 +26578,6 @@ html[data-theme] .topbar .tab .tab-caret { margin-left: -2px; }
 .cm-matrix td.num { cursor: help; }
 .cm-none { display: block; padding: 6px 4px; }
 .cm-lists { margin-top: 10px; }
-.cm-common,
-.cm-picked { margin-top: 10px; }
 .cm-count,
 .cm-link {
   background: none;
@@ -29185,22 +29183,22 @@ html[data-theme] .topbar .btn-logout { height: 34px; padding: 0 12px; border-rad
   font-family: var(--napkin-font);
 }
 .nab-head { display: grid; gap: 3px; }
-.nab-title { margin: 0; font-size: 0.97rem; font-weight: 600; line-height: 1.35; letter-spacing: -0.012em; color: var(--ink); }
-.nab-meta { margin: 0; font-size: 0.76rem; line-height: 1.4; letter-spacing: -0.003em; color: var(--muted); }
-.nab-desc { margin: 0; font-size: 0.86rem; line-height: 1.6; letter-spacing: -0.006em; color: color-mix(in srgb, var(--ink) 80%, var(--muted)); overflow-wrap: break-word; }
+.nab-title { margin: 0; font-size: 1.08rem; font-weight: 600; line-height: 1.35; letter-spacing: -0.012em; color: var(--ink); }
+.nab-meta { margin: 0; font-size: 0.84rem; line-height: 1.4; letter-spacing: -0.003em; color: var(--muted); }
+.nab-desc { margin: 0; font-size: 0.98rem; line-height: 1.6; letter-spacing: -0.006em; color: color-mix(in srgb, var(--ink) 80%, var(--muted)); overflow-wrap: break-word; }
 .nab-desc.is-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .nab-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 28px; }
 .nab-cell { display: grid; gap: 2px; align-content: start; min-width: 0; }
-.nab-label { font-size: 0.66rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
-.nab-value { margin: 0; font-size: 0.82rem; font-weight: 500; line-height: 1.4; letter-spacing: -0.006em; color: var(--ink); overflow-wrap: anywhere; }
+.nab-label { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+.nab-value { margin: 0; font-size: 0.92rem; font-weight: 500; line-height: 1.4; letter-spacing: -0.006em; color: var(--ink); overflow-wrap: anywhere; }
 .nab-products { display: grid; gap: 6px; }
 .nab-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.nab-chip { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.74rem; font-weight: 500; line-height: 1.4; color: var(--ink); background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.nab-chip { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.82rem; font-weight: 500; line-height: 1.4; color: var(--ink); background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .nab-full { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
-.nab-full-p, .nab-kp-p { margin: 0; font-size: 0.82rem; line-height: 1.6; letter-spacing: -0.005em; color: color-mix(in srgb, var(--ink) 80%, var(--muted)); }
+.nab-full-p, .nab-kp-p { margin: 0; font-size: 0.92rem; line-height: 1.6; letter-spacing: -0.005em; color: color-mix(in srgb, var(--ink) 80%, var(--muted)); }
 .nab-kp { display: grid; gap: 6px; }
-.nab-kp-h { margin: 6px 0 0; font-size: 0.8rem; font-weight: 600; letter-spacing: -0.006em; color: var(--ink); }
-.nab-more { justify-self: start; border: 0; background: none; padding: 0; font: inherit; font-size: 0.76rem; font-weight: 600; color: var(--ink); cursor: pointer; }
+.nab-kp-h { margin: 6px 0 0; font-size: 0.9rem; font-weight: 600; letter-spacing: -0.006em; color: var(--ink); }
+.nab-more { justify-self: start; border: 0; background: none; padding: 0; font: inherit; font-size: 0.84rem; font-weight: 600; color: var(--ink); cursor: pointer; }
 .nab-more:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 640px) { .nab-grid { grid-template-columns: 1fr; } }
 

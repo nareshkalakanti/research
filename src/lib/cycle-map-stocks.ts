@@ -105,38 +105,3 @@ export function cycleStocks(opts: { industries?: string[]; baskets?: string[] })
   }
   return out.sort(byMcap);
 }
-
-/**
- * Where the two readings agree: stocks whose Screener industry is out of favour (3Y / 5Y)
- * but in an upcycle now, and whose Sector Trend basket is Improving (1Y below the Nifty,
- * 3M above it). Each stock carries the basket that put it there.
- */
-export function commonStocks(
-  industries: string[],
-  baskets: Array<{ id: string; label: string; entering: boolean }>,
-): Array<CycleStock & { basket: string; entering: boolean }> {
-  if (!industries.length || !baskets.length) return [];
-  const tax = taxonomy();
-  const years = rotationFetchYears();
-  const inds = new Set(industries);
-  const basketOf = new Map<string, { label: string; entering: boolean }>();
-  const want = new Map(baskets.map((b) => [b.id, b]));
-  for (const s of listRotationSectors()) {
-    const b = want.get(s.id);
-    if (!b) continue;
-    for (const m of s.members) {
-      const k = m.ticker.toUpperCase();
-      const had = basketOf.get(k);
-      if (!had || (b.entering && !had.entering)) basketOf.set(k, { label: b.label, entering: b.entering });
-    }
-  }
-  const out: Array<CycleStock & { basket: string; entering: boolean }> = [];
-  for (const r of buildScannerData().rows) {
-    const k = r.t.toUpperCase();
-    const t = tax.get(k);
-    const b = basketOf.get(k);
-    if (!t || !b || !inds.has(t.industry) || isRightsOrPartlyPaid(r.t, r.name)) continue;
-    out.push({ ...toStock(r, t, years), basket: b.label, entering: b.entering });
-  }
-  return out.sort(byMcap);
-}

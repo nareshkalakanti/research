@@ -35,8 +35,6 @@ type Stock = {
   above50: boolean | null;
   ret3m: number | null;
   web: string | null;
-  basket?: string;
-  entering?: boolean;
   /** Value Ranking rank inside its industry; null when not ranked. */
   vrank?: { rank: number; of: number; total: number; gR: number; rR: number; pR: number; sales3y: number | null; roce3y: number | null; pb: number | null } | null;
 };
@@ -74,7 +72,6 @@ type Resp =
       rules: { wind: { favour: number; out: number; minStocks: number; smaDays: number } };
       market: { n: number; above: number; below: number; score: number } | null;
       industries: Ind[];
-      common: Stock[];
       trend: { as_of: string | null; bench: { r1m: number | null; r3m: number | null; r1y: number | null }; baskets: Basket[] } | null;
     };
 
@@ -182,89 +179,6 @@ function BreadthChart({ inds, market, band }: { inds: Ind[]; market: number | nu
 }
 
 const cr = (v: number | null) => (v == null ? "—" : `₹${Math.round(v).toLocaleString("en-IN")} Cr`);
-
-/** Stock rows: name with exchange, NP and Web links (new tab); industry with sector under it. */
-function StockTable({ rows, basket }: { rows: Stock[]; basket?: boolean }) {
-  const [openT, setOpenT] = useState<string | null>(null);
-  return (
-    <table className="vx-table mc-table cm-stocks">
-      <thead>
-        <tr>
-          <th>Stock</th>
-          <th>Industry</th>
-          <th className="num cm-vr" title="Value Ranking rank inside the stock's industry (Sales 3Y, ROCE 3Y, P/B)">Value rank</th>
-          {basket ? <th>Sector Trend basket</th> : null}
-          <th className="num">Market cap</th>
-          <th className="num" title="Latest close vs its 50-day average (the breadth rule)">vs 50-day</th>
-          <th className="num" title="Return over the last 3 months">3M</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => {
-          const web = websiteUrl(r.web);
-          return (
-            <Fragment key={r.ticker}>
-            <tr
-              className={`vx-rank-row${openT === r.ticker ? " open" : ""}`}
-              title="Click for the Portfolio score"
-              onClick={(e) => {
-                if ((e.target as HTMLElement).closest("a,button")) return;
-                setOpenT((t) => (t === r.ticker ? null : r.ticker));
-              }}
-            >
-              <td>
-                <a className="vx-co" href={tradingviewUrl(r.ticker, r.market)} target="_blank" rel="noopener noreferrer">
-                  {r.name}
-                </a>
-                <span className="vx-sub">
-                  {r.ticker} · {r.market}
-                  <a className="np-chip" href={napkinUrl(r.ticker)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
-                    NP
-                  </a>
-                  {web ? (
-                    <a className="np-chip" href={web} target="_blank" rel="noopener noreferrer" title={r.web ?? ""}>
-                      Web
-                    </a>
-                  ) : null}
-                </span>
-              </td>
-              <td className="pa-sector">
-                {r.industry ?? "—"}
-                {r.sector ? <small className="ind-sector">{r.sector}</small> : null}
-              </td>
-              <td className="num cm-vr">
-                <VRank r={r} />
-              </td>
-              {basket ? (
-                <td className="pa-sector">
-                  {r.basket ?? "—"}
-                  {r.entering ? <small className="ind-sector">Entering upcycle</small> : null}
-                </td>
-              ) : null}
-              <td className="num">{cr(r.mcap)}</td>
-              <td className="num">
-                {r.above50 == null ? (
-                  "—"
-                ) : (
-                  <span className={`cm-ma cm-ma--${r.above50 ? "up" : "down"}`}>{r.above50 ? "Above" : "Below"}</span>
-                )}
-              </td>
-              <td className={`num ${r.ret3m == null ? "" : r.ret3m >= 0 ? "cm-pos" : "cm-neg"}`}>{pct(r.ret3m)}</td>
-            </tr>
-            {openT === r.ticker ? (
-              <tr className="vx-rank-open">
-                <td colSpan={basket ? 7 : 6}>
-                  <PortfolioScoreLine ticker={r.ticker} />
-                </td>
-              </tr>
-            ) : null}
-            </Fragment>
-          );
-        })}
-      </tbody>
-    </table>
-  );
-}
 
 type Tone = "up" | "down" | "neu";
 function Tag({ tone, children, title }: { tone: Tone; children: React.ReactNode; title?: string }) {
@@ -908,19 +822,6 @@ export function CycleMapPanel() {
           rows={view.rolling}
           onPick={setPick}
         />
-      </div>
-
-      <div className="vx-card mc-table-card cm-common">
-        <div
-          className="vx-table-head"
-          title="Stocks whose industry is Out of favour or Deep out of favour (3Y / 5Y) but in an Upcycle now, and whose Sector Trend basket is Improving (1Y below the Nifty 500, 3M above it). Entering upcycle: the basket is also up over 1M."
-        >
-          <span className="vx-label vx-label--title">Common stocks · out of favour, turning up, in an improving basket</span>
-          <span className="vx-hint">
-            {data.common.length} stock{data.common.length === 1 ? "" : "s"}
-          </span>
-        </div>
-        {data.common.length ? <StockTable rows={data.common} basket /> : <p className="vx-hint cm-none">None today</p>}
       </div>
 
       <AllStocks

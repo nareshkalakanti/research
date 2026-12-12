@@ -2,8 +2,6 @@ import { NextResponse } from "next/server";
 import { buildHeadwinds, buildIndustryCycle, CYCLE, WIND } from "@/lib/value-tools";
 import { rankRotationBoard } from "@/lib/sector-rotation-board";
 import { listRotationSectors } from "@/lib/sector-rotation";
-import { commonStocks } from "@/lib/cycle-map-stocks";
-import { withValueRank } from "@/lib/cycle-value-rank";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,20 +49,8 @@ export async function GET() {
           })
           .filter((b) => b.r3m != null && b.r1y != null)
       : [];
-    // Where the readings agree: out-of-favour industries now in an upcycle × Improving baskets.
-    const turning = industries
-      .filter((r) => r.n >= WIND.minStocks && (r.status === "deep_out" || r.status === "out") && r.score >= WIND.favour)
-      .map((r) => r.industry);
-    const b3 = board?.bench["3M"] ?? null;
-    const b1 = board?.bench["1Y"] ?? null;
-    const improving =
-      b3 != null && b1 != null
-        ? baskets.filter((b) => b.r1y! < b1 && b.r3m! > b3).map((b) => ({ id: b.id, label: b.label, entering: (b.r1m ?? 0) > 0 }))
-        : [];
-    const common = withValueRank(commonStocks(turning, improving));
     return NextResponse.json({
       ok: true,
-      common,
       as_of: winds.as_of,
       rules: { wind: WIND, cycle: CYCLE },
       market: market && { n: market.n, above: market.above, below: market.below, score: market.score },
