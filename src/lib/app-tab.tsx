@@ -22,6 +22,7 @@ export type AppTab =
   | "napkin"
   | "concall-drift"
   | "rotation"
+  | "cycle-map"
   | "price-action"
   | "breakouts"
   | "microcap"
@@ -42,6 +43,7 @@ export const APP_TABS: { id: AppTab; label: string; short: string }[] = [
   { id: "dashboard", label: "Governance", short: "Gov" },
   { id: "value", label: "Intrinsic Value Tool", short: "Value" },
   { id: "rotation", label: "Trend", short: "Trend" },
+  { id: "cycle-map", label: "Cycle Map", short: "Cycle" },
   { id: "price-action", label: "Price Action", short: "PA" },
   { id: "breakouts", label: "Breakouts", short: "BO" },
   { id: "microcap", label: "Microcap", short: "Micro" },
@@ -71,6 +73,7 @@ export type AppGroup = { id: string; label: string; short: string; tabs: AppGrou
 export const APP_GROUPS: AppGroup[] = [
   { id: "napkin", label: "Napkin", short: "Napkin", tabs: [{ id: "napkin", label: "Napkin" }] },
   { id: "markets", label: "Trends", short: "Trends", tabs: [{ id: "rotation", label: "Trends" }] },
+  { id: "cycle-map", label: "Cycle Map", short: "Cycle", tabs: [{ id: "cycle-map", label: "Cycle Map" }] },
   { id: "portfolio", label: "Analyst", short: "Analyst", tabs: [{ id: "portfolio", label: "Analyst" }] },
   { id: "microcap", label: "Microcap", short: "Micro", tabs: [{ id: "micro-sectors", label: "Micro Monopolies" }] },
   {

@@ -184,6 +184,7 @@ const GROUP_ICON: Record<string, string> = {
   napkin: "M4 19V5M4 19h16M8 15V9M12 15v-3M16 15V7",
   portfolio: "M3 8h18v11H3zM8 8V5h8v3M3 13h18",
   markets: "M3 17l6-6 4 4 8-8M15 7h6v6",
+  "cycle-map": "M3 20h18M5 20v-5M9 20v-9M13 20V6M17 20v-7M21 20v-3",
   microcap: "M3 17h18M5 17V9M9 17V6M13 17v-4M17 17V8",
   momentum: "M3 17l5-5 4 4 9-9M14 7h7v7",
   value: "M4 20V10M10 20V4M16 20v-7M22 20H2",

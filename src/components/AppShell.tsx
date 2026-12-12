@@ -114,6 +114,10 @@ const MicrocapPanel = dynamic(
   () => import("@/components/MicrocapPanel").then((m) => m.MicrocapPanel),
   { loading: PanelFallback, ssr: false },
 );
+const CycleMapPanel = dynamic(
+  () => import("@/components/CycleMapPanel").then((m) => m.CycleMapPanel),
+  { loading: PanelFallback, ssr: false },
+);
 
 const MicroDivergencePanel = dynamic(
   () => import("@/components/MicroDivergencePanel").then((m) => m.MicroDivergencePanel),
@@ -150,6 +154,7 @@ const PANELS: Record<AppTab, ComponentType> = {
   napkin: NapkinPanel,
   "concall-drift": ConcallDriftPanel,
   rotation: SectorRotationPanel,
+  "cycle-map": CycleMapPanel,
   "price-action": PriceActionPanel,
   breakouts: BreakoutsPanel,
   microcap: MicrocapPanel,

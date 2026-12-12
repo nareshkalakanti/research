@@ -22,6 +22,7 @@ import { earnAnnualFromNapkin } from "@/lib/earn-annual";
 import { useExpandQuarters } from "@/lib/use-expand-quarters";
 import { NapkinValuation } from "@/components/napkin/NapkinValuation";
 import { NapkinIntrinsic } from "@/components/napkin/NapkinIntrinsic";
+import { NapkinCycle } from "@/components/napkin/NapkinCycle";
 import { parseDisplayedMoney } from "@/lib/napkin/format";
 import { StockNetworkSearch } from "@/components/StockNetworkSearch";
 import { governancePersonUrl } from "@/lib/links";
@@ -248,6 +249,7 @@ export function NapkinPanel() {
                 ttmEps={parseDisplayedMoney(napkinMetric(data.overview, "eps"))}
                 qtr={qtr}
               />
+              <NapkinCycle ticker={data.ticker} />
             </div>
 
             <NapkinCompanyContext

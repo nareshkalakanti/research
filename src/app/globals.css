@@ -17835,6 +17835,100 @@ button.otrd-co-link {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* Napkin top card: market / industry / Sector Trend cycle row (NapkinCycle) */
+.napkin-cycle {
+  display: grid;
+  grid-template-columns: minmax(150px, auto) minmax(220px, 1fr) minmax(260px, 1.3fr);
+  gap: 10px 24px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border, rgba(127, 127, 127, 0.2));
+  align-items: start;
+}
+.napkin-cycle--loading {
+  display: block;
+  font-size: 12px;
+  opacity: 0.7;
+}
+.napkin-cycle-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.napkin-cycle-cell > em {
+  font-style: normal;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.65;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.napkin-cycle-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  cursor: help;
+}
+.napkin-cycle-cell .vx-pill,
+.napkin-cycle-cell .vx-cyc {
+  cursor: help;
+  width: fit-content;
+}
+.napkin-cycle-num {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.napkin-cycle-vs {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.napkin-cyc-tag {
+  --t: #8a8f98;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: help;
+  color: color-mix(in srgb, var(--t) 80%, var(--ink));
+  background: color-mix(in srgb, var(--t) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--t) 32%, transparent);
+}
+.napkin-cyc-tag > i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--t);
+  flex: none;
+}
+.napkin-cyc-tag small {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+.napkin-cyc-tag--up { --t: #1f9d63; }
+.napkin-cyc-tag--down { --t: #d14343; }
+.napkin-cyc-tag--neu { --t: #8a8f98; }
+.napkin-cyc-n { font-weight: 700; }
+.napkin-cyc-n--up { color: #1f9d63; }
+.napkin-cyc-n--down { color: #d14343; }
+@media (max-width: 900px) {
+  .napkin-cycle {
+    grid-template-columns: 1fr;
+  }
+}
+
 .napkin-header-block {
   display: grid;
   gap: 14px;
@@ -26474,6 +26568,122 @@ html[data-theme] .topbar .tab .tab-caret { margin-left: -2px; }
 .mc-line { stroke: var(--accent, #2f6fd6); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .mc-dot { fill: var(--accent, #2f6fd6); }
 .mc-foot { margin: 6px 0 0; font-size: 0.74rem; }
+/* Value › Cycle Map (CycleMapPanel), on the Microcap Distribution layout */
+.cm-bar { cursor: help; }
+.cm-bar--neu { fill: color-mix(in srgb, var(--ink) 30%, transparent); }
+.cm-bar--up { fill: color-mix(in srgb, #1f9d63 70%, transparent); }
+.cm-bar--down { fill: color-mix(in srgb, #d14343 70%, transparent); }
+.cm-cut { stroke: color-mix(in srgb, var(--ink) 35%, transparent); stroke-width: 1; stroke-dasharray: 4 4; }
+.cm-market { stroke: var(--ink); stroke-width: 2; }
+.cm-matrix td.num { cursor: help; }
+.cm-none { display: block; padding: 6px 4px; }
+.cm-lists { margin-top: 10px; }
+.cm-common,
+.cm-picked { margin-top: 10px; }
+.cm-count,
+.cm-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: inherit;
+}
+.cm-count { text-decoration: underline dotted; text-underline-offset: 3px; }
+.cm-count:hover,
+.cm-link:hover { color: var(--accent, #2f6fd6); }
+.cm-rank { margin-left: 6px; font-size: 0.8em; opacity: 0.6; text-decoration: none; }
+.cm-rank:hover { opacity: 1; }
+.cm-close {
+  margin-left: 10px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+}
+.cm-ma {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 650;
+}
+.cm-ma--up { color: #1f9d63; background: color-mix(in srgb, #1f9d63 14%, transparent); }
+.cm-ma--down { color: #d14343; background: color-mix(in srgb, #d14343 14%, transparent); }
+.cm-pos { color: #1f9d63; }
+.cm-all { margin-top: 10px; }
+.cm-all-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 4px 10px;
+}
+.cm-all-filters input,
+.cm-all-filters select {
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  background: transparent;
+  color: var(--ink);
+}
+.cm-all-search { min-width: 220px; flex: 1 1 220px; }
+.cm-all-filters { align-items: center; }
+.cm-all-filters .fb-multi-btn {
+  font-size: 0.8rem;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  border-radius: 8px;
+}
+.cm-all-filters .fb-multi-btn .fb-k { white-space: nowrap; font-size: 0.68rem; }
+.cm-all-filters .fb-multi-btn .fb-v {
+  font-size: 0.8rem;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cm-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.cm-cap input { width: 84px; }
+.cm-best,
+.cm-clear {
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.cm-best { font-weight: 650; }
+.cm-best.on {
+  border-color: color-mix(in srgb, #1f9d63 50%, transparent);
+  background: color-mix(in srgb, #1f9d63 14%, transparent);
+  color: #1f9d63;
+}
+.cm-more {
+  display: block;
+  margin: 10px auto 4px;
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.cm-neg { color: #d14343; }
 .mc-tables {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
