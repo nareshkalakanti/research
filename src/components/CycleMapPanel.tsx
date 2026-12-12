@@ -5,9 +5,10 @@
  * readings counted side by side, laid out like Microcap Distribution (chart, then count
  * tables). Facts only: every count's companies and rules are in hover.
  */
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { napkinUrl, tradingviewUrl, websiteUrl } from "@/lib/links";
 import { MultiPick } from "@/components/FilterBar";
+import { PortfolioScoreLine } from "@/components/PortfolioScoreLine";
 
 type Status = "deep_out" | "out" | "neutral" | "hot" | "extreme_hot" | "few" | "no_history";
 type Ind = {
@@ -184,6 +185,7 @@ const cr = (v: number | null) => (v == null ? "—" : `₹${Math.round(v).toLoca
 
 /** Stock rows: name with exchange, NP and Web links (new tab); industry with sector under it. */
 function StockTable({ rows, basket }: { rows: Stock[]; basket?: boolean }) {
+  const [openT, setOpenT] = useState<string | null>(null);
   return (
     <table className="vx-table mc-table cm-stocks">
       <thead>
@@ -201,7 +203,15 @@ function StockTable({ rows, basket }: { rows: Stock[]; basket?: boolean }) {
         {rows.map((r) => {
           const web = websiteUrl(r.web);
           return (
-            <tr key={r.ticker}>
+            <Fragment key={r.ticker}>
+            <tr
+              className={`vx-rank-row${openT === r.ticker ? " open" : ""}`}
+              title="Click for the Portfolio score"
+              onClick={(e) => {
+                if ((e.target as HTMLElement).closest("a,button")) return;
+                setOpenT((t) => (t === r.ticker ? null : r.ticker));
+              }}
+            >
               <td>
                 <a className="vx-co" href={tradingviewUrl(r.ticker, r.market)} target="_blank" rel="noopener noreferrer">
                   {r.name}
@@ -241,6 +251,14 @@ function StockTable({ rows, basket }: { rows: Stock[]; basket?: boolean }) {
               </td>
               <td className={`num ${r.ret3m == null ? "" : r.ret3m >= 0 ? "cm-pos" : "cm-neg"}`}>{pct(r.ret3m)}</td>
             </tr>
+            {openT === r.ticker ? (
+              <tr className="vx-rank-open">
+                <td colSpan={basket ? 7 : 6}>
+                  <PortfolioScoreLine ticker={r.ticker} />
+                </td>
+              </tr>
+            ) : null}
+            </Fragment>
           );
         })}
       </tbody>
@@ -293,6 +311,7 @@ function AllStocks({
   const [capMin, setCapMin] = useState("");
   const [capMax, setCapMax] = useState("");
   const [vr, setVr] = useState<"" | "1" | "3" | "5" | "10" | "ranked">("");
+  const [openT, setOpenT] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
   // A click above opens the table on just those stocks, other filters cleared.
   const [seen, setSeen] = useState<Pick | null>(null);
@@ -508,7 +527,15 @@ function AllStocks({
                 const g = r.basket_id ? groupOf.get(r.basket_id) : undefined;
                 const web = websiteUrl(r.web);
                 return (
-                  <tr key={r.ticker}>
+                  <Fragment key={r.ticker}>
+                  <tr
+                    className={`vx-rank-row${openT === r.ticker ? " open" : ""}`}
+                    title="Click for the Portfolio score"
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest("a,button")) return;
+                      setOpenT((t) => (t === r.ticker ? null : r.ticker));
+                    }}
+                  >
                     <td>
                       <a className="vx-co" href={tradingviewUrl(r.ticker, r.market)} target="_blank" rel="noopener noreferrer">
                         {r.name}
@@ -560,6 +587,14 @@ function AllStocks({
                     </td>
                     <td className={`num ${r.ret3m == null ? "" : r.ret3m >= 0 ? "cm-pos" : "cm-neg"}`}>{pct(r.ret3m)}</td>
                   </tr>
+                  {openT === r.ticker ? (
+                    <tr className="vx-rank-open">
+                      <td colSpan={9}>
+                        <PortfolioScoreLine ticker={r.ticker} />
+                      </td>
+                    </tr>
+                  ) : null}
+                  </Fragment>
                 );
               })}
             </tbody>
