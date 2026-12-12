@@ -76,7 +76,8 @@ function closeOn(bars: Bar[], iso: string): Bar | null {
 }
 
 /* ------------------------------------------------------------------ */
-/* Features (all from the prospectus, plus the issue price)             */
+/* Features (from the prospectus and the issue price, plus one price     */
+/* feature: momentum over the first 6 months)                           */
 /* ------------------------------------------------------------------ */
 
 export const FEATURES = [
@@ -89,11 +90,26 @@ export const FEATURES = [
   { id: "promoter_pre", label: "Promoters' pre-offer holding %" },
   { id: "top10_customers", label: "Top 10 customers' share of revenue %" },
   { id: "top10_missing", label: "Top 10 customer share not disclosed" },
+  { id: "mom6", label: "Momentum: return from listing-day close to 6 months, minus the Nifty's" },
 ] as const;
 type FeatureId = (typeof FEATURES)[number]["id"];
 type Row = Record<FeatureId, number | null>;
 
-function features(s: Signals, issuePrice: number): { row: Row; years: string | null } {
+/**
+ * Momentum over the first 6 months: listing-day close to the close 6 months later, less the
+ * Nifty 50 over the same dates. Every candidate has traded 6 months, so it is known when the
+ * model scores them, and it ends where the label's 12 months start (no overlap).
+ */
+function momentum(bars: Bar[], nifty: Bar[], listing: string): number | null {
+  const s0 = closeOn(bars, listing);
+  const s1 = closeOn(bars, addDays(listing, START));
+  const n0 = s0 ? closeOn(nifty, s0.date) : null;
+  const n1 = s1 ? closeOn(nifty, s1.date) : null;
+  if (!s0 || !s1 || !n0 || !n1 || s1.date <= s0.date) return null;
+  return s1.close / s0.close - 1 - (n1.close / n0.close - 1);
+}
+
+function features(s: Signals, issuePrice: number, mom6: number | null): { row: Row; years: string | null } {
   const f = s.financials;
   const v = f?.values ?? {};
   const ys = (f?.years ?? []).filter((y) => v.revenue?.[y] != null);
@@ -117,6 +133,7 @@ function features(s: Signals, issuePrice: number): { row: Row; years: string | n
     promoter_pre: s.promoter_pre.value,
     top10_customers: s.top10_customers.value,
     top10_missing: s.top10_customers.value == null ? 1 : 0,
+    mom6,
   };
   return { row, years: last != null ? `FY${first}–FY${last}` : null };
 }
@@ -218,8 +235,8 @@ async function main() {
   for (const m of matched) {
     const s = signals.get(m.rhp_id);
     if (!s) continue;
-    const { row, years } = features(s, m.issue_price);
     const bars = stockBars(db, m.ticker);
+    const { row, years } = features(s, m.issue_price, momentum(bars, nifty, m.listing_date));
     let label: number | null = null;
     let stock_ret: number | null = null;
     let nifty_ret: number | null = null;
