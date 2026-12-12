@@ -29372,3 +29372,40 @@ html[data-theme="dark"] .psl-pop {
     grid-column: 1 / -1;
   }
 }
+
+/* IPO › LLM strategy: pipeline status card */
+.ipo-pipe td { vertical-align: middle; }
+.ipo-pipe td:first-child { white-space: pre; }
+.ipo-pipe-act { text-align: right; white-space: nowrap; }
+.ipo-pipe-btn {
+  font: inherit;
+  font-size: 0.78rem;
+  margin-left: 6px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.ipo-pipe-btn:disabled { opacity: 0.4; cursor: default; }
+.ipo-pipe-btn--next:not(:disabled) { border-color: var(--ink); font-weight: 650; }
+.ipo-pipe-run { font-size: 0.78rem; color: var(--muted); }
+.ipo-pipe-err { display: block; padding: 6px 14px; color: #d14343; }
+.ipo-pipe-log { padding: 6px 14px 12px; }
+.ipo-pipe-log pre {
+  margin: 6px 0 0;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  color: var(--muted);
+}
+
+/* Cycle Map: Value Ranking rank inside the industry */
+.cm-vrank { color: var(--ink); text-decoration: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cm-vrank small { color: var(--muted); font-size: 0.72rem; }
+.cm-vrank:hover { text-decoration: underline; }
+.cm-vrank--top { font-weight: 700; }
+.cm-stocks td:first-child { min-width: 210px; }
+.cm-stocks th.cm-vr, .cm-stocks td.cm-vr { width: 1%; white-space: nowrap; padding-left: 8px; padding-right: 8px; }
+.cm-all { overflow-x: auto; }

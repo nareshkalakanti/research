@@ -3,6 +3,7 @@ import { buildHeadwinds, buildIndustryCycle, CYCLE, WIND } from "@/lib/value-too
 import { rankRotationBoard } from "@/lib/sector-rotation-board";
 import { listRotationSectors } from "@/lib/sector-rotation";
 import { commonStocks } from "@/lib/cycle-map-stocks";
+import { withValueRank } from "@/lib/cycle-value-rank";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -60,7 +61,7 @@ export async function GET() {
       b3 != null && b1 != null
         ? baskets.filter((b) => b.r1y! < b1 && b.r3m! > b3).map((b) => ({ id: b.id, label: b.label, entering: (b.r1m ?? 0) > 0 }))
         : [];
-    const common = commonStocks(turning, improving);
+    const common = withValueRank(commonStocks(turning, improving));
     return NextResponse.json({
       ok: true,
       common,

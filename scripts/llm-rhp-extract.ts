@@ -200,16 +200,130 @@ export type Financials = {
   rejected: Partial<Record<Metric, string>>;
   /** The model's own answer, kept for audits. */
   raw: FinAnswer;
+  /** Read by code from a summary chapter split over these pages (no model answer). */
+  split_pages?: number[];
 };
 
-async function financials(pages: string[]): Promise<{ data: Financials | null; problem: string | null }> {
+/**
+ * Newer prospectuses print the summary as its own chapter ("SUMMARY OF RESTATED FINANCIAL
+ * INFORMATION", or "SUMMARY FINANCIAL INFORMATION") split over pages: assets and liabilities
+ * on one, profit and loss on the next. The heading page (an upper-case line on its own,
+ * so not the contents list) and the next pages that carry table numbers.
+ */
+const SUMMARY_HEAD = /^\s*SUMMARY\s+(?:OF\s+)?(?:THE\s+)?(?:RESTATED\s+|AUDITED\s+|SELECTED\s+)?(?:CONSOLIDATED\s+|STANDALONE\s+)?FINANCIAL\s+(?:INFORMATION|STATEMENTS?|DATA)\s*$/m;
+function summaryChapter(pages: string[]): number[] {
+  for (let i = 0; i < Math.min(pages.length, 250); i++) {
+    if (!SUMMARY_HEAD.test(pages[i]!)) continue;
+    const run: number[] = [];
+    for (let p = i; p < Math.min(pages.length, i + 5); p++)
+      if (DATA_LINE.test(pages[p]!) && /revenue|profit|equity|borrowing|net\s*worth/i.test(pages[p]!)) run.push(p + 1);
+    if (run.length) return run;
+  }
+  return [];
+}
+
+/** Row labels in the split statements, matched on the text before the row's numbers. */
+const SPLIT_LABEL: Partial<Record<Metric, RegExp>> = {
+  net_worth: /^(?:total\s+equity|net\s*worth|total\s+shareholders?[’']?\s*funds?)$/i,
+  revenue: /^revenue\s+from\s+operations?$/i,
+  profit_after_tax:
+    /^(?:restated\s+)?(?:net\s+)?profit\s*(?:\/\s*\(?loss\)?\s*)?(?:after\s+tax(?:\s+for\s+the\s+(?:year|period)(?:\s*\/\s*(?:year|period))?)?|for\s+the\s+(?:year|period)(?:\s*\/\s*(?:year|period))?)$/i,
+};
+/** Borrowing lines on the assets and liabilities page (not lease liabilities, not cash flow lines). */
+const BORROW_LINE = /^(?:(?:long|short)[-\s]*term\s+|non[-\s]*current\s+|current\s+)?borrowings?$/i;
+
+/** A table line's label (numbering and footnote markers dropped) and its cells. */
+function splitRow(line: string): { label: string; cells: number[] } | null {
+  if (!DATA_LINE.test(line)) return null;
+  const cells = rowCells(line);
+  if (cells.length < 2) return null;
+  const toks = line.trim().split(/\s+/);
+  const label = toks
+    .slice(0, toks.length - cells.length)
+    .join(" ")
+    .replace(/^(?:\(?[a-z0-9]{1,4}[.)]\s*|[-–•]\s*|[IVX]{1,4}\s+(?=[A-Z]))+/i, "")
+    // Footnote, sub-total ("(A)") and currency markers after the label.
+    .replace(/\s*\(\d+\)\s*$|\s*\([A-Z]{1,2}\)\s*$|\s*\([^)]*=[^)]*\)\s*$|\s*\((?:₹|rs\.?|inr)[^)]*\)\s*$/g, "")
+    .replace(/[:*]+$/, "")
+    .trim();
+  return { label, cells };
+}
+
+/**
+ * Code reader for the split summary chapter: no model. Net worth = Total equity,
+ * revenue from operations, profit after tax (or for the year), basic EPS (the
+ * bonus / split adjusted line when there is one), total borrowings (the "Total
+ * borrowings" line, else the sum of the long-term and short-term borrowing lines).
+ * Each page's columns are read from its own header; pages must agree on the years.
+ */
+function readSplitSummary(pages: string[], run: number[]): { data: Financials | null; problem: string | null } {
+  const raw: FinAnswer = { found: true, page: run[0]!, rows: [] };
+  const out: Financials = { page: run[0]!, years: [], values: {}, quotes: {}, rejected: {}, raw };
+  // One header per statement: the years above the page's first number line.
+  const put = (metric: Metric, cells: number[], quote: string, page: string) => {
+    if (out.values[metric]) return;
+    const first = page.split("\n").findIndex((l) => DATA_LINE.test(l));
+    const headAt = page.split("\n").slice(0, Math.max(0, first)).reduce((t, l) => t + l.length + 1, 0);
+    const cols = columnYears(page, headAt, cells.length);
+    if (typeof cols === "string") {
+      out.rejected[metric] = cols;
+      return;
+    }
+    const years = cols.filter((y): y is number => y != null).sort();
+    if (out.years.length && years.join() !== out.years.join()) {
+      out.rejected[metric] = `years ${years.join(",")} differ from ${out.years.join(",")}`;
+      return;
+    }
+    out.years = years;
+    const byYear: Record<number, number> = {};
+    cols.forEach((y, k) => {
+      if (y != null) byYear[y] = cells[k]!;
+    });
+    out.values[metric] = byYear;
+    out.quotes[metric] = quote;
+    raw.rows.push({ metric, quote });
+  };
+  for (const p of run) {
+    const page = pages[p - 1]!;
+    let at = 0;
+    const eps: Array<{ cells: number[]; quote: string; at: number; adj: boolean }> = [];
+    const borrow: Array<{ cells: number[]; quote: string; at: number }> = [];
+    for (const line of page.split("\n")) {
+      const r = splitRow(line);
+      if (r) {
+        const quote = line.trim().replace(/\s+/g, " ");
+        for (const [m, re] of Object.entries(SPLIT_LABEL) as Array<[Metric, RegExp]>) if (re.test(r.label)) put(m, r.cells, quote, page);
+        if (/^total\s+borrowings?$/i.test(r.label)) put("total_borrowings", r.cells, quote, page);
+        else if (BORROW_LINE.test(r.label)) borrow.push({ cells: r.cells, quote, at });
+        if (/\bbasic\b/i.test(r.label) && !/diluted/i.test(r.label)) eps.push({ cells: r.cells, quote, at, adj: /adjust|bonus|split/i.test(r.label) });
+      }
+      at += line.length + 1;
+    }
+    const e = eps.find((x) => x.adj) ?? eps[0];
+    if (e) put("eps_basic", e.cells, e.quote, page);
+    if (!out.values.total_borrowings && borrow.length && borrow.every((b) => b.cells.length === borrow[0]!.cells.length)) {
+      const sum = borrow[0]!.cells.map((_, k) => Math.round(borrow.reduce((t, b) => t + b.cells[k]!, 0) * 100) / 100);
+      put("total_borrowings", sum, `sum of ${borrow.map((b) => b.quote).join(" + ")}`, page);
+    }
+  }
+  if (!Object.keys(out.values).length) return { data: out, problem: "split summary: no row read" };
+  return { data: out, problem: null };
+}
+
+export async function financials(pages: string[]): Promise<{ data: Financials | null; problem: string | null }> {
   // SEBI's "Summary of the offer document" sits near the front; it is the only
   // table with net worth, borrowings and per-share rows together.
   const picked = pickPages(pages, ["net worth", "earnings per", "net asset value per", "total borrowings", "restated", "summary"], 2, {
     require: [/net\s*worth/, /borrowing/, /per (equity )?share/],
     firstPages: 80,
   });
-  if (!picked.length) return { data: null, problem: "no page with the summary table" };
+  if (!picked.length) {
+    const run = summaryChapter(pages);
+    if (!run.length) return { data: null, problem: "no page with the summary table" };
+    const r = readSplitSummary(pages, run);
+    if (r.data) r.data.split_pages = run;
+    return r;
+  }
   const a = await askJson<FinAnswer>(MODEL, SYSTEM, FIN_Q, pages, picked, FIN_SCHEMA);
   if (!a.found || !a.rows?.length) return { data: null, problem: "model found no table" };
   if (!picked.includes(a.page)) return { data: null, problem: `cited page ${a.page} was not given` };
@@ -534,6 +648,7 @@ async function extract(m: Matched, pdf: string): Promise<Signals> {
 async function main() {
   mkdirSync(OUT, { recursive: true });
   if (process.argv.includes("--reparse")) return reparse();
+  if (process.argv.includes("--refin")) return refin();
   const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : null;
   const matched = JSON.parse(readFileSync(join(DIR, "matched.json"), "utf8")) as Matched[];
   // Newest first: the candidates (listed 6–18 months ago) are ready soonest.
@@ -597,7 +712,10 @@ function reparse() {
     if (!s.financials_problem || !a?.found || !a.rows?.length) continue;
     const pdf = join(DIR, "rhp", `${s.rhp_id}.pdf`);
     if (!existsSync(pdf)) continue;
-    const r = readFinancials(a, readPages(pdf));
+    const pg = readPages(pdf);
+    const sp = s.financials?.split_pages;
+    const r = sp?.length ? readSplitSummary(pg, sp) : readFinancials(a, pg);
+    if (sp?.length && r.data) r.data.split_pages = sp;
     const got = Object.keys(r.data?.values ?? {}).length;
     if (r.problem || !got) {
       still++;
@@ -609,6 +727,37 @@ function reparse() {
     console.log(`${s.ticker}: fin ${got}/6 FY ${r.data!.years.join(",")}`);
   }
   console.log(`reparsed: ${fixed} fixed, ${still} still failing`);
+}
+
+/**
+ * `--refin`: ask the model again for the financials only, in files where no summary page
+ * was found (the split-chapter fallback came later). Other fields stay as they are.
+ */
+async function refin() {
+  let fixed = 0;
+  let still = 0;
+  for (const f of readdirSync(OUT).filter((x) => x.endsWith(".json"))) {
+    const file = join(OUT, f);
+    const s = JSON.parse(readFileSync(file, "utf8")) as Signals;
+    if (s.financials_problem !== "no page with the summary table") continue;
+    const pdf = join(DIR, "rhp", `${s.rhp_id}.pdf`);
+    if (!existsSync(pdf)) continue;
+    const t0 = Date.now();
+    const r = await financials(readPages(pdf));
+    const got = Object.keys(r.data?.values ?? {}).length;
+    if (r.problem === "no page with the summary table") {
+      still++;
+      console.log(`${s.listing_date} ${s.ticker}: still no summary page`);
+      continue;
+    }
+    writeFileSync(file, JSON.stringify({ ...s, financials: r.data, financials_problem: r.problem }, null, 1));
+    if (got) fixed++;
+    else still++;
+    console.log(
+      `${s.listing_date} ${s.ticker}: ${Math.round((Date.now() - t0) / 1000)}s · fin ${got}/6${r.data?.years.length ? ` FY ${r.data.years.join(",")}` : ""}${r.problem ? ` (${r.problem})` : ""}`,
+    );
+  }
+  console.log(`refin: ${fixed} fixed, ${still} still failing`);
 }
 
 if (process.argv[1]?.endsWith("llm-rhp-extract.ts")) void main();

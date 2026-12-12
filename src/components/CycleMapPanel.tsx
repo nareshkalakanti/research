@@ -36,7 +36,33 @@ type Stock = {
   web: string | null;
   basket?: string;
   entering?: boolean;
+  /** Value Ranking rank inside its industry; null when not ranked. */
+  vrank?: { rank: number; of: number; total: number; gR: number; rR: number; pR: number; sales3y: number | null; roce3y: number | null; pb: number | null } | null;
 };
+
+/** Value Ranking rank inside the stock's industry, linking to that ranking; the legs in hover. */
+function VRank({ r }: { r: Stock }) {
+  const v = r.vrank;
+  if (!v || !r.industry) return <span className="vx-hint" title="Not ranked: Sales 3Y, ROCE 3Y or P/B missing, or ruled out">—</span>;
+  const f = (x: number | null, d = 1) => (x == null ? "—" : x.toFixed(d));
+  return (
+    <a
+      className={`cm-vrank${v.rank <= 3 ? " cm-vrank--top" : ""}`}
+      href={rankUrl(r.industry)}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={[
+        `Value Ranking in ${r.industry}: #${v.rank} of ${v.of} (score ${v.total}, lower is better)`,
+        `Sales growth 3Y ${f(v.sales3y)}% · rank ${v.gR}`,
+        `ROCE 3Y ${f(v.roce3y)}% · rank ${v.rR}`,
+        `P/B ${f(v.pb, 2)} · rank ${v.pR}`,
+      ].join("\n")}
+    >
+      #{v.rank}
+      <small> / {v.of}</small>
+    </a>
+  );
+}
 /** What the stock table at the bottom shows: some industries or some Sector Trend baskets. */
 type Pick = { title: string; industries?: string[]; baskets?: string[] };
 type Resp =
@@ -164,6 +190,7 @@ function StockTable({ rows, basket }: { rows: Stock[]; basket?: boolean }) {
         <tr>
           <th>Stock</th>
           <th>Industry</th>
+          <th className="num cm-vr" title="Value Ranking rank inside the stock's industry (Sales 3Y, ROCE 3Y, P/B)">Value rank</th>
           {basket ? <th>Sector Trend basket</th> : null}
           <th className="num">Market cap</th>
           <th className="num" title="Latest close vs its 50-day average (the breadth rule)">vs 50-day</th>
@@ -194,6 +221,9 @@ function StockTable({ rows, basket }: { rows: Stock[]; basket?: boolean }) {
               <td className="pa-sector">
                 {r.industry ?? "—"}
                 {r.sector ? <small className="ind-sector">{r.sector}</small> : null}
+              </td>
+              <td className="num cm-vr">
+                <VRank r={r} />
               </td>
               {basket ? (
                 <td className="pa-sector">
@@ -446,6 +476,7 @@ function AllStocks({
               <tr>
                 <th>Stock</th>
                 <th>Industry</th>
+                <th className="num cm-vr" title="Value Ranking rank inside the stock's industry (Sales 3Y, ROCE 3Y, P/B)">Value rank</th>
                 <th title="Industry breadth today">Industry now</th>
                 <th title="Industry cycle: median 3Y / 5Y return">Industry 3–5Y</th>
                 <th title="The stock's Sector Trend basket vs the Nifty 500">Sector Trend</th>
@@ -481,6 +512,9 @@ function AllStocks({
                     <td className="pa-sector">
                       {r.industry ?? "—"}
                       {r.sector ? <small className="ind-sector">{r.sector}</small> : null}
+                    </td>
+                    <td className="num cm-vr">
+                      <VRank r={r} />
                     </td>
                     <td>
                       {sg && ind ? (

@@ -71,7 +71,8 @@ async function listPage(n: number): Promise<Array<Pick<RhpItem, "id" | "company"
   for (const m of html.matchAll(row)) {
     const title = m[4]!.replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").trim();
     // Corrigenda and addenda are not prospectuses.
-    if (/corrigendum|addendum/i.test(title)) continue;
+    // ("Corigendum" is also how SEBI has spelled it.)
+    if (/corr?igendum|addendum/i.test(title)) continue;
     const company = title.replace(/\s*[-–]\s*(?:the\s+)?RHP.*$/i, "").trim();
     out.push({ id: m[3]!, company, date: isoDate(m[1]!), page: m[2]! });
   }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cycleStocks } from "@/lib/cycle-map-stocks";
+import { withValueRank } from "@/lib/cycle-value-rank";
 import { listRotationSectors } from "@/lib/sector-rotation";
 import { buildHeadwinds } from "@/lib/value-tools";
 
@@ -36,12 +37,12 @@ export async function GET(req: NextRequest) {
           [...hs].sort((x, y) => x.n - y.n)[0];
         return { ...st, basket_id: b?.id ?? null, basket: b?.label ?? null };
       });
-      return NextResponse.json({ ok: true, stocks });
+      return NextResponse.json({ ok: true, stocks: withValueRank(stocks) });
     }
     const industries = sp.getAll("industry").filter(Boolean);
     const baskets = sp.getAll("basket").filter(Boolean);
     if (!industries.length && !baskets.length) return NextResponse.json({ ok: false, error: "Need industry, basket or all=1" }, { status: 400 });
-    return NextResponse.json({ ok: true, stocks: cycleStocks({ industries, baskets }) });
+    return NextResponse.json({ ok: true, stocks: withValueRank(cycleStocks({ industries, baskets })) });
   } catch (e) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from "react";
 import { napkinUrl, tradingviewUrl, websiteUrl } from "@/lib/links";
+import { IpoLlmPipeline } from "@/components/IpoLlmPipeline";
 
 const NOTE =
   "IPO prospectus picks (4–6 stocks): LLM model extracts key signals from IPO Red Herring Prospectuses of companies that have been trading for at least 6 months. A machine learning model trained on this data identifies high-potential stocks, further filtered by balance sheet quality and valuation metrics.";
@@ -164,6 +165,8 @@ export function IpoLlmPanel() {
           </h2>
         </div>
       </header>
+
+      <IpoLlmPipeline />
 
       {!data ? (
         <div className="vx-card ipo-llm-card">
