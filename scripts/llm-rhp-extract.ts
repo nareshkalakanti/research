@@ -5,6 +5,7 @@
  *
  *   npm run llm:extract                 # all matched prospectuses on disk
  *   npm run llm:extract -- --only 63721 # one prospectus (prints the result)
+ *   npm run llm:extract -- --reparse    # redo the code checks on saved answers (no LLM)
  *
  * The LLM answers three narrow questions:
  *  1. Where are the rows of the summary financial table? (The model only points at
@@ -15,7 +16,7 @@
  * Not extracted: fresh issue vs offer for sale. The cover wording varies too much
  * for code, and the 8B model left the amounts empty in tests.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { askJson, numbers, pickPages, readPages, verifyQuote } from "./llm-rhp-lib";
 import type { Matched } from "./llm-ipo-match";
@@ -145,7 +146,47 @@ function columnYears(page: string, firstRowAt: number, n: number): Array<number 
     if (start > 0 && !STUB.test(head.slice(Math.max(0, i - 6), i + 1).join(" "))) return `header years ${ys.join(" ")}: leading columns are not marked as part-year`;
     return ys.map((y, k) => (k >= start ? y : null));
   }
-  return `no header line with ${n} years above the table`;
+  return wrappedYears(head, n) ?? `no header line with ${n} years above the table`;
+}
+
+/** A line of table numbers (two or more decimals), not a header line. */
+const DATA_LINE = /\d\.\d+\D+\d[\d,]*\.\d+/;
+/** The units line ("(in ₹ million …)", "(₹ in lakhs)") sits just above the header. */
+const UNITS_LINE = /\(\s*(?:in\s*)?(?:₹|rs\.?|inr)|in\s*(?:lakhs?|millions?|crores?)\b/i;
+
+/**
+ * Fallback for a header wrapped over several lines ("June 30, 2023 June 30, 2022 March 31,
+ * March 31, March 31," over "2023 2022 2021"), where no single line holds `n` years and
+ * the column order can't be read back. In these summary tables the part-year columns
+ * come first (last if the years run oldest first) and the rest are consecutive fiscal
+ * years ending with the latest year in the header. Part-year columns are counted from
+ * the non-March month names; each fiscal year must appear in the header.
+ */
+function wrappedYears(head: string[], n: number): Array<number | null> | null {
+  const lines: string[] = [];
+  // The last piece is the first row's own label, cut where its numbers start.
+  for (let i = head.length - 2; i >= Math.max(0, head.length - 12); i--) {
+    const l = head[i]!;
+    if (UNITS_LINE.test(l) || /\.\s*$/.test(l) || l.split(/\s+/).length > 30) break;
+    if (DATA_LINE.test(l)) {
+      if (lines.length) break; // a data row above the header: the window has ended
+      continue; // rows above the first row the model quoted
+    }
+    lines.unshift(l);
+  }
+  const text = lines.join(" ");
+  const ys = [...text.matchAll(YEAR)].map((m) => (m[1] ? Number(m[1]) : 2000 + Number(m[2])));
+  if (ys.length < 2) return null;
+  const stubs = [...text.matchAll(MONTHS)].filter((m) => !/^mar/i.test(m[1]!)).length;
+  const k = n - stubs;
+  if (k < 2 || (stubs > 0 && !STUB.test(text) && ![...text.matchAll(MONTHS)].some((m) => /^mar/i.test(m[1]!)))) return null;
+  const top = Math.max(...ys);
+  const full = Array.from({ length: k }, (_, j) => top - j);
+  if (!full.every((y) => ys.includes(y))) return null;
+  // Oldest first when the latest fiscal year is first seen after the one before it.
+  const asc = ys.indexOf(top) > ys.indexOf(top - 1);
+  const stub = Array<null>(stubs).fill(null);
+  return asc ? [...[...full].reverse(), ...stub] : [...stub, ...full];
 }
 
 export type Financials = {
@@ -170,6 +211,11 @@ async function financials(pages: string[]): Promise<{ data: Financials | null; p
   const a = await askJson<FinAnswer>(MODEL, SYSTEM, FIN_Q, pages, picked, FIN_SCHEMA);
   if (!a.found || !a.rows?.length) return { data: null, problem: "model found no table" };
   if (!picked.includes(a.page)) return { data: null, problem: `cited page ${a.page} was not given` };
+  return readFinancials(a, pages);
+}
+
+/** Code's half: check the model's rows on its page and read the numbers and years. No LLM call. */
+function readFinancials(a: FinAnswer, pages: string[]): { data: Financials | null; problem: string | null } {
   const page = pages[a.page - 1]!;
   const out: Financials = { page: a.page, years: [], values: {}, quotes: {}, rejected: {}, raw: a };
 
@@ -177,7 +223,10 @@ async function financials(pages: string[]): Promise<{ data: Financials | null; p
   const rows: Array<{ metric: Metric; cells: number[]; at: number; quote: string }> = [];
   for (const r of a.rows) {
     if (!METRICS.includes(r.metric) || out.quotes[r.metric] || rows.some((x) => x.metric === r.metric)) continue;
-    const cells = rowCells(r.quote);
+    let cells = rowCells(r.quote);
+    // A footnote marker such as "(1)" right after the label reads as one extra cell.
+    if (cells.length >= 3 && new RegExp(String.raw`\(\d\)(?:\s+\S+){${cells.length - 1}}\s*$`).test(r.quote.trim()))
+      cells = cells.slice(1);
     if (cells.length < 2) {
       out.rejected[r.metric] = `fewer than 2 numbers at the end of "${r.quote}"`;
       continue;
@@ -196,8 +245,6 @@ async function financials(pages: string[]): Promise<{ data: Financials | null; p
   if (typeof cols === "string") return { data: out, problem: cols };
   out.years = cols.filter((y): y is number => y != null).sort();
   for (const r of rows) {
-    // A footnote marker such as "(2)" right after the label reads as one extra cell.
-    if (r.cells.length === n + 1 && new RegExp(String.raw`\(\d\)\s+\S+(\s+\S+){${n - 1}}\s*$`).test(r.quote.trim())) r.cells = r.cells.slice(1);
     if (r.cells.length !== n) {
       out.rejected[r.metric] = `${r.cells.length} numbers, the table has ${n} columns`;
       continue;
@@ -294,6 +341,7 @@ async function extract(m: Matched, pdf: string): Promise<Signals> {
 
 async function main() {
   mkdirSync(OUT, { recursive: true });
+  if (process.argv.includes("--reparse")) return reparse();
   const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : null;
   const matched = JSON.parse(readFileSync(join(DIR, "matched.json"), "utf8")) as Matched[];
   // Newest first: the candidates (listed 6–18 months ago) are ready soonest.
@@ -318,6 +366,35 @@ async function main() {
     if (only) console.log(JSON.stringify(s, null, 1));
   }
   console.log(`extracted ${done}; ${skipped} not downloaded yet`);
+}
+
+/**
+ * `--reparse`: rerun only the code checks (rows on the page, column years) on the
+ * model's saved answers, for files whose financials failed after the model answered.
+ * No LLM call, so a parser fix reaches old files in seconds.
+ */
+function reparse() {
+  let fixed = 0;
+  let still = 0;
+  for (const f of readdirSync(OUT).filter((x) => x.endsWith(".json"))) {
+    const file = join(OUT, f);
+    const s = JSON.parse(readFileSync(file, "utf8")) as Signals;
+    const a = s.financials?.raw;
+    if (!s.financials_problem || !a?.found || !a.rows?.length) continue;
+    const pdf = join(DIR, "rhp", `${s.rhp_id}.pdf`);
+    if (!existsSync(pdf)) continue;
+    const r = readFinancials(a, readPages(pdf));
+    const got = Object.keys(r.data?.values ?? {}).length;
+    if (r.problem || !got) {
+      still++;
+      console.log(`${s.ticker}: still ${r.problem ?? "no values"}`);
+      continue;
+    }
+    writeFileSync(file, JSON.stringify({ ...s, financials: r.data, financials_problem: null }, null, 1));
+    fixed++;
+    console.log(`${s.ticker}: fin ${got}/6 FY ${r.data!.years.join(",")}`);
+  }
+  console.log(`reparsed: ${fixed} fixed, ${still} still failing`);
 }
 
 if (process.argv[1]?.endsWith("llm-rhp-extract.ts")) void main();

@@ -10,7 +10,7 @@ export const MAX_CHARS_PER_PAGE = 7000;
 
 /** pdftotext separates pages with a form feed; page numbers are 1-based. */
 export function readPages(pdf: string): string[] {
-  const text = execFileSync("pdftotext", ["-layout", pdf, "-"], { maxBuffer: 512 * 1024 * 1024 }).toString("utf8");
+  const text = execFileSync("pdftotext", ["-q", "-layout", pdf, "-"], { maxBuffer: 512 * 1024 * 1024 }).toString("utf8");
   return text.split("\f").map((p) => p.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim());
 }
 
