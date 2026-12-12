@@ -1,13 +1,13 @@
 /**
  * LLM strategy, step 5: train the model on the extracted prospectus signals and
  * score today's candidates. Reads data/llm/matched.json, data/llm/signals/*.json,
- * rotation_bars.db (read-only) and Nifty 50 daily closes from Yahoo (^NSEI, cached
- * in data/llm/nifty.json). Writes only data/llm/model.json.
+ * rotation_bars.db (read-only) and Nifty 500 daily closes from Yahoo (^CRSLDX, cached
+ * in data/llm/nifty500.json). Writes only data/llm/model.json.
  *
  *   npm run llm:model
  *
  * Label (user's choice "beat Nifty over 12 months"): from 6 months after listing to
- * 18 months after listing, did the stock return more than the Nifty 50?
+ * 18 months after listing, did the stock return more than the Nifty 500? (Nifty 500, the user's choice, not the Nifty 50.)
  * Candidates: listed 6–18 months ago, so they have traded 6+ months and the model's
  * 12-month horizon starts about now.
  * Model: logistic regression on standardised features, L2 penalty. Tested on a time
@@ -45,12 +45,12 @@ function stockBars(db: Database.Database, ticker: string): Bar[] {
 }
 
 async function niftyBars(): Promise<Bar[]> {
-  const file = join(DIR, "nifty.json");
+  const file = join(DIR, "nifty500.json");
   if (existsSync(file)) {
     const c = JSON.parse(readFileSync(file, "utf8")) as { at: string; bars: Bar[] };
     if (c.at === TODAY) return c.bars;
   }
-  const res = await fetch("https://query1.finance.yahoo.com/v8/finance/chart/%5ENSEI?range=10y&interval=1d", { headers: { "User-Agent": "Mozilla/5.0" } });
+  const res = await fetch("https://query1.finance.yahoo.com/v8/finance/chart/%5ECRSLDX?range=10y&interval=1d", { headers: { "User-Agent": "Mozilla/5.0" } });
   const j = (await res.json()) as { chart: { result: Array<{ timestamp: number[]; indicators: { quote: Array<{ close: Array<number | null> }> } }> } };
   const r = j.chart.result[0]!;
   const bars: Bar[] = [];
@@ -90,7 +90,7 @@ export const FEATURES = [
   { id: "promoter_pre", label: "Promoters' pre-offer holding %" },
   { id: "top10_customers", label: "Top 10 customers' share of revenue %" },
   { id: "top10_missing", label: "Top 10 customer share not disclosed" },
-  { id: "mom6", label: "Momentum: return from listing-day close to 6 months, minus the Nifty's" },
+  { id: "mom6", label: "Momentum: return from listing-day close to 6 months, minus the Nifty 500's" },
   { id: "ofs_share", label: "Offer for sale share of the issue (insiders selling)" },
   { id: "cash_conversion", label: "Operating cash flow ÷ profit after tax (prospectus years)" },
 ] as const;
@@ -99,7 +99,7 @@ type Row = Record<FeatureId, number | null>;
 
 /**
  * Momentum over the first 6 months: listing-day close to the close 6 months later, less the
- * Nifty 50 over the same dates. Every candidate has traded 6 months, so it is known when the
+ * Nifty 500 over the same dates. Every candidate has traded 6 months, so it is known when the
  * model scores them, and it ends where the label's 12 months start (no overlap).
  */
 function momentum(bars: Bar[], nifty: Bar[], listing: string): number | null {
@@ -349,7 +349,7 @@ async function main() {
   const out = {
     built_at: new Date().toISOString(),
     prompt_version: PROMPT_VERSION,
-    label: "Stock return from 6 to 18 months after listing above the Nifty 50's over the same dates",
+    label: "Stock return from 6 to 18 months after listing above the Nifty 500's over the same dates",
     candidate_window: { from, to },
     counts: { matched: matched.length, with_signals: items.length, labelled: labelled.length, candidates: candidates.length },
     test: testReport,
@@ -376,7 +376,7 @@ async function main() {
   const pct = (x: number | null) => (x == null ? "—" : `${(x * 100).toFixed(1)}%`);
   console.log(`${items.length} IPOs with signals · ${labelled.length} labelled · ${candidates.length} candidates (listed ${from} … ${to})`);
   console.log(
-    `test (${test.length} IPOs listed ${testReport.test_from} … ${testReport.test_to}): accuracy ${pct(acc)} vs ${pct(Math.max(base, 1 - base))} always-guess · AUC ${testReport.auc?.toFixed(3) ?? "—"} · top ${top.length}: ${pct(testReport.top_hit_rate)} beat Nifty, avg excess ${pct(testReport.top_avg_excess)} (all: ${pct(testReport.all_avg_excess)}, ${pct(base)} beat)`,
+    `test (${test.length} IPOs listed ${testReport.test_from} … ${testReport.test_to}): accuracy ${pct(acc)} vs ${pct(Math.max(base, 1 - base))} always-guess · AUC ${testReport.auc?.toFixed(3) ?? "—"} · top ${top.length}: ${pct(testReport.top_hit_rate)} beat Nifty 500, avg excess ${pct(testReport.top_avg_excess)} (all: ${pct(testReport.all_avg_excess)}, ${pct(base)} beat)`,
   );
   console.log("weights:", out.weights.map((w) => `${w.id} ${w.weight.toFixed(2)}`).join(" · "));
   console.log("top candidates:", candidates.slice(0, 10).map((c) => `${c.ticker} ${(c.score * 100).toFixed(0)}`).join(" · "));

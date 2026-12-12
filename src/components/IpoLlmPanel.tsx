@@ -122,7 +122,7 @@ function signalsTitle(p: Pick): string {
     `Top 10 customers: ${f.top10_customers == null ? "not disclosed" : `${f.top10_customers}%${p.sources.customers ? ` (p. ${p.sources.customers.page})` : ""}`}`,
     `Offer for sale share: ${pct(f.ofs_share)}`,
     `Operating cash flow ÷ profit: ${f.cash_conversion == null ? "—" : f.cash_conversion.toFixed(2)}`,
-    `Momentum, first 6 months vs Nifty: ${pct(f.mom6)}`,
+    `Momentum, first 6 months vs Nifty 500: ${pct(f.mom6)}`,
   ];
   return lines.join("\n");
 }
@@ -223,7 +223,7 @@ export function IpoLlmPanel() {
                   <th>Industry</th>
                   <th>Listed</th>
                   <th className="num">Since issue</th>
-                  <th className="num" title="Chance of beating the Nifty 50 over the next 12 months, by the model">
+                  <th className="num" title="Chance of beating the Nifty 500 over the next 12 months, by the model">
                     Model
                   </th>
                   <th className="num" title="Portfolio score: quality (fundamentals + management) and valuation">
@@ -255,7 +255,7 @@ export function IpoLlmPanel() {
                     <th>Industry</th>
                     <th>Listed</th>
                     <th className="num">Since issue</th>
-                    <th className="num" title="Chance of beating the Nifty 50 over the next 12 months, by the model">
+                    <th className="num" title="Chance of beating the Nifty 500 over the next 12 months, by the model">
                       Model
                     </th>
                     <th className="num" title="Portfolio score: quality (fundamentals + management) and valuation">
@@ -274,10 +274,10 @@ export function IpoLlmPanel() {
               `Trained on ${data.test.train_n} IPOs, tested on the next ${data.test.test_n} (listed ${date(data.test.test_from)} – ${date(data.test.test_to)}), which it never saw.`,
               `Accuracy ${pct(data.test.accuracy)}; always guessing the more common outcome: ${pct(Math.max(data.test.base_rate, 1 - data.test.base_rate))}.`,
               `AUC ${data.test.auc?.toFixed(2) ?? "—"} (0.50 = no better than chance).`,
-              `Top ${data.test.top_n} by score: ${pct(data.test.top_hit_rate)} beat the Nifty, average ${pct(data.test.top_avg_excess, 1)} vs the Nifty; all ${data.test.test_n}: ${pct(data.test.base_rate)} beat, average ${pct(data.test.all_avg_excess, 1)}.`,
+              `Top ${data.test.top_n} by score: ${pct(data.test.top_hit_rate)} beat the Nifty 500, average ${pct(data.test.top_avg_excess, 1)} vs the Nifty 500; all ${data.test.test_n}: ${pct(data.test.base_rate)} beat, average ${pct(data.test.all_avg_excess, 1)}.`,
             ].join("\n")}
           >
-            Back-test on unseen IPOs: top {data.test.top_n} by score {pct(data.test.top_hit_rate)} beat the Nifty vs {pct(data.test.base_rate)} for all · AUC{" "}
+            Back-test on unseen IPOs: top {data.test.top_n} by score {pct(data.test.top_hit_rate)} beat the Nifty 500 vs {pct(data.test.base_rate)} for all · AUC{" "}
             {data.test.auc?.toFixed(2) ?? "—"}
           </span>
         </>

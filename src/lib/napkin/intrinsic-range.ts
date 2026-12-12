@@ -3,6 +3,7 @@ import { loadCachedQuartersSeries } from "@/lib/screener-quarters";
 import { fetchScreenerTopRatios } from "@/lib/screener-ratios";
 import { openSqliteNamed } from "@/lib/sqlite-utils";
 import { toYfinanceSymbol } from "@/lib/yfinance";
+import { industryPbBand, type IndustryPbBand } from "@/lib/napkin/industry-pb-band";
 
 /**
  * Min / max intrinsic value (notes/README-filters.md › "A model for min and max intrinsic value").
@@ -107,6 +108,11 @@ export type IntrinsicRange = {
    * per share and `pb` the P/S. Null without two years of Screener sales.
    */
   ps?: { months: IntrinsicMonth[]; now: IntrinsicRange["now"] } | null;
+  /**
+   * Too little history for the stock's own P/B lines: the industry's band (median of the
+   * peers' 5-year lowest / median / highest P/B) × the stock's book value per share now.
+   */
+  industry?: (IndustryPbBand & { b: number; price: number; ym: string; min: number; med: number; max: number; pos: number }) | null;
   /** The same on operating cash flow per share (P/CF). Years with negative cash flow have no P/CF. */
   pcf?: { months: IntrinsicMonth[]; now: IntrinsicRange["now"] } | null;
 };
@@ -451,6 +457,25 @@ export async function intrinsicRange(ticker: string, exchange: string | null): P
   const screener =
     tr?.book_value && tr.book_value > 0 ? { bv: tr.book_value, at: bsDates.at(-1) ?? null, faceValue } : null;
   const v = buildIntrinsicRange(ticker, symbol, bars, book, listed, screener);
+  if (!v.now) {
+    // Book value per share now: the month's usable figure (after listing), else the latest.
+    const last = v.months.at(-1);
+    const bNow = last?.b ?? book.at(-1)?.b ?? null;
+    const band = bNow && last ? industryPbBand(ticker) : null;
+    v.industry =
+      band && bNow && last
+        ? {
+            ...band,
+            b: bNow,
+            price: last.close,
+            ym: last.ym,
+            min: band.lo * bNow,
+            med: band.mid * bNow,
+            max: band.hi * bNow,
+            pos: band.hi > band.lo ? (last.close / bNow - band.lo) / (band.hi - band.lo) : 0.5,
+          }
+        : null;
+  }
   const sales = salesPerShare(ticker, faceValue);
   if (sales.length >= 2) {
     const p = buildIntrinsicRange(ticker, symbol, bars, sales, listed);

@@ -220,6 +220,47 @@ export function NapkinIntrinsic({
       </p>
     );
   const n = ok.now;
+  const ind = ok.industry;
+  if ((!n || !view) && basis === "pb" && ind)
+    return (
+      <div className="nai">
+        {switcher}
+        <div className="nai-stats">
+          <span className="nai-stat" title={`Latest monthly close, ${monLabel(ind.ym)}. P/B ${(ind.price / ind.b).toFixed(2)}.`}>
+            <em>Price</em>
+            <b>{rs(ind.price)}</b>
+          </span>
+          <span
+            className="nai-stat"
+            title={[
+              `Industry band: ${ind.sector} › ${ind.industry}, ${ind.n} peers with 2+ years of P/B (of the ${ind.tried} biggest).`,
+              `Each peer's 5-year lowest / median / highest P/B; the band is the median of each across peers: ${ind.lo.toFixed(2)} / ${ind.mid.toFixed(2)} / ${ind.hi.toFixed(2)}.`,
+              `× this stock's book value per share ${rs(ind.b)} = ${rs(ind.min)} / ${rs(ind.med)} / ${rs(ind.max)}.`,
+              "Used because the stock has under 2 years of its own P/B: the industry's valuation range, not the stock's own.",
+              `Peers: ${ind.peers.map((p) => p.t).join(", ")}`,
+            ].join("\n")}
+          >
+            <em>Industry median</em>
+            <b>{rs(ind.med)}</b>
+          </span>
+          <span className="nai-stat" title={`P/B now ${(ind.price / ind.b).toFixed(2)} against the industry band ${ind.lo.toFixed(2)} – ${ind.hi.toFixed(2)}; price at ${Math.round(ind.pos * 100)}% of it (0% min, 100% max).`}>
+            <em>
+              P/B {(ind.price / ind.b).toFixed(1)} · industry median {ind.mid.toFixed(1)}
+            </em>
+            <b>{ind.pos < 0 ? "Below industry min" : ind.pos > 1 ? "Above industry max" : ind.price < ind.med ? "Below industry median" : "Above industry median"}</b>
+          </span>
+          <span className="nai-stat" title={`Industry's lowest P/B ${ind.lo.toFixed(2)} × ${rs(ind.b)}`}>
+            <em>Industry min</em>
+            <b className="nai-min">{rs(ind.min)}</b>
+          </span>
+          <span className="nai-stat" title={`Industry's highest P/B ${ind.hi.toFixed(2)} × ${rs(ind.b)}`}>
+            <em>Industry max</em>
+            <b className="nai-max">{rs(ind.max)}</b>
+          </span>
+        </div>
+        <p className="nai-note">Industry band ({ind.n} peers): the stock has under 2 years of its own P/B history.</p>
+      </div>
+    );
   if (!n || !view)
     return (
       <div className="nai">

@@ -8,6 +8,7 @@
  *   npm run llm:collect -- --list  # list only
  */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
 const FROM_DATE = "2022-10-01";
@@ -85,6 +86,30 @@ async function pdfLink(page: string): Promise<string | null> {
   return m ? m[1]! : null;
 }
 
+
+/**
+ * A prospectus PDF. Node's fetch drops large SEBI files mid-download ("terminated"), so a
+ * failed fetch is retried with curl, which resumes and retries on its own.
+ */
+async function downloadPdf(url: string): Promise<Buffer> {
+  let why = "";
+  try {
+    const res = await fetch(url, { headers: { "User-Agent": UA } });
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (res.ok && buf.subarray(0, 5).toString() === "%PDF-") return buf;
+    why = `not a PDF (HTTP ${res.status})`;
+  } catch (e) {
+    why = e instanceof Error ? e.message : String(e);
+  }
+  try {
+    const buf = execFileSync("curl", ["-sfL", "-A", UA, "--retry", "3", "--max-time", "600", url], { maxBuffer: 300 * 1024 * 1024 });
+    if (buf.subarray(0, 5).toString() === "%PDF-") return buf;
+    throw new Error("not a PDF");
+  } catch (e) {
+    throw new Error(`${why}; curl: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+  }
+}
+
 async function main() {
   mkdirSync(PDF_DIR, { recursive: true });
   const listOnly = process.argv.includes("--list");
@@ -125,9 +150,7 @@ async function main() {
     try {
       it.pdf = it.pdf ?? (await pdfLink(it.page));
       if (!it.pdf) throw new Error("no PDF link on the page");
-      const res = await fetch(it.pdf, { headers: { "User-Agent": UA } });
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (!res.ok || buf.subarray(0, 5).toString() !== "%PDF-") throw new Error(`not a PDF (HTTP ${res.status})`);
+      const buf = await downloadPdf(it.pdf);
       writeFileSync(file, buf);
       it.file = file;
       delete it.error;
