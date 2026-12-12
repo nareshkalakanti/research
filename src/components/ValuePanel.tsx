@@ -417,9 +417,13 @@ export function ValuePanel() {
     [apply],
   );
 
-  /** Filter changes wait for Apply Ranking. */
+  /** Filter changes rank on their own: lists at once, typed fields after a short pause. */
   const stage = useCallback((next: Filters) => setDraft(next), []);
-  const pending = draft !== applied;
+  useEffect(() => {
+    if (draft === applied) return;
+    const id = window.setTimeout(() => applyNow(draft), 400);
+    return () => window.clearTimeout(id);
+  }, [draft, applied, applyNow]);
 
   // Remember the stock filter (not an industry opened from a link).
   useEffect(() => {
@@ -738,14 +742,6 @@ export function ValuePanel() {
                 />
               </label>
               <div className="vx-actions vx-filters-actions">
-                <button
-                  type="submit"
-                  className="vx-btn"
-                  disabled={!pending}
-                  title={pending ? "Rank on the filters above" : "The ranking already uses these filters"}
-                >
-                  Apply Ranking
-                </button>
                 {!isDefault(draft) || !isDefault(applied) ? (
                   <button
                     type="button"
@@ -1278,7 +1274,9 @@ const CYCLE_RULE: Record<CycleStatus, string> = {
  * (Sales 3Y ↑ + ROCE 3Y ↑ + P/B ↓ ranks, lowest total first). Groups by total market cap.
  */
 function GroupsView({ rows }: { rows: Stock[] | null }) {
-  const list = useMemo(() => {
+  /** Industry filter: show only these companies (their rank stays the rank inside the whole group). */
+  const [inds, setInds] = useState<string[]>([]);
+  const all = useMemo(() => {
     if (!rows) return [];
     const by = new Map<string, { key: string; name: string; members: Stock[] }>();
     for (const r of rows) {
@@ -1297,6 +1295,24 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
       })
       .sort((a, b) => b.mcap - a.mcap);
   }, [rows]);
+  /** Industries of group companies, most companies first. */
+  const industryOpts = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const g of all) for (const r of g.members) if (r.industry) n.set(r.industry, (n.get(r.industry) ?? 0) + 1);
+    return [...n].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [all]);
+  const list = useMemo(
+    () =>
+      !inds.length
+        ? all
+        : all
+            .map((g) => {
+              const on = (r: Stock) => inds.includes(r.industry ?? "");
+              return { ...g, ranked: g.ranked.filter(on), rest: g.rest.filter(on), members: g.members.filter(on) };
+            })
+            .filter((g) => g.members.length > 0),
+    [all, inds],
+  );
   const companies = list.reduce((a, g) => a + g.members.length, 0);
   const rankedN = list.reduce((a, g) => a + g.ranked.length, 0);
 
@@ -1323,6 +1339,13 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
     );
   };
 
+  const indCell = (r: Stock) => (
+    <td className="pa-sector">
+      {r.industry || r.sector || "—"}
+      {r.industry && r.sector && r.sector !== r.industry ? <small className="ind-sector">{r.sector}</small> : null}
+    </td>
+  );
+
   return (
     <>
       <div className="vx-cyc-sum" role="group" aria-label="Business groups summary">
@@ -1338,6 +1361,18 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
           </div>
         ))}
       </div>
+      <div className="vx-card vx-filters">
+        <div className="vx-filters-one vx-filters-groups">
+          <MultiPick
+            label="Industry"
+            allLabel="All industries"
+            values={inds}
+            options={industryOpts.map(([name, n]) => ({ id: name, label: name, count: n }))}
+            onChange={setInds}
+            searchable
+          />
+        </div>
+      </div>
       {!rows ? (
         <p className="vx-empty">Loading groups…</p>
       ) : (
@@ -1351,6 +1386,7 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
               <thead>
                 <tr>
                   <th>Group / company</th>
+                  <th>Industry</th>
                   <th className="num">Market cap</th>
                   <th className="num">Sales growth 3Y</th>
                   <th className="num">ROCE 3Y</th>
@@ -1365,14 +1401,20 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
                       <td>
                         <span className="vx-grp-name">{g.name}</span>
                       </td>
+                      <td />
                       <td className="num">{cr(g.mcap)}</td>
-                      <td colSpan={4} className="vx-hint">
+                      <td
+                        colSpan={4}
+                        className="vx-hint"
+                        title={inds.length ? `Rank is inside the whole group (${all.find((x) => x.key === g.key)?.members.length ?? 0} companies)` : undefined}
+                      >
                         {g.members.length} {g.members.length === 1 ? "company" : "companies"} · {g.ranked.length} ranked
                       </td>
                     </tr>
                     {g.ranked.map((r) => (
                       <tr key={r.t}>
                         {coCell(r)}
+                        {indCell(r)}
                         <td className="num">{cr(r.mcap)}</td>
                         <td className="num">
                           {pct(r.sales3y)} <span className="vx-r">({r.gR})</span>
@@ -1392,6 +1434,7 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
                     {g.rest.map((r) => (
                       <tr key={r.t}>
                         {coCell(r)}
+                        {indCell(r)}
                         <td className="num">{cr(r.mcap)}</td>
                         <td className="num">{pct(r.sales3y)}</td>
                         <td className="num">{pct(r.roce3y)}</td>

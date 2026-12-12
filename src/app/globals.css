@@ -29131,6 +29131,7 @@ html[data-theme="dark"] .psl-pop {
 }
 
 /* Value › Ranking filters: Search · Industry · Stock Count · Min · Max, buttons below */
+.vx-filters .vx-filters-groups { display: grid; grid-template-columns: minmax(220px, 360px) auto; gap: 12px; align-items: end; }
 .vx-filters .vx-filters-five {
   display: grid;
   grid-template-columns: 2.2fr 1.6fr 1.6fr 1fr 1fr;
