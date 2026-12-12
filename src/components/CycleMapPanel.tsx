@@ -248,42 +248,6 @@ function StockTable({ rows, basket }: { rows: Stock[]; basket?: boolean }) {
   );
 }
 
-/** The stocks behind whatever was clicked (an industry, a table count, a Sector Trend group). */
-function PickedStocks({ pick, onClose }: { pick: Pick; onClose: () => void }) {
-  const key = JSON.stringify(pick);
-  const [res, setRes] = useState<{ key: string; rows: Stock[] | null; error?: string } | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const q = new URLSearchParams();
-    for (const i of pick.industries ?? []) q.append("industry", i);
-    for (const b of pick.baskets ?? []) q.append("basket", b);
-    void fetch(`/api/cycle-map/stocks?${q}`, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j: { ok: boolean; stocks?: Stock[]; error?: string }) => alive && setRes({ key, rows: j.stocks ?? null, error: j.error }))
-      .catch((e) => alive && setRes({ key, rows: null, error: String(e) }));
-    return () => {
-      alive = false;
-    };
-  }, [key, pick]);
-  const got = res?.key === key ? res : null;
-  const rows = got?.rows ?? null;
-  const up = rows ? rows.filter((r) => r.above50).length : 0;
-  return (
-    <div className="vx-card mc-table-card cm-picked" id="cm-picked">
-      <div className="vx-table-head">
-        <span className="vx-label vx-label--title">Stocks · {pick.title}</span>
-        <span className="vx-hint">
-          {rows ? `${rows.length} stock${rows.length === 1 ? "" : "s"} · ${up} above their 50-day average · biggest first` : got?.error ? `Could not load: ${got.error}` : "Loading…"}
-          <button type="button" className="cm-close" onClick={onClose} aria-label="Close">
-            ✕
-          </button>
-        </span>
-      </div>
-      {rows?.length ? <StockTable rows={rows} /> : rows ? <p className="vx-hint cm-none">No stocks</p> : null}
-    </div>
-  );
-}
-
 type Tone = "up" | "down" | "neu";
 function Tag({ tone, children, title }: { tone: Tone; children: React.ReactNode; title?: string }) {
   return (
@@ -303,11 +267,16 @@ const PAGE = 200;
 
 /** Every stock with its three readings: industry now, industry 3–5Y, Sector Trend group. */
 function AllStocks({
+  pick,
+  onClearPick,
   inds,
   baskets,
   bench,
   band,
 }: {
+  /** What was clicked above (an industry, a count, a Sector Trend group): narrows this table. */
+  pick: Pick | null;
+  onClearPick: () => void;
   inds: Ind[];
   baskets: Basket[];
   bench: { r3m: number | null; r1y: number | null } | null;
@@ -323,7 +292,25 @@ function AllStocks({
   const [ma, setMa] = useState<"" | "up" | "down">("");
   const [capMin, setCapMin] = useState("");
   const [capMax, setCapMax] = useState("");
+  const [vr, setVr] = useState<"" | "1" | "3" | "5" | "10" | "ranked">("");
   const [shown, setShown] = useState(PAGE);
+  // A click above opens the table on just those stocks, other filters cleared.
+  const [seen, setSeen] = useState<Pick | null>(null);
+  if (pick !== seen) {
+    setSeen(pick);
+    if (pick) {
+      setOpen(true);
+      setQ("");
+      setNow([]);
+      setLt([]);
+      setGrp([]);
+      setMa("");
+      setCapMin("");
+      setCapMax("");
+      setVr("");
+      setShown(PAGE);
+    }
+  }
   /** Change a filter and go back to the first page of rows. */
   const set = <T,>(f: (v: T) => void) => (v: T) => {
     f(v);
@@ -346,7 +333,9 @@ function AllStocks({
     setMa("");
     setCapMin("");
     setCapMax("");
+    setVr("");
     setShown(PAGE);
+    onClearPick();
   };
 
   useEffect(() => {
@@ -383,7 +372,14 @@ function AllStocks({
     const needle = q.trim().toLowerCase();
     const lo = capMin.trim() ? Number(capMin) : null;
     const hi = capMax.trim() ? Number(capMax) : null;
+    const pInd = pick?.industries?.length ? new Set(pick.industries) : null;
+    const pBsk = pick?.baskets?.length ? new Set(pick.baskets) : null;
+    const vMax = vr && vr !== "ranked" ? Number(vr) : null;
     return rows.filter((r) => {
+      if (pInd && !(r.industry && pInd.has(r.industry))) return false;
+      if (pBsk && !(r.basket_id && pBsk.has(r.basket_id))) return false;
+      if (vr && !r.vrank) return false;
+      if (vMax != null && r.vrank!.rank > vMax) return false;
       const ind = r.industry ? byInd.get(r.industry) : undefined;
       if (needle && !`${r.name} ${r.ticker} ${r.industry ?? ""} ${r.basket ?? ""}`.toLowerCase().includes(needle)) return false;
       if (now.length && !now.includes(sigOf(ind) ?? "")) return false;
@@ -398,10 +394,10 @@ function AllStocks({
       return true;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, q, now, lt, grp, ma, capMin, capMax, byInd, groupOf]);
+  }, [rows, q, now, lt, grp, ma, capMin, capMax, vr, pick, byInd, groupOf]);
 
   return (
-    <div className="vx-card mc-table-card cm-all">
+    <div className="vx-card mc-table-card cm-all" id="cm-all">
       <div className="vx-table-head">
         <span className="vx-label vx-label--title">All stocks</span>
         <span className="vx-hint">
@@ -462,6 +458,18 @@ function AllStocks({
               <span>–</span>
               <input inputMode="numeric" placeholder="Max" value={capMax} onChange={(e) => set(setCapMax)(e.target.value.replace(/[^\d.]/g, ""))} />
             </label>
+            <select
+              value={vr}
+              onChange={(e) => set(setVr)(e.target.value as typeof vr)}
+              title="Value Ranking rank inside the stock's industry"
+            >
+              <option value="">Value rank: all</option>
+              <option value="1">#1 in industry</option>
+              <option value="3">Top 3</option>
+              <option value="5">Top 5</option>
+              <option value="10">Top 10</option>
+              <option value="ranked">Ranked only</option>
+            </select>
             <select value={ma} onChange={(e) => set(setMa)(e.target.value as "" | "up" | "down")} title="Stock's close vs its 50-day average">
               <option value="">50-day: all</option>
               <option value="up">Above</option>
@@ -470,6 +478,14 @@ function AllStocks({
             <button type="button" className="cm-clear" onClick={clear}>
               Clear
             </button>
+            {pick ? (
+              <span className="cm-pickchip" title={pick.industries?.length ? pick.industries.join("\n") : undefined}>
+                {pick.title}
+                <button type="button" className="cm-close" onClick={onClearPick} aria-label="Show all stocks">
+                  ✕
+                </button>
+              </span>
+            ) : null}
           </div>
           <table className="vx-table mc-table cm-stocks">
             <thead>
@@ -611,7 +627,7 @@ export function CycleMapPanel() {
   const [pick, setPickState] = useState<Pick | null>(null);
   const setPick = (p: Pick) => {
     setPickState(p);
-    window.setTimeout(() => document.getElementById("cm-picked")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    window.setTimeout(() => document.getElementById("cm-all")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
   useEffect(() => {
     let alive = true;
@@ -872,9 +888,9 @@ export function CycleMapPanel() {
         {data.common.length ? <StockTable rows={data.common} basket /> : <p className="vx-hint cm-none">None today</p>}
       </div>
 
-      {pick ? <PickedStocks pick={pick} onClose={() => setPickState(null)} /> : null}
-
       <AllStocks
+        pick={pick}
+        onClearPick={() => setPickState(null)}
         inds={data.industries}
         baskets={t?.baskets ?? []}
         bench={t ? { r3m: t.bench.r3m, r1y: t.bench.r1y } : null}

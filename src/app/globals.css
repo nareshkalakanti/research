@@ -29409,3 +29409,12 @@ html[data-theme="dark"] .psl-pop {
 .cm-stocks td:first-child { min-width: 210px; }
 .cm-stocks th.cm-vr, .cm-stocks td.cm-vr { width: 1%; white-space: nowrap; padding-left: 8px; padding-right: 8px; }
 .cm-all { overflow-x: auto; }
+.cm-pickchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  padding: 4px 4px 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ink);
+}
