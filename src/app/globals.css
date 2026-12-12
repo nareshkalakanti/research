@@ -29034,9 +29034,13 @@ html[data-theme] .topbar .btn-logout { height: 34px; padding: 0 12px; border-rad
 .nai-basis button + button { border-left: 1px solid var(--line); }
 .nai-basis button.on { background: var(--line); color: var(--ink); }
 
-/* IPO › LLM Strategy (IPO momentum picks) */
+/* IPO › LLM Strategy (IPO prospectus picks) */
 .ipo-llm-card {
   padding: 16px 18px;
+}
+.ipo-llm-none {
+  display: block;
+  padding: 4px 18px 16px;
 }
 .ipo-llm-test {
   display: block;

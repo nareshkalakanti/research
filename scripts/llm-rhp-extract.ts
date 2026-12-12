@@ -22,6 +22,8 @@ import { askJson, numbers, pickPages, readPages, verifyQuote } from "./llm-rhp-l
 import type { Matched } from "./llm-ipo-match";
 
 export const PROMPT_VERSION = 3;
+/** Fields added later (offer split, operating cash flow): filled into version-3 files without redoing the rest. */
+export const EXTRAS_VERSION = 1;
 const MODEL = "qwen3:8b-16k";
 const DIR = join(process.cwd(), "data", "llm");
 const OUT = join(DIR, "signals");
@@ -93,12 +95,12 @@ function rowCells(quote: string): number[] {
  * size), with the row's label within 120 characters before them; an all-zero row
  * needs a page line with the label and only dashes. Returns where the row starts.
  */
-function rowOnPage(metric: Metric, cells: number[], page: string): { at: number } | string {
+function rowOnPage(label: RegExp, cells: number[], page: string): { at: number } | string {
   const want = cells.filter((v) => v !== 0).map(Math.abs);
   if (!want.length) {
     let at = 0;
     for (const l of page.split("\n")) {
-      if (LABEL[metric].test(l) && /[-–—]|nil/i.test(l.replace(LABEL[metric], "")) && !/\d/.test(l.replace(/\(\d\)/g, ""))) return { at };
+      if (label.test(l) && /[-–—]|nil/i.test(l.replace(label, "")) && !/\d/.test(l.replace(/\(\d\)/g, ""))) return { at };
       at += l.length + 1;
     }
     return "all zero, but no line with the label and only dashes";
@@ -106,7 +108,7 @@ function rowOnPage(metric: Metric, cells: number[], page: string): { at: number 
   const stream = [...page.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => ({ n: Number(m[0].replace(/,/g, "")), at: m.index! })).filter((f) => f.n !== 0);
   for (let i = 0; i + want.length <= stream.length; i++) {
     if (!want.every((w, k) => stream[i + k]!.n === w)) continue;
-    if (LABEL[metric].test(page.slice(Math.max(0, stream[i]!.at - 120), stream[i]!.at))) return { at: stream[i]!.at };
+    if (label.test(page.slice(Math.max(0, stream[i]!.at - 120), stream[i]!.at))) return { at: stream[i]!.at };
   }
   return "row's numbers are not on the page in this order next to its label";
 }
@@ -231,7 +233,7 @@ function readFinancials(a: FinAnswer, pages: string[]): { data: Financials | nul
       out.rejected[r.metric] = `fewer than 2 numbers at the end of "${r.quote}"`;
       continue;
     }
-    const hit = rowOnPage(r.metric, cells, page);
+    const hit = rowOnPage(LABEL[r.metric], cells, page);
     if (typeof hit === "string") out.rejected[r.metric] = hit;
     else rows.push({ metric: r.metric, cells, at: hit.at, quote: r.quote });
   }
@@ -257,6 +259,176 @@ function readFinancials(a: FinAnswer, pages: string[]): { data: Financials | nul
     out.quotes[r.metric] = r.quote;
   }
   return { data: out, problem: null };
+}
+
+/* ------------------------------------------------------------------ */
+/* 5. Offer for sale share of the issue: code only, no LLM              */
+/* ------------------------------------------------------------------ */
+
+export type OfferSplit = {
+  /** Offer for sale ÷ (fresh issue + offer for sale), by rupee value at the final issue price. */
+  ofs_share: number | null;
+  fresh_rs: number | null;
+  ofs_rs: number | null;
+  quotes: { fresh: string | null; ofs: string | null };
+  problem: string | null;
+};
+
+const RS_UNIT: Record<string, number> = { thousand: 1e3, lakh: 1e5, lakhs: 1e5, million: 1e6, crore: 1e7, crores: 1e7, billion: 1e9 };
+const PLACEHOLDER = String.raw`\[\s*[●•]?\s*\]`;
+/** "₹" is sometimes printed as "`" by the PDF's font. */
+const RS = String.raw`(?:₹|rs\.?|inr|\x60)`;
+
+/**
+ * One part of the offer as stated on the cover / "The Offer" pages: "Fresh Issue of up to
+ * 1,23,456 Equity Shares … aggregating up to ₹ 4,000.00 million". Shares, an amount, or
+ * both; [●] (not fixed in the RHP) reads as unknown. The same words also size each selling
+ * shareholder's part, so the largest share count and the largest amount are the totals.
+ */
+function offerPart(text: string, kind: RegExp): { shares: number | null; amount: number | null; quote: string } | null {
+  const re = new RegExp(kind.source + String.raw`\s*(?:of\s*)?(?:up\s*to\s*)?([\d,]*\d|${PLACEHOLDER})\s*equity\s*shares`, "gi");
+  let best: { shares: number | null; amount: number | null; quote: string } | null = null;
+  for (const m of text.matchAll(re)) {
+    const shares = /\d/.test(m[1]!) ? Number(m[1]!.replace(/,/g, "")) : null;
+    // The amount follows within the same clause, before the next part is named.
+    const after = text.slice(m.index! + m[0].length, m.index! + m[0].length + 300).split(/fresh\s*issue|offer\s*for\s*sale/i)[0]!;
+    const a = after.match(new RegExp(String.raw`aggregat\w*\s*(?:up\s*)?(?:to\s*)?${RS}\s*([\d,]*\d(?:\.\d+)?|${PLACEHOLDER})\s*(thousand|lakhs?|million|crores?|billion)`, "i"));
+    const amount = a && /\d/.test(a[1]!) ? Number(a[1]!.replace(/,/g, "")) * RS_UNIT[a[2]!.toLowerCase()]! : null;
+    if (shares == null && amount == null) continue;
+    const quote = (m[0] + (a ? after.slice(0, a.index! + a[0].length) : "")).replace(/\s+/g, " ").trim();
+    if (!best) best = { shares, amount, quote };
+    else {
+      if (shares != null && shares > (best.shares ?? 0)) best = { ...best, shares, quote };
+      if (amount != null && amount > (best.amount ?? 0)) best = { ...best, amount, quote };
+    }
+  }
+  return best;
+}
+
+/**
+ * Offer-for-sale shares named seller by seller in the cover sentence ("an offer for sale of
+ * up to 754,417 equity shares … by A, up to 1,234,567 equity shares … by B (“Offer for
+ * Sale”)"): their sum. When the first number is already the total of the rest, the first.
+ */
+function ofsSharesBySeller(text: string): number | null {
+  const start = text.search(/an?\s*offer\s*for\s*sale\s*(?:of\s*)?up\s*to\s*[\d,]*\d\s*equity\s*shares/i);
+  if (start < 0) return null;
+  const rest = text.slice(start, start + 4000);
+  const end = rest.search(/[“"]\s*offer\s*for\s*sale\s*[”"]|[“"]\s*offered\s*shares\s*[”"]/i);
+  const span = end > 0 ? rest.slice(0, end) : rest.slice(0, 1500);
+  const ns = [...span.matchAll(/up\s*to\s*([\d,]*\d)\s*equity\s*shares/gi)].map((m) => Number(m[1]!.replace(/,/g, "")));
+  if (!ns.length) return null;
+  const tail = ns.slice(1).reduce((a, b) => a + b, 0);
+  return ns.length > 1 && Math.abs(ns[0]! - tail) <= ns[0]! * 0.01 ? ns[0]! : ns.reduce((a, b) => a + b, 0);
+}
+
+function offerSplit(pages: string[], issuePrice: number): OfferSplit {
+  const text = pages.slice(0, 12).join(" ").replace(/\s+/g, " ");
+  const fresh = offerPart(text, /fresh\s*issue/);
+  let ofs = offerPart(text, /offer\s*for\s*sale/);
+  const bySeller = ofsSharesBySeller(text);
+  if (bySeller != null && bySeller > (ofs?.shares ?? 0) && !ofs?.amount)
+    ofs = { shares: bySeller, amount: null, quote: `${ofs?.quote ?? ""} · sellers' shares added: ${bySeller.toLocaleString("en-IN")}`.replace(/^ · /, "") };
+  // Pure offer for sale: no fresh issue named with a size. Pure fresh issue: offer for sale not applicable or never named.
+  const pureOfs = !fresh && !new RegExp(String.raw`fresh\s*issue\s*(?:of\s*)?(?:up\s*to\s*)?(?:[\d,]*\d|${PLACEHOLDER})`, "i").test(text) && /offer\s*for\s*sale/i.test(text);
+  const pureFresh = !ofs && (/offer\s*for\s*sale\s*:?\s*not\s*applicable/i.test(text) || !/offer\s*for\s*sale/i.test(text));
+  const rs = (p: typeof fresh) => (p ? (p.amount ?? (p.shares != null && issuePrice > 0 ? p.shares * issuePrice : null)) : null);
+  const fresh_rs = pureOfs ? 0 : rs(fresh);
+  const ofs_rs = pureFresh ? 0 : rs(ofs);
+  const quotes = { fresh: fresh?.quote ?? null, ofs: ofs?.quote ?? null };
+  if (fresh_rs == null || ofs_rs == null || fresh_rs + ofs_rs <= 0)
+    return { ofs_share: null, fresh_rs, ofs_rs, quotes, problem: `could not size the ${fresh_rs == null ? "fresh issue" : "offer for sale"}` };
+  return { ofs_share: ofs_rs / (fresh_rs + ofs_rs), fresh_rs, ofs_rs, quotes, problem: null };
+}
+
+/* ------------------------------------------------------------------ */
+/* 4. Operating cash flow: one row, years from the page                 */
+/* ------------------------------------------------------------------ */
+
+const OCF_SCHEMA = {
+  type: "object",
+  properties: { found: { type: "boolean" }, page: { type: "integer" }, quote: { type: "string" } },
+  required: ["found", "page", "quote"],
+};
+type OcfAnswer = { found: boolean; page: number; quote: string };
+const OCF_Q =
+  "Find the row for net cash from (or used in) operating activities in a table of cash flows by year (a summary of cash flows, or the restated cash flow statement). " +
+  "Copy that row's whole line from the page into `quote`: the label and every number on the line, exactly as printed.";
+/** "Net cash from operating activities" / "Net cash generated from operations" (not the pre-tax "cash generated from operations"). */
+const OCF_LABEL = /operating\s*activit|net\s*cash[^.\d]{0,40}operations/i;
+
+export type CashFlow = {
+  /** fiscal year → net cash from operating activities (units as in that table). */
+  values: Record<number, number> | null;
+  page: number | null;
+  quote: string | null;
+  problem: string | null;
+  raw: OcfAnswer | null;
+};
+const noCf = (problem: string, raw: OcfAnswer | null = null): CashFlow => ({ values: null, page: raw?.page ?? null, quote: raw?.quote ?? null, problem, raw });
+
+async function operatingCashFlow(pages: string[]): Promise<CashFlow> {
+  // A page with all three "net cash … activities" lines: a cash flow summary (MD&A or the
+  // offer summary), whose column years sit on the same page.
+  // Ranked by how close together the three lines are: a short summary table beats the
+  // full statement, whose lines are pages apart.
+  const net = (k: string) => new RegExp(String.raw`net cash[^.]{0,60}${k} activit`);
+  const ranked = pages
+    .map((p, i) => {
+      const t = p.toLowerCase().replace(/\s+/g, " ");
+      const at = ["operating", "investing", "financing"].map((k) => t.search(net(k)));
+      return { page: i + 1, span: at.some((x) => x < 0) ? Infinity : Math.max(...at) - Math.min(...at) };
+    })
+    .filter((x) => x.span < Infinity)
+    .sort((x, y) => x.span - y.span)
+    .map((x) => [x.page]);
+  // One page at a time, the closest first; the next only when the row can't be read.
+  const tries = ranked.length
+    ? ranked.slice(0, 2)
+    : [pickPages(pages, ["operating activities", "net cash", "cash flow"], 2, { require: [/operating activit/, /investing activit/, /financing activit/] })];
+  let last = noCf("no page with a cash flow table");
+  for (const picked of tries) {
+    if (!picked.length) continue;
+    const a = await askJson<OcfAnswer>(MODEL, SYSTEM, OCF_Q, pages, picked, OCF_SCHEMA);
+    if (!a.found || !a.quote) last = noCf("model found no row", a);
+    else if (!picked.includes(a.page)) last = noCf(`cited page ${a.page} was not given`, a);
+    else last = readCashFlow(a, pages);
+    if (last.values) return last;
+  }
+  return last;
+}
+
+/** Code's half for the cash flow row: on the page, by its label, years from the header. */
+function readCashFlow(a: OcfAnswer, pages: string[]): CashFlow {
+  const page = pages[a.page - 1];
+  if (!page) return noCf(`no page ${a.page}`, a);
+  if (!OCF_LABEL.test(a.quote)) return noCf(`row is not operating activities: "${a.quote}"`, a);
+  let cells = rowCells(a.quote);
+  if (cells.length >= 3 && new RegExp(String.raw`\(\d\)(?:\s+\S+){${cells.length - 1}}\s*$`).test(a.quote.trim())) cells = cells.slice(1);
+  if (cells.length < 2) return noCf(`fewer than 2 numbers at the end of "${a.quote}"`, a);
+  const hit = rowOnPage(OCF_LABEL, cells, page);
+  if (typeof hit === "string") return noCf(hit, a);
+  let cols = columnYears(page, hit.at, cells.length);
+  // A full statement has its column years at the top of the page, or of the page before
+  // when it runs over two pages.
+  // The header block: the lines above the page's first row of numbers.
+  const top = (p: string) => {
+    const ls = p.split("\n");
+    const i = ls.findIndex((l) => DATA_LINE.test(l));
+    return i > 0 ? `${ls.slice(0, i).join("\n")}\n` : "";
+  };
+  for (const p of [top(page), top(pages[a.page - 2] ?? "")]) {
+    if (typeof cols !== "string") break;
+    if (!p) continue;
+    const c = columnYears(p, p.length, cells.length);
+    if (typeof c !== "string") cols = c;
+  }
+  if (typeof cols === "string") return noCf(cols, a);
+  const values: Record<number, number> = {};
+  cols.forEach((y, i) => {
+    if (y != null) values[y] = cells[i]!;
+  });
+  return { values, page: a.page, quote: a.quote, problem: null, raw: a };
 }
 
 /* ------------------------------------------------------------------ */
@@ -303,7 +475,26 @@ export type Signals = {
   financials_problem: string | null;
   promoter_pre: Percent;
   top10_customers: Percent;
+  extras_version?: number;
+  offer?: OfferSplit;
+  operating_cf?: CashFlow;
 };
+
+/** The later fields: the offer split (code only) and operating cash flow (one LLM question). */
+export async function extras(m: Matched, pages: string[]): Promise<Pick<Signals, "extras_version" | "offer" | "operating_cf">> {
+  let operating_cf: CashFlow;
+  try {
+    operating_cf = await operatingCashFlow(pages);
+  } catch (e) {
+    operating_cf = noCf(e instanceof Error ? e.message : String(e));
+  }
+  return { extras_version: EXTRAS_VERSION, offer: offerSplit(pages, m.issue_price), operating_cf };
+}
+
+const extrasLog = (s: Signals) =>
+  `OFS ${s.offer?.ofs_share != null ? `${Math.round(s.offer.ofs_share * 100)}%` : `— (${s.offer?.problem})`} · OCF ${
+    s.operating_cf?.values ? Object.keys(s.operating_cf.values).join(",") : `— (${s.operating_cf?.problem})`
+  }`;
 
 async function extract(m: Matched, pdf: string): Promise<Signals> {
   const t0 = Date.now();
@@ -336,6 +527,7 @@ async function extract(m: Matched, pdf: string): Promise<Signals> {
     financials_problem: fin.problem,
     promoter_pre,
     top10_customers,
+    ...(await extras(m, pages)),
   };
 }
 
@@ -355,13 +547,25 @@ async function main() {
       skipped++;
       continue;
     }
-    if (!only && existsSync(file) && (JSON.parse(readFileSync(file, "utf8")) as Signals).version === PROMPT_VERSION) continue;
+    if (!only && existsSync(file)) {
+      const old = JSON.parse(readFileSync(file, "utf8")) as Signals;
+      if (old.version === PROMPT_VERSION) {
+        if (old.extras_version === EXTRAS_VERSION) continue;
+        // Read before: add only the later fields.
+        const t0 = Date.now();
+        const s = { ...old, ...(await extras(m, readPages(pdf))) };
+        writeFileSync(file, JSON.stringify(s, null, 1));
+        done++;
+        console.log(`${m.listing_date} ${m.ticker}: +extras ${Math.round((Date.now() - t0) / 1000)}s · ${extrasLog(s)}`);
+        continue;
+      }
+    }
     const s = await extract(m, pdf);
     writeFileSync(file, JSON.stringify(s, null, 1));
     done++;
     const f = s.financials;
     console.log(
-      `${m.listing_date} ${m.ticker}: ${s.seconds}s · fin ${Object.keys(f?.values ?? {}).length}/6${f?.years.length ? ` FY ${f.years.join(",")}` : ""}${s.financials_problem ? ` (${s.financials_problem})` : ""} · promoter ${s.promoter_pre.value ?? "—"} · top10 ${s.top10_customers.value ?? "—"}`,
+      `${m.listing_date} ${m.ticker}: ${s.seconds}s · fin ${Object.keys(f?.values ?? {}).length}/6${f?.years.length ? ` FY ${f.years.join(",")}` : ""}${s.financials_problem ? ` (${s.financials_problem})` : ""} · promoter ${s.promoter_pre.value ?? "—"} · top10 ${s.top10_customers.value ?? "—"} · ${extrasLog(s)}`,
     );
     if (only) console.log(JSON.stringify(s, null, 1));
   }
@@ -376,9 +580,19 @@ async function main() {
 function reparse() {
   let fixed = 0;
   let still = 0;
+  const matched = new Map((JSON.parse(readFileSync(join(DIR, "matched.json"), "utf8")) as Matched[]).map((m) => [m.rhp_id, m]));
   for (const f of readdirSync(OUT).filter((x) => x.endsWith(".json"))) {
     const file = join(OUT, f);
-    const s = JSON.parse(readFileSync(file, "utf8")) as Signals;
+    let s = JSON.parse(readFileSync(file, "utf8")) as Signals;
+    // Code-only parts of the later fields: offer split, and the cash flow row's checks.
+    const pdf0 = join(DIR, "rhp", `${s.rhp_id}.pdf`);
+    const m = matched.get(s.rhp_id);
+    if (s.extras_version === EXTRAS_VERSION && m && existsSync(pdf0)) {
+      const pages = readPages(pdf0);
+      const ocf = s.operating_cf?.raw?.found ? readCashFlow(s.operating_cf.raw, pages) : s.operating_cf;
+      s = { ...s, offer: offerSplit(pages, m.issue_price), operating_cf: ocf };
+      writeFileSync(file, JSON.stringify(s, null, 1));
+    }
     const a = s.financials?.raw;
     if (!s.financials_problem || !a?.found || !a.rows?.length) continue;
     const pdf = join(DIR, "rhp", `${s.rhp_id}.pdf`);

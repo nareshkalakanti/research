@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * IPO › LLM Strategy: IPO momentum picks (4–6 stocks). The model is built offline
+ * IPO › LLM Strategy: IPO prospectus picks (4–6 stocks). The model is built offline
  * (notes/README-llm.md: npm run llm:collect → llm:match → llm:extract → llm:model);
  * /api/ipo-llm applies the Portfolio score filter. Explanations sit in hover text.
  */
@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { napkinUrl, tradingviewUrl, websiteUrl } from "@/lib/links";
 
 const NOTE =
-  "IPO momentum picks (4–6 stocks): LLM model extracts key signals from IPO Red Herring Prospectuses of companies that have been trading for at least 6 months. A machine learning model trained on this data identifies high-potential stocks, further filtered by balance sheet quality and valuation metrics.";
+  "IPO prospectus picks (4–6 stocks): LLM model extracts key signals from IPO Red Herring Prospectuses of companies that have been trading for at least 6 months. A machine learning model trained on this data identifies high-potential stocks, further filtered by balance sheet quality and valuation metrics.";
 
 type Pick = {
   ticker: string;
@@ -57,8 +57,50 @@ type Resp =
       weights: Array<{ id: string; label: string; weight: number }>;
       rules: { max: number; min_score: number; rating: string };
       picks: Pick[];
-      passed_over: Array<{ ticker: string; score: number; rating: string; total: number }>;
+      passed_over: Pick[];
     };
+
+/** One candidate row: picks and passed-over stocks share the columns. */
+function row(p: Pick) {
+  const web = websiteUrl(p.web);
+  return (
+    <tr key={p.ticker}>
+      <td>
+        <a className="vx-co" href={tradingviewUrl(p.ticker, "NSE")} target="_blank" rel="noopener noreferrer">
+          {p.name}
+        </a>
+        <span className="vx-sub">
+          {p.ticker}
+          <a className="np-chip" href={napkinUrl(p.ticker)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
+            NP
+          </a>
+          {web ? (
+            <a className="np-chip" href={web} target="_blank" rel="noopener noreferrer" title={p.web ?? ""}>
+              Web
+            </a>
+          ) : null}
+        </span>
+      </td>
+      <td className="pa-sector">
+        {p.industry || p.sector || "—"}
+        {p.industry && p.sector && p.sector !== p.industry ? <small className="ind-sector">{p.sector}</small> : null}
+      </td>
+      <td title={`Issue price ₹${p.issue_price}`}>{date(p.listing_date)}</td>
+      <td
+        className={`num ${p.since_listing == null ? "" : p.since_listing >= 0 ? "pos-t" : "neg"}`}
+        title={p.last_close != null ? `₹${p.issue_price} → ₹${p.last_close.toFixed(1)}` : undefined}
+      >
+        {pct(p.since_listing)}
+      </td>
+      <td className="num" title={signalsTitle(p)}>
+        {pct(p.score)}
+      </td>
+      <td className="num" title={`Quality ${p.portfolio.quality} · valuation ${p.portfolio.valuation}`}>
+        {p.portfolio.rating} {p.portfolio.total}/{p.portfolio.total_max}
+      </td>
+    </tr>
+  );
+}
 
 const pct = (x: number | null | undefined, d = 0) => (x == null || !Number.isFinite(x) ? "—" : `${(x * 100).toFixed(d)}%`);
 const date = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -77,6 +119,9 @@ function signalsTitle(p: Pick): string {
     `Issue P/B: ${f.book_yield == null || f.book_yield <= 0 ? "—" : (1 / f.book_yield).toFixed(1)}`,
     `Promoters pre-offer: ${f.promoter_pre == null ? "—" : `${f.promoter_pre}%${p.sources.promoter ? ` (p. ${p.sources.promoter.page})` : ""}`}`,
     `Top 10 customers: ${f.top10_customers == null ? "not disclosed" : `${f.top10_customers}%${p.sources.customers ? ` (p. ${p.sources.customers.page})` : ""}`}`,
+    `Offer for sale share: ${pct(f.ofs_share)}`,
+    `Operating cash flow ÷ profit: ${f.cash_conversion == null ? "—" : f.cash_conversion.toFixed(2)}`,
+    `Momentum, first 6 months vs Nifty: ${pct(f.mom6)}`,
   ];
   return lines.join("\n");
 }
@@ -115,7 +160,7 @@ export function IpoLlmPanel() {
         <div>
           <span className="vx-eyebrow">IPO · LLM strategy</span>
           <h2 className="vx-title" title={method}>
-            IPO momentum <span>picks</span>
+            IPO prospectus <span>picks</span>
           </h2>
         </div>
       </header>
@@ -162,18 +207,12 @@ export function IpoLlmPanel() {
               <span className="vx-label vx-label--title">
                 {data.picks.length} pick{data.picks.length === 1 ? "" : "s"}
               </span>
-              <span
-                className="vx-hint"
-                title={
-                  data.passed_over.length
-                    ? `Passed over (model ≥ ${pct(data.rules.min_score)}, Portfolio below Good):\n${data.passed_over.map((p) => `${p.ticker}  model ${pct(p.score)} · ${p.rating} ${p.total}`).join("\n")}`
-                    : undefined
-                }
-              >
+              <span className="vx-hint">
                 Model score, then Portfolio Good or Excellent
-                {data.picks.length < 4 ? ` · only ${data.picks.length} passed` : ""}
+                {data.picks.length && data.picks.length < 4 ? ` · only ${data.picks.length} passed` : ""}
               </span>
             </div>
+            {data.picks.length ? (
             <table className="vx-table">
               <thead>
                 <tr>
@@ -190,49 +229,41 @@ export function IpoLlmPanel() {
                 </tr>
               </thead>
               <tbody>
-                {data.picks.map((p) => {
-                  const web = websiteUrl(p.web);
-                  return (
-                    <tr key={p.ticker}>
-                      <td>
-                        <a className="vx-co" href={tradingviewUrl(p.ticker, "NSE")} target="_blank" rel="noopener noreferrer">
-                          {p.name}
-                        </a>
-                        <span className="vx-sub">
-                          {p.ticker}
-                          <a className="np-chip" href={napkinUrl(p.ticker)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
-                            NP
-                          </a>
-                          {web ? (
-                            <a className="np-chip" href={web} target="_blank" rel="noopener noreferrer" title={p.web ?? ""}>
-                              Web
-                            </a>
-                          ) : null}
-                        </span>
-                      </td>
-                      <td className="pa-sector">
-                        {p.industry || p.sector || "—"}
-                        {p.industry && p.sector && p.sector !== p.industry ? <small className="ind-sector">{p.sector}</small> : null}
-                      </td>
-                      <td title={`Issue price ₹${p.issue_price}`}>{date(p.listing_date)}</td>
-                      <td
-                        className={`num ${p.since_listing == null ? "" : p.since_listing >= 0 ? "pos-t" : "neg"}`}
-                        title={p.last_close != null ? `₹${p.issue_price} → ₹${p.last_close.toFixed(1)}` : undefined}
-                      >
-                        {pct(p.since_listing)}
-                      </td>
-                      <td className="num" title={signalsTitle(p)}>
-                        {pct(p.score)}
-                      </td>
-                      <td className="num" title={`Quality ${p.portfolio.quality} · valuation ${p.portfolio.valuation}`}>
-                        {p.portfolio.rating} {p.portfolio.total}/{p.portfolio.total_max}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {data.picks.map(row)}
               </tbody>
             </table>
+            ) : (
+              <span className="vx-hint ipo-llm-none">No candidate passed the Portfolio filter: see passed over below</span>
+            )}
           </div>
+
+          {data.passed_over.length ? (
+            <div className="vx-card vx-table-card">
+              <div className="vx-table-head">
+                <span className="vx-label vx-label--title">{data.passed_over.length} passed over</span>
+                <span className="vx-hint" title={`Model score ≥ ${pct(data.rules.min_score)}, but the Portfolio score is below Good, so not a pick`}>
+                  Model score, Portfolio below Good
+                </span>
+              </div>
+              <table className="vx-table">
+                <thead>
+                  <tr>
+                    <th>Stock</th>
+                    <th>Industry</th>
+                    <th>Listed</th>
+                    <th className="num">Since issue</th>
+                    <th className="num" title="Chance of beating the Nifty 50 over the next 12 months, by the model">
+                      Model
+                    </th>
+                    <th className="num" title="Portfolio score: quality (fundamentals + management) and valuation">
+                      Portfolio
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>{data.passed_over.map(row)}</tbody>
+              </table>
+            </div>
+          ) : null}
 
           <span
             className="vx-hint ipo-llm-test"

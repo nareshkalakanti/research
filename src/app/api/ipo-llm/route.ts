@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * IPO momentum picks (notes/README-llm.md). The model is trained offline (`npm run
+ * IPO prospectus picks (notes/README-llm.md). The model is trained offline (`npm run
  * llm:model` writes data/llm/model.json); this route only applies the last filter:
  * walk the candidates in model order (those the model gives ≥ 50%), keep the ones
  * the Portfolio score rates Good or Excellent, stop at MAX.
@@ -48,23 +48,21 @@ let building: Promise<unknown> | null = null;
 async function build(model: Model) {
   const webOf = new Map(loadAllCompanies().map((c) => [c.ticker.toUpperCase(), c.website]));
   const picks = [];
-  const passedOver: Array<{ ticker: string; score: number; rating: string; total: number }> = [];
+  // Passed over: model ≥ MIN_SCORE but Portfolio below Good; same row shape as a pick.
+  const passedOver = [];
   for (const c of model.candidates) {
     if (c.score < MIN_SCORE || picks.length >= MAX) break;
     const row = await scoreReviewTicker(c.ticker);
-    const pass = row.rating === "Excellent" || row.rating === "Good";
-    if (!pass) {
-      passedOver.push({ ticker: c.ticker, score: c.score, rating: row.rating, total: row.total });
-      continue;
-    }
     const lab = masterLabel(c.ticker);
-    picks.push({
+    const out = {
       ...c,
       industry: lab?.industry ?? null,
       sector: lab?.sector ?? null,
       web: webOf.get(c.ticker.toUpperCase()) ?? null,
       portfolio: { rating: row.rating, total: row.total, total_max: row.total_max, quality: row.quality, valuation: row.valuation },
-    });
+    };
+    if (row.rating === "Excellent" || row.rating === "Good") picks.push(out);
+    else passedOver.push(out);
   }
   return {
     ok: true,

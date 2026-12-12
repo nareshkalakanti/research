@@ -91,6 +91,8 @@ export const FEATURES = [
   { id: "top10_customers", label: "Top 10 customers' share of revenue %" },
   { id: "top10_missing", label: "Top 10 customer share not disclosed" },
   { id: "mom6", label: "Momentum: return from listing-day close to 6 months, minus the Nifty's" },
+  { id: "ofs_share", label: "Offer for sale share of the issue (insiders selling)" },
+  { id: "cash_conversion", label: "Operating cash flow ÷ profit after tax (prospectus years)" },
 ] as const;
 type FeatureId = (typeof FEATURES)[number]["id"];
 type Row = Record<FeatureId, number | null>;
@@ -107,6 +109,24 @@ function momentum(bars: Bar[], nifty: Bar[], listing: string): number | null {
   const n1 = s1 ? closeOn(nifty, s1.date) : null;
   if (!s0 || !s1 || !n0 || !n1 || s1.date <= s0.date) return null;
   return s1.close / s0.close - 1 - (n1.close / n0.close - 1);
+}
+
+/**
+ * Operating cash flow ÷ profit after tax, summed over the fiscal years both tables give.
+ * The two tables can be in different units (lakh vs million): a ratio beyond ±5 is taken
+ * as that and left out.
+ */
+function cashConversion(s: Signals): number | null {
+  const cf = s.operating_cf?.values;
+  const pat = s.financials?.values.profit_after_tax;
+  if (!cf || !pat) return null;
+  const ys = Object.keys(cf).filter((y) => pat[Number(y)] != null);
+  if (!ys.length) return null;
+  const p = ys.reduce((a, y) => a + pat[Number(y)]!, 0);
+  const c = ys.reduce((a, y) => a + cf[Number(y)]!, 0);
+  if (p <= 0) return null;
+  const r = c / p;
+  return Math.abs(r) <= 5 ? r : null;
 }
 
 function features(s: Signals, issuePrice: number, mom6: number | null): { row: Row; years: string | null } {
@@ -134,6 +154,8 @@ function features(s: Signals, issuePrice: number, mom6: number | null): { row: R
     top10_customers: s.top10_customers.value,
     top10_missing: s.top10_customers.value == null ? 1 : 0,
     mom6,
+    ofs_share: s.offer?.ofs_share ?? null,
+    cash_conversion: cashConversion(s),
   };
   return { row, years: last != null ? `FY${first}–FY${last}` : null };
 }
