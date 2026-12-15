@@ -49,6 +49,42 @@ function rankHit(
   return rankListingQuery(q, h.ticker, h.name, corpus);
 }
 
+/** Word stem for plural-insensitive matching: ENERGIES → ENERGY, BATTERIES → BATTERY, METALS → METAL. */
+function stemWord(w: string): string {
+  if (w.length >= 5 && w.endsWith("IES")) return `${w.slice(0, -3)}Y`;
+  if (w.length >= 5 && w.endsWith("S") && !w.endsWith("SS")) return w.slice(0, -1);
+  return w;
+}
+
+/**
+ * Names typed with a plural where the listing has a singular, or the other way round
+ * ("High Energies Batteries" → High Energy Batteries): every typed word (3+ letters)
+ * must equal, or start, a word of the name, both stemmed. Multi-word queries only.
+ */
+function wordStemHits(q: string, limit: number): TickerHit[] {
+  const qw = q.split(" ").filter((w) => w.length >= 3).map(stemWord);
+  if (qw.length < 2) return [];
+  const out: TickerHit[] = [];
+  for (const c of loadAllCompanies()) {
+    const ticker = String(c.ticker || "").toUpperCase();
+    const name = String(c.name || "").trim();
+    if (!ticker || !name) continue;
+    const nw = name.toUpperCase().replace(/[^A-Z0-9& ]+/g, " ").split(/\s+/).filter(Boolean).map(stemWord);
+    if (!qw.every((w) => nw.some((x) => x === w || x.startsWith(w)))) continue;
+    out.push({
+      ticker,
+      name,
+      market: String(c.market || ""),
+      sector: c.sector || null,
+      industry: c.sub_sector || null,
+      mcap_cr: c.mcap_cr != null && Number.isFinite(c.mcap_cr) ? c.mcap_cr : null,
+      source: "local",
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 function localHits(q: string, limit: number): TickerHit[] {
   const hits: TickerHit[] = [];
   const have = new Set<string>();
@@ -292,6 +328,12 @@ export async function GET(req: NextRequest) {
   let corpusByTicker = new Map<string, string>();
   try {
     hits = localHits(q, limit);
+    // Word-by-word, plural-insensitive matches first, the rest after.
+    {
+      const alt = wordStemHits(q, limit);
+      const seen = new Set(alt.map((h) => h.ticker));
+      hits = [...alt, ...hits.filter((h) => !seen.has(h.ticker))];
+    }
     // Reuse about rows already loaded inside localHits via cache.
     for (const c of loadAllCompanies()) {
       const t = String(c.ticker || "").toUpperCase();
@@ -473,9 +515,16 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  // Lower rank is better. A word-by-word match ranks with the name itself as the query.
+  const stemmed = new Set(wordStemHits(q, limit).map((h) => h.ticker));
+  const rankOf = (h: TickerHit) => {
+    const c = corpusByTicker.get(h.ticker);
+    const r = rankHit(q, h, c);
+    return stemmed.has(h.ticker) ? Math.min(r, rankHit(h.name.toUpperCase(), h, c)) : r;
+  };
   hits.sort((a, b) => {
-    const ra = rankHit(q, a, corpusByTicker.get(a.ticker));
-    const rb = rankHit(q, b, corpusByTicker.get(b.ticker));
+    const ra = rankOf(a);
+    const rb = rankOf(b);
     if (ra !== rb) return ra - rb;
     if ((a.source || "local") !== (b.source || "local")) {
       return (a.source || "local") === "local" ? -1 : 1;

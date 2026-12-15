@@ -56,7 +56,7 @@ import { roce3yFromAnnual, sales3yFromAnnual } from "./value-legs-math";
  *   ROCE                10-year average > 10%
  *   Interest coverage   (PBT + interest) ÷ interest > 5, latest year (no interest = pass;
  *                       notes/README-filters.md › "Quality checks and red flags": > 5)
- *   Capex (net block)   net block more than 2× the previous year
+ *   Capex (net block)   net block more than 2× the previous year or 2 years back
  *   Quality turnover    other income ÷ total revenue (sales + other income) < 10% (+1, else −1)
  *
  * Stocks are stored in data/portfolio_review.db.
@@ -618,21 +618,29 @@ async function scoreFundamental(t: string): Promise<FundCheck[]> {
       checks.push({ id: "icr", label: "Interest coverage ratio", rule: `> ${FUND.icr}×`, value: `${icr.toFixed(1)}×`, points: icr > FUND.icr ? 1 : 0, note: `FY ${pl!.dates[i]!.slice(0, 4)} · (PBT + interest) ÷ interest` });
     }
   }
-  // Capex: net block more than 2× the previous year (the "capex story" query).
+  // Capex: net block more than 2× the previous year or 2 years back (the "capex story" query).
   {
     const pts = bs ? annualPoints(bs.dates, bs.fixed_assets) : [];
-    const rule = `net block > ${FUND.capexX}× previous year`;
+    const rule = `net block > ${FUND.capexX}× previous year or 2 years back`;
     if (pts.length >= 2) {
       const end = pts[pts.length - 1]!;
       const start = pts[pts.length - 2]!;
+      const start2 = pts.length >= 3 ? pts[pts.length - 3]! : null;
       const x = start.v > 0 ? end.v / start.v : null;
+      const x2 = start2 && start2.v > 0 ? end.v / start2.v : null;
+      const best = x2 != null && (x == null || x2 > x) ? x2 : x;
+      const cr = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")} Cr`;
       checks.push({
         id: "capex",
         label: "Capex (net block)",
         rule,
-        value: x == null ? `${start.v.toFixed(0)} → ${end.v.toFixed(0)} Cr` : `${x.toFixed(2)}×`,
-        points: x != null && x > FUND.capexX ? 1 : 0,
-        note: `₹${Math.round(start.v).toLocaleString("en-IN")} Cr (FY${start.date.slice(0, 4)}) → ₹${Math.round(end.v).toLocaleString("en-IN")} Cr (FY${end.date.slice(0, 4)})`,
+        value: best == null ? `${start.v.toFixed(0)} → ${end.v.toFixed(0)} Cr` : `${best.toFixed(2)}×`,
+        points: best != null && best > FUND.capexX ? 1 : 0,
+        note:
+          (start2 ? `${cr(start2.v)} (FY${start2.date.slice(0, 4)}) → ` : "") +
+          `${cr(start.v)} (FY${start.date.slice(0, 4)}) → ${cr(end.v)} (FY${end.date.slice(0, 4)})` +
+          ` · 1Y ${x == null ? "—" : `${x.toFixed(2)}×`}` +
+          (start2 ? ` · 2Y ${x2 == null ? "—" : `${x2.toFixed(2)}×`}` : ""),
       });
     } else checks.push({ id: "capex", label: "Capex (net block)", rule, value: "—", points: null, note: "No balance sheet" });
   }

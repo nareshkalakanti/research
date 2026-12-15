@@ -510,8 +510,9 @@ export function PortfolioReviewPanel({
 
   /** Enter before suggestions arrived: ask the ticker search directly, add its top hit. */
   const addTopMatch = async (needle: string) => {
-    // Several codes at once ("TCS, INFY") go straight in.
-    if (/[,\s]/.test(needle) && needle.split(/[,\s]+/).every((x) => /^[A-Z0-9&-]+$/i.test(x) && x.length <= 12)) {
+    // Several codes at once ("TCS, INFY" or "TCS INFY" typed in capitals) go straight in.
+    // A name in words ("high energy batteries") is searched, not read as codes.
+    if (/[,\s]/.test(needle) && (needle.includes(",") || needle === needle.toUpperCase()) && needle.split(/[,\s]+/).filter(Boolean).every((x) => /^[A-Z0-9&-]+$/i.test(x) && x.length <= 12)) {
       await add([needle]);
       return;
     }

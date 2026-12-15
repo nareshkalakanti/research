@@ -36,8 +36,12 @@ export async function GET() {
           score: r.score,
           ret3m: r.ret3m,
           status: c?.status ?? null,
-          ret3y: c?.ret3y ?? null,
-          ret5y: c?.ret5y ?? null,
+          // Average company return a year (the status uses it); under 3 companies is a thin read.
+          ret3y: c?.avg3y ?? null,
+          ret5y: c?.avg5y ?? null,
+          cov3y: c?.cov3y ?? 0,
+          cov5y: c?.cov5y ?? 0,
+          thin: c?.thin ?? false,
         };
       });
     const baskets = board

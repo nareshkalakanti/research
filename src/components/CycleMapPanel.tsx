@@ -22,6 +22,9 @@ type Ind = {
   status: Status | null;
   ret3y: number | null;
   ret5y: number | null;
+  cov3y: number;
+  cov5y: number;
+  thin: boolean;
 };
 type Basket = { id: string; label: string; n: number; r1m: number | null; r3m: number | null; r1y: number | null };
 type Stock = {
@@ -427,7 +430,7 @@ function AllStocks({
                 <th>Industry</th>
                 <th className="num cm-vr" title="Value Ranking rank inside the stock's industry (Sales 3Y, ROCE 3Y, P/B)">Value rank</th>
                 <th title="Industry breadth today">Industry now</th>
-                <th title="Industry cycle: median 3Y / 5Y return">Industry 3–5Y</th>
+                <th title="Industry cycle: average company 3Y / 5Y return a year">Industry 3–5Y</th>
                 <th title="The stock's Sector Trend basket vs the Nifty 500">Sector Trend</th>
                 <th className="num">Market cap</th>
                 <th className="num" title="Latest close vs its 50-day average">vs 50-day</th>
@@ -484,7 +487,7 @@ function AllStocks({
                     </td>
                     <td>
                       {ind?.status && STATUS_LABEL[ind.status] ? (
-                        <Tag tone={statusTone(ind.status)} title={`Median return a year: 3Y ${pct(ind.ret3y)} · 5Y ${pct(ind.ret5y)}`}>
+                        <Tag tone={statusTone(ind.status)} title={`Average company return a year (5+ companies: top and bottom 10% left out): 3Y ${pct(ind.ret3y)} · 5Y ${pct(ind.ret5y)}\nData coverage: ${ind.cov3y} / ${ind.cov5y} of ${ind.n}${ind.thin ? "\nUnder 3 companies: a thin read" : ""}`}>
                           {STATUS_LABEL[ind.status]}
                         </Tag>
                       ) : (
@@ -538,8 +541,8 @@ function IndList({ title, hint, rows, onPick }: { title: string; hint: string; r
               <th>Industry</th>
               <th className="num">Stocks</th>
               <th className="num" title="Breadth score now">Score</th>
-              <th className="num" title="Median company return a year">3Y</th>
-              <th className="num" title="Median company return a year">5Y</th>
+              <th className="num" title="Average company return a year (5+ companies: top and bottom 10% left out)">3Y</th>
+              <th className="num" title="Average company return a year (5+ companies: top and bottom 10% left out)">5Y</th>
             </tr>
           </thead>
           <tbody>
@@ -680,7 +683,7 @@ export function CycleMapPanel() {
 
       <div className="mc-tables">
         <div className="vx-card mc-table-card">
-          <div className="vx-table-head" title="Rows: Industry Cycle (median 3Y / 5Y return a year). Columns: Market Cycle breadth today. Hover a count for its industries.">
+          <div className="vx-table-head" title="Rows: Industry Cycle (average company 3Y / 5Y return a year). Columns: Market Cycle breadth today. Hover a count for its industries.">
             <span className="vx-label vx-label--title">Short term × long term</span>
             <span className="vx-hint">industries</span>
           </div>

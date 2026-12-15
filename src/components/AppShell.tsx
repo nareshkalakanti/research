@@ -50,6 +50,14 @@ const ValuePanel = dynamic(
   { loading: PanelFallback, ssr: false },
 );
 
+/** V-Stock: the Value tool's Market Cycle, Ranking and Industry Cycle on StockScans' industries. */
+const VStockPanel = dynamic(
+  () => import("@/components/ValuePanel").then((m) => function VStockPanel() {
+    return <m.ValuePanel source="stockscans" />;
+  }),
+  { loading: PanelFallback, ssr: false },
+);
+
 const PortfolioPanel = dynamic(
   () => import("@/components/PortfolioPanel").then((m) => m.PortfolioPanel),
   { loading: PanelFallback, ssr: false },
@@ -168,6 +176,7 @@ const PANELS: Record<AppTab, ComponentType> = {
   scanner: ScannerPanel,
   "screener-in": ScreenerInPanel,
   value: ValuePanel,
+  vstock: VStockPanel,
   portfolio: PortfolioPanel,
 };
 

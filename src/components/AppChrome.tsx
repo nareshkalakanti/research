@@ -30,7 +30,15 @@ export function AppChrome({
   /** Open dropdown: its group id and where to draw it (the nav strip scrolls, so the menu is fixed to the window). */
   const [menu, setMenu] = useState<{ id: string; left: number; top: number } | null>(null);
   const { tab, setTab } = useAppTab();
-  const group = groupOfTab(tab);
+  // The URL's in-page view, so LLM Strategy (?tab=ipo2&v=llm) lights up More, not IPO.
+  const [search, setSearch] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    const read = () => setSearch(window.location.search);
+    read();
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
+  }, [tab]);
+  const group = groupOfTab(tab, search);
   // Last page opened in each group: clicking a group reopens it.
   useEffect(() => {
     try {
@@ -49,6 +57,22 @@ export function AppChrome({
       /* private mode */
     }
     setTab(next);
+    // A one-page group with an in-page view (IPO: no ?v=): set it, so IPO leaves LLM Strategy.
+    const only = g.tabs.length === 1 ? g.tabs[0]! : null;
+    if (only?.view) applyView(only.view);
+  };
+  /** In-page view (e.g. Value's ?v=): applied after the tab URL write, so Ranking clears a stale ?v=. */
+  const applyView = ({ param, value }: { param: string; value: string | null }) => {
+    window.setTimeout(() => {
+      const url = new URL(window.location.href);
+      if (value == null) url.searchParams.delete(param);
+      else url.searchParams.set(param, value);
+      const href = `${url.pathname}${url.search}${url.hash}`;
+      if (href !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+        window.history.replaceState(window.history.state, "", href);
+      }
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }, 0);
   };
   const plainClick = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
 
@@ -130,20 +154,7 @@ export function AppChrome({
             onPick={(item) => {
               setMenu(null);
               setTab(item.id);
-              // In-page view (e.g. Value's ?v=): apply after tab URL write so Ranking clears stale ?v=.
-              if (item.view) {
-                const { param, value } = item.view;
-                window.setTimeout(() => {
-                  const url = new URL(window.location.href);
-                  if (value == null) url.searchParams.delete(param);
-                  else url.searchParams.set(param, value);
-                  const href = `${url.pathname}${url.search}${url.hash}`;
-                  if (href !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
-                    window.history.replaceState(window.history.state, "", href);
-                  }
-                  window.dispatchEvent(new PopStateEvent("popstate"));
-                }, 0);
-              }
+              if (item.view) applyView(item.view);
             }}
           />
         ) : null}
@@ -188,6 +199,7 @@ const GROUP_ICON: Record<string, string> = {
   microcap: "M3 17h18M5 17V9M9 17V6M13 17v-4M17 17V8",
   momentum: "M3 17l5-5 4 4 9-9M14 7h7v7",
   value: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+  vstock: "M3 20h18M6 20v-6M11 20V8M16 20v-9M21 4l-5 5-4-3-6 6",
   governance: "M12 3l9 4v6c0 5-4 8-9 9-5-1-9-4-9-9V7l9-4z",
   research: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4.2-4.2",
 };
@@ -244,6 +256,7 @@ const ICON: Partial<Record<AppTab, string>> = {
   "momentum-money": "M3 17l5-5 4 4 9-9M14 7h7v7",
   ipo2: "M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 18.2l.9-5.5-4-3.9 5.5-.8z",
   value: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+  vstock: "M3 20h18M6 20v-6M11 20V8M16 20v-9M21 4l-5 5-4-3-6 6",
   breakouts: "M3 17l6-6 4 4 8-8M15 7h6v6",
   microcap: "M3 17h18M5 17V9M9 17V6M13 17v-4M17 17V8",
   "micro-sectors": "M4 6h4v12H4zM10 10h4v8h-4zM16 4h4v14h-4z",

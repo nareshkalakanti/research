@@ -340,6 +340,10 @@ export function fetchScreenerCompanyHtml(
   while (pageCache.size >= PAGE_MAX) pageCache.delete(pageCache.keys().next().value!);
   const html = fetchScreenerCompanyHtmlFresh(ticker, opts);
   pageCache.set(key, { at: now, html });
+  // Every downloaded page also saves Screener's Ratios table (cash conversion cycle).
+  html
+    .then((h) => import("./screener-cash-cycle").then((m) => m.saveCashCycleFromPage(ticker, h, opts?.consolidated !== false)))
+    .catch(() => {});
   // A failed download is not kept: the next caller tries again.
   html.catch(() => {
     if (pageCache.get(key)?.html === html) pageCache.delete(key);

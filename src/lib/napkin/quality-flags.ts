@@ -601,8 +601,8 @@ async function buildSpecial(
   const pledge = sh?.pledged_pct ?? null;
   const cr = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")} Cr`;
 
-  // 1) Capex story: net block (and net block + CWIP) > 2× the year before,
-  //    promoter > 40%, market cap > ₹150 Cr.
+  // 1) Capex story: net block (and net block + CWIP) > 2× the year before or 2 years
+  //    before, promoter > 40%, market cap > ₹150 Cr.
   {
     const pts = bs ? annualPoints(bs.dates, bs.fixed_assets) : [];
     const cw = bs?.cwip ? annualPoints(bs.dates, bs.cwip) : [];
@@ -614,15 +614,22 @@ async function buildSpecial(
       const curT = cur.v + cwAt(cur.date);
       const prevT = prev.v + cwAt(prev.date);
       const xT = prevT > 0 ? curT / prevT : null;
-      const grew = (xNb != null && xNb > SPECIAL.capexX) || (xT != null && xT > SPECIAL.capexX);
+      // 2 years back: the capex may have landed a year earlier.
+      const prev2 = pts.length >= 3 ? pts[pts.length - 3]! : null;
+      const xNb2 = prev2 && prev2.v > 0 ? cur.v / prev2.v : null;
+      const prev2T = prev2 ? prev2.v + cwAt(prev2.date) : null;
+      const xT2 = prev2T != null && prev2T > 0 ? curT / prev2T : null;
+      const over = (x: number | null) => x != null && x > SPECIAL.capexX;
+      const grew = over(xNb) || over(xT) || over(xNb2) || over(xT2);
+      const fx = (x: number | null) => (x == null ? "—" : `${x.toFixed(2)}×`);
       const promOk = prom != null && prom > SPECIAL.capexPromoter;
       const capOk = mcap != null && mcap > SPECIAL.capexMcap;
       const missing = prom == null || mcap == null;
       out.push({
         id: "capex",
         label: "Capex story",
-        rule: `net block > ${SPECIAL.capexX}× last year · promoter > ${SPECIAL.capexPromoter}% · mcap > ₹${SPECIAL.capexMcap} Cr`,
-        value: `${xNb == null ? "—" : `${xNb.toFixed(2)}×`}${cw.length ? ` · with CWIP ${xT == null ? "—" : `${xT.toFixed(2)}×`}` : ""}`,
+        rule: `net block > ${SPECIAL.capexX}× last year or 2 years back · promoter > ${SPECIAL.capexPromoter}% · mcap > ₹${SPECIAL.capexMcap} Cr`,
+        value: `${fx(xNb)}${cw.length ? ` · with CWIP ${fx(xT)}` : ""}${prev2 ? ` · 2Y ${fx(xT2 ?? xNb2)}` : ""}`,
         verdict: grew && promOk && capOk ? "pass" : !grew ? "fail" : missing ? "na" : "fail",
         conds: [
           {
@@ -639,11 +646,29 @@ async function buildSpecial(
                 },
               ]
             : []),
+          ...(prev2
+            ? [
+                {
+                  label: `or net block > ${SPECIAL.capexX}× 2 years back`,
+                  value: `${cr(prev2.v)} (FY${prev2.date.slice(0, 4)}) → ${cr(cur.v)} (${fx(xNb2)})`,
+                  ok: xNb2 == null ? null : over(xNb2),
+                },
+                ...(cw.length
+                  ? [
+                      {
+                        label: `or net block + CWIP > ${SPECIAL.capexX}× 2 years back`,
+                        value: `${cr(prev2T ?? 0)} → ${cr(curT)} (${fx(xT2)})`,
+                        ok: xT2 == null ? null : over(xT2),
+                      },
+                    ]
+                  : []),
+              ]
+            : []),
           { label: `Promoter > ${SPECIAL.capexPromoter}%`, value: prom == null ? "—" : `${prom.toFixed(1)}%`, ok: prom == null ? null : promOk },
           { label: `Market cap > ₹${SPECIAL.capexMcap} Cr`, value: mcap == null ? "—" : cr(mcap), ok: mcap == null ? null : capOk },
         ],
         note:
-          `Net block ${cr(prev.v)} (FY${prev.date.slice(0, 4)}) → ${cr(cur.v)} (FY${cur.date.slice(0, 4)})` +
+          `Net block ${prev2 ? `${cr(prev2.v)} (FY${prev2.date.slice(0, 4)}) → ` : ""}${cr(prev.v)} (FY${prev.date.slice(0, 4)}) → ${cr(cur.v)} (FY${cur.date.slice(0, 4)})` +
           (cw.length ? ` · CWIP ${cr(cwAt(prev.date))} → ${cr(cwAt(cur.date))}` : "") +
           ` · promoter ${prom == null ? "—" : `${prom.toFixed(1)}%`} · mcap ${mcap == null ? "—" : cr(mcap)}`,
       });

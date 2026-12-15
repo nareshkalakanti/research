@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
       sector_name: tax?.sector ?? null,
       market: market && { n: market.n, above: market.above, below: market.below, score: market.score },
       industry: industry && { n: industry.n, above: industry.above, below: industry.below, score: industry.score },
-      cycle: cyc && { status: cyc.status, ret3y: cyc.ret3y, ret5y: cyc.ret5y, n: cyc.n },
+      cycle: cyc && { status: cyc.status, ret3y: cyc.avg3y, ret5y: cyc.avg5y, n: cyc.n },
       trend,
     });
   } catch (e) {

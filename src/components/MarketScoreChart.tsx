@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
+import { useValueSource, valueApi } from "@/components/value-source";
 
 type MarketScoreSignal = "UPCYCLE" | "DOWNCYCLE" | "REVERSAL" | "NEUTRAL";
 type MarketScorePoint = { date: string; score: number; above: number; below: number; n: number };
@@ -46,6 +47,7 @@ export function MarketScoreChart({ industry }: { industry: string }) {
   const [data, setData] = useState<Series | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const source = useValueSource();
 
   useEffect(() => {
     let live = true;
@@ -55,7 +57,7 @@ export function MarketScoreChart({ industry }: { industry: string }) {
     void (async () => {
       try {
         const q = new URLSearchParams({ kind: "market-score", industry });
-        const res = await fetch(`/api/value-tools?${q}`, { cache: "no-store" });
+        const res = await fetch(valueApi(q.toString(), source), { cache: "no-store" });
         const j = (await res.json()) as Series & { ok?: boolean; error?: string };
         if (!live) return;
         if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
@@ -67,7 +69,7 @@ export function MarketScoreChart({ industry }: { industry: string }) {
     return () => {
       live = false;
     };
-  }, [industry]);
+  }, [industry, source]);
 
   const chart = useMemo(() => {
     const pts = data?.points ?? [];

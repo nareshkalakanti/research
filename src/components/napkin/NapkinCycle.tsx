@@ -135,7 +135,7 @@ export function NapkinCycle({ ticker }: { ticker: string }) {
               tone={cycTone(data.cycle.status)}
               title={[
                 "Long term (Industry cycle).",
-                `Median company return a year: 3Y ${pct(data.cycle.ret3y)} · 5Y ${pct(data.cycle.ret5y)} (${data.cycle.n} companies).`,
+                `Average company return a year (5+ companies: top and bottom 10% left out): 3Y ${pct(data.cycle.ret3y)} · 5Y ${pct(data.cycle.ret5y)} (${data.cycle.n} ${data.cycle.n === 1 ? "company" : "companies"}${data.cycle.n < 3 ? ": a thin read" : ""}).`,
                 "Deep out of favour: 5Y < 2% · Out: 3Y < 0% · Extremely hot: 5Y > 35% · Hot: 3Y > 25% · else Neutral.",
               ].join("\n")}
             >

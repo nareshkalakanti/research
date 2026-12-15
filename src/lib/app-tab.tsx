@@ -34,6 +34,7 @@ export type AppTab =
   | "scanner"
   | "screener-in"
   | "value"
+  | "vstock"
   | "portfolio"
   | "about";
 
@@ -42,6 +43,7 @@ export const APP_TABS: { id: AppTab; label: string; short: string }[] = [
   { id: "napkin", label: "Napkin", short: "Napkin" },
   { id: "dashboard", label: "Governance", short: "Gov" },
   { id: "value", label: "Intrinsic Value Tool", short: "Value" },
+  { id: "vstock", label: "V-Stock (StockScans industries)", short: "VStock" },
   { id: "rotation", label: "Trend", short: "Trend" },
   { id: "cycle-map", label: "Cycle Map", short: "Cycle" },
   { id: "price-action", label: "Price Action", short: "PA" },
@@ -73,17 +75,12 @@ export type AppGroup = { id: string; label: string; short: string; tabs: AppGrou
 export const APP_GROUPS: AppGroup[] = [
   { id: "napkin", label: "Napkin", short: "Napkin", tabs: [{ id: "napkin", label: "Napkin" }] },
   { id: "markets", label: "Trends", short: "Trends", tabs: [{ id: "rotation", label: "Trends" }] },
-  { id: "cycle-map", label: "Cycle Map", short: "Cycle", tabs: [{ id: "cycle-map", label: "Cycle Map" }] },
   { id: "portfolio", label: "Analyst", short: "Analyst", tabs: [{ id: "portfolio", label: "Analyst" }] },
-  { id: "microcap", label: "Microcap", short: "Micro", tabs: [{ id: "micro-sectors", label: "Micro Monopolies" }] },
   {
     id: "momentum",
     label: "IPO",
     short: "IPO",
-    tabs: [
-      { id: "ipo2", label: "IPO", view: { param: "v", value: null } },
-      { id: "ipo2", label: "LLM Strategy", view: { param: "v", value: "llm" } },
-    ],
+    tabs: [{ id: "ipo2", label: "IPO", view: { param: "v", value: null } }],
   },
   {
     id: "value",
@@ -94,6 +91,17 @@ export const APP_GROUPS: AppGroup[] = [
       { id: "value", label: "Ranking", view: { param: "v", value: null } },
       { id: "value", label: "Industry Cycle", view: { param: "v", value: "cycle" } },
       { id: "value", label: "Groups", view: { param: "v", value: "groups" } },
+    ],
+  },
+  {
+    // The Value tool's three cycle / ranking pages, grouped by StockScans' industries.
+    id: "vstock",
+    label: "V-Stock · StockScans industries",
+    short: "VStock",
+    tabs: [
+      { id: "vstock", label: "Market Cycle", view: { param: "v", value: "winds" } },
+      { id: "vstock", label: "Ranking", view: { param: "v", value: null } },
+      { id: "vstock", label: "Industry Cycle", view: { param: "v", value: "cycle" } },
     ],
   },
   {
@@ -121,6 +129,9 @@ export const APP_GROUPS: AppGroup[] = [
     short: "More",
     tabs: [
       { id: "research", label: "Research" },
+      { id: "cycle-map", label: "Cycle Map" },
+      { id: "ipo2", label: "LLM Strategy", view: { param: "v", value: "llm" } },
+      { id: "micro-sectors", label: "Micro Monopolies" },
       { id: "price-action", label: "Price Action" },
       { id: "breakouts", label: "Breakouts" },
       { id: "momentum-money", label: "Money & Momentum" },
@@ -135,8 +146,14 @@ export const APP_GROUPS: AppGroup[] = [
 ];
 
 /** The group a tab belongs to (Governance's hidden company / person view sits under Governance). */
-export function groupOfTab(tab: AppTab): AppGroup {
+export function groupOfTab(tab: AppTab, search?: string): AppGroup {
   if (tab === "governance") return APP_GROUPS.find((g) => g.id === "governance")!;
+  // A page split across groups by its in-page view (IPO vs LLM Strategy under More): match the view too.
+  if (search != null) {
+    const q = new URLSearchParams(search);
+    const hit = APP_GROUPS.find((g) => g.tabs.some((t) => t.id === tab && t.view && (q.get(t.view.param) ?? null) === t.view.value));
+    if (hit) return hit;
+  }
   return APP_GROUPS.find((g) => g.tabs.some((t) => t.id === tab)) ?? APP_GROUPS[0]!;
 }
 
@@ -207,10 +224,12 @@ function buildHomeSearch(
   if (next === "napkin") params.delete("tab");
   else params.set("tab", next);
   params.delete("ordersView");
-  if (next !== "value") {
+  // Value and V-Stock share ?v= / ?ind=; an industry opened on one is not carried to the other
+  // (their industry lists differ).
+  if (next !== "value" && next !== "vstock") {
     params.delete("v");
     params.delete("ind");
-  }
+  } else if (current.get("tab") !== next) params.delete("ind");
   if (next !== "dashboard") params.delete("d");
   if (next !== "concall-drift") params.delete("drift");
   if (next !== "rotation") params.delete("rot");

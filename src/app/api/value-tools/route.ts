@@ -16,6 +16,7 @@ import {
   fillValueQuality,
   stopValueFill,
   WIND,
+  industrySourceOf,
 } from "@/lib/value-tools";
 
 export const runtime = "nodejs";
@@ -65,12 +66,14 @@ export async function GET(req: NextRequest) {
         mcap_segments: data.mcap_segments,
       });
     }
+    // ?source=stockscans: the V-Stock pages (StockScans industries); default Screener.in.
+    const source = industrySourceOf(req.nextUrl.searchParams.get("source"));
     if (kind === "cycle") {
-      const data = await buildIndustryCycle({ fresh: req.nextUrl.searchParams.get("fresh") === "1" });
+      const data = await buildIndustryCycle({ fresh: req.nextUrl.searchParams.get("fresh") === "1", source });
       return NextResponse.json({ ok: true, rules: CYCLE, ...data });
     }
     if (kind === "winds") {
-      const data = await buildHeadwinds({ fresh: req.nextUrl.searchParams.get("fresh") === "1" });
+      const data = await buildHeadwinds({ fresh: req.nextUrl.searchParams.get("fresh") === "1", source });
       return NextResponse.json({ ok: true, rules: WIND, ...data });
     }
     if (kind === "market-score") {
@@ -78,13 +81,14 @@ export async function GET(req: NextRequest) {
       const data = await buildMarketScoreHistory({
         fresh: req.nextUrl.searchParams.get("fresh") === "1",
         industry,
+        source,
       });
       return NextResponse.json({ ok: true, ...data });
     }
     const includePortfolio = req.nextUrl.searchParams.get("include_portfolio") === "1";
     return NextResponse.json({
       ok: true,
-      ...buildValueUniverse({ includePortfolio }),
+      ...buildValueUniverse({ includePortfolio, source }),
     });
   } catch (e) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 });

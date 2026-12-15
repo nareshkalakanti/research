@@ -7,6 +7,7 @@
  * same popup as Napkin. Same scoring as Portfolio / Napkin (`/api/portfolio-review?score=`).
  */
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { checkBubbleTone, finalRatingTone, tablePillTone } from "@/lib/review-score-tone";
 
 type Check = { id: string; label: string; rule: string; value: string; points: number | null; note?: string };
@@ -135,7 +136,10 @@ export function PortfolioScoreLine({ ticker }: { ticker: string }) {
         </span>
       </div>
 
-      {drawer ? (
+      {/* On the page body: inside a table card the overlay is trapped by the card's
+          blur and the drawer lands off screen. */}
+      {drawer && typeof document !== "undefined"
+        ? createPortal(
         <div className="nsc-drawer-wrap psl-pop" onClick={() => setDrawer(null)}>
           <aside className="nsc-drawer" role="dialog" aria-label={DRAWER[drawer].title} onClick={(e) => e.stopPropagation()}>
             <header className="nsc-drawer-head">
@@ -168,8 +172,10 @@ export function PortfolioScoreLine({ ticker }: { ticker: string }) {
               ))}
             </ul>
           </aside>
-        </div>
-      ) : null}
+        </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }

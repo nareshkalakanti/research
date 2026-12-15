@@ -9,6 +9,7 @@ import { loadCachedQuartersSeries } from "./screener-quarters";
 import { rotationFetchYears } from "./sector-rotation-series";
 import { govGroupForTicker, govGroupsForUniverse } from "./gov-company-groups";
 import { loadScreenerIndustryMap } from "./screener-industries";
+import { loadStockscansIndustry } from "./stockscans";
 import { loadHtIvMap } from "./strategy/ht-store";
 import { isRightsOrPartlyPaid } from "./listing-name-match";
 import { runConcurrent } from "./scrape-pool";
@@ -219,16 +220,74 @@ const ok = (v: number | null | undefined): v is number => v != null && Number.is
 /** One Value tab visit asks for the universe twice (table + auto-fill status): share it briefly. */
 const UNIVERSE_TTL_MS = 20_000;
 let universeMemo: { at: number; value: ValueUniverse } | null = null;
+let ssUniverseMemo: { at: number; value: ValueUniverse } | null = null;
 
-/** Same stocks as the Scanner page, labelled with Screener.in sector › leaf. */
-export function buildValueUniverse(_opts?: {
+/**
+ * Whose industry list labels the stocks: Screener.in (NSE's list, the default) or
+ * StockScans (the V-Stock pages). The stocks, prices and rules are the same; only the
+ * grouping differs. Stocks StockScans has not mapped are left out of its pages.
+ */
+export type IndustrySource = "screener" | "stockscans";
+export const industrySourceOf = (v: string | null | undefined): IndustrySource => (v === "stockscans" ? "stockscans" : "screener");
+
+let ssTaxMemo: { at: number; map: Map<string, { industry: string; sector: string | null }> } | null = null;
+/** StockScans industry › sector per ticker (saved crawl), cached 10 minutes. */
+function stockscansTaxonomy(): Map<string, { industry: string; sector: string | null }> {
+  if (ssTaxMemo && Date.now() - ssTaxMemo.at < 10 * 60_000) return ssTaxMemo.map;
+  const map = new Map<string, { industry: string; sector: string | null }>();
+  for (const [t, v] of loadStockscansIndustry()) if (v.industry) map.set(t.toUpperCase(), { industry: v.industry, sector: v.sector });
+  ssTaxMemo = { at: Date.now(), map };
+  return map;
+}
+
+/** Same stocks as the Scanner page, labelled with Screener.in sector › leaf (or StockScans'). */
+export function buildValueUniverse(opts?: {
   /** Kept for callers; Portfolio names stay in Value (not filtered). */
   includePortfolio?: boolean;
+  source?: IndustrySource;
 }): ValueUniverse {
+  if (opts?.source === "stockscans") {
+    if (ssUniverseMemo && Date.now() - ssUniverseMemo.at < UNIVERSE_TTL_MS) return ssUniverseMemo.value;
+    const value = regroupUniverse(buildValueUniverse(), stockscansTaxonomy());
+    ssUniverseMemo = { at: Date.now(), value };
+    return value;
+  }
   if (universeMemo && Date.now() - universeMemo.at < UNIVERSE_TTL_MS) return universeMemo.value;
   const value = computeValueUniverse();
   universeMemo = { at: Date.now(), value };
   return value;
+}
+
+/** The Screener universe relabelled with another industry list (stocks it lacks are left out). */
+function regroupUniverse(base: ValueUniverse, tax: Map<string, { industry: string; sector: string | null }>): ValueUniverse {
+  const rows: ValueStock[] = [];
+  for (const r of base.rows) {
+    const x = tax.get(r.t.toUpperCase());
+    if (x) rows.push({ ...r, industry: x.industry, sector: x.sector ?? x.industry });
+  }
+  const tally = (key: (r: ValueStock) => string | null) => {
+    const m = new Map<string, { n: number; ranked: number }>();
+    for (const r of rows) {
+      const k = key(r);
+      if (!k) continue;
+      const e = m.get(k) ?? { n: 0, ranked: 0 };
+      e.n++;
+      if (r.sales3y != null) e.ranked++;
+      m.set(k, e);
+    }
+    return [...m.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => a.name.localeCompare(b.name));
+  };
+  const ranked = new Set(rows.filter((r) => r.sales3y != null).map((r) => r.t));
+  return {
+    ...base,
+    rows,
+    industries: tally((r) => r.industry),
+    sectors: tally((r) => r.sector),
+    groups: govGroupsForUniverse(
+      rows.map((r) => r.t),
+      (t) => ranked.has(t),
+    ),
+  };
 }
 
 function computeValueUniverse(): ValueUniverse {
@@ -472,14 +531,17 @@ export function windIndicator(score: number): WindIndicator {
 
 /** Drop cached Headwind / Cycle / Valuation results (app Refresh button). */
 export function clearValueCaches(): void {
-  windCache = null;
+  windCache.clear();
   marketScoreCache.clear();
-  cycleCache = null;
+  cycleCache.clear();
   pricedCache = null;
+  ssTaxMemo = null;
+  ssUniverseMemo = null;
   valCache = null;
 }
 
-let windCache: { at: number; data: { rows: WindRow[]; as_of: string | null } } | null = null;
+/** Per industry source. */
+const windCache = new Map<IndustrySource, { at: number; data: { rows: WindRow[]; as_of: string | null } }>();
 
 /** Market Score chart: display score is 1 + wind score so Neutral sits at 1.0. */
 export type MarketScoreSignal = "UPCYCLE" | "DOWNCYCLE" | "REVERSAL" | "NEUTRAL";
@@ -525,13 +587,15 @@ export function marketScoreSignal(points: Array<{ score: number }>): MarketScore
 export async function buildMarketScoreHistory(opts?: {
   fresh?: boolean;
   industry?: string | null;
+  source?: IndustrySource;
 }): Promise<MarketScoreSeries> {
   const industry = (opts?.industry ?? "").trim() || WIND.marketLabel;
   const isMarket = industry === WIND.marketLabel;
-  const cacheKey = isMarket ? "__market__" : industry.toLowerCase();
+  const source = opts?.source ?? "screener";
+  const cacheKey = `${source}:${isMarket ? "__market__" : industry.toLowerCase()}`;
   // The same companies as the page rows (pricedValueStocks), so the latest point matches the row.
   // Cached per price list: when the rows' list is rebuilt, the chart is too.
-  const priced = await pricedValueStocks(opts?.fresh);
+  const priced = await pricedValueStocks(opts?.fresh, source);
   if (!opts?.fresh) {
     const hit = marketScoreCache.get(cacheKey);
     if (hit && hit.at === priced.at) return hit.data;
@@ -639,7 +703,18 @@ let pricedBuilding: Promise<PricedList> | null = null;
  * (traded in the last 3 weeks) and enough of them for a 50-day average.
  * One list, so an industry has the same company count on both pages.
  */
-async function pricedValueStocks(fresh?: boolean): Promise<PricedList> {
+async function pricedValueStocks(fresh?: boolean, source: IndustrySource = "screener"): Promise<PricedList> {
+  if (source === "stockscans") {
+    // The same priced stocks, relabelled; `at` stays the Screener list's, so caches follow it.
+    const base = await pricedValueStocks(fresh);
+    const tax = stockscansTaxonomy();
+    const rows: PricedStock[] = [];
+    for (const r of base.rows) {
+      const x = tax.get(r.t.toUpperCase());
+      if (x) rows.push({ ...r, industry: x.industry, sector: x.sector });
+    }
+    return { at: base.at, rows, as_of: base.as_of };
+  }
   if (pricedBuilding) return pricedBuilding;
   if (!fresh && pricedCache && Date.now() - pricedCache.at < 10 * 60_000) return pricedCache;
   pricedBuilding = buildPricedList().finally(() => {
@@ -682,10 +757,12 @@ async function buildPricedList(): Promise<PricedList> {
  * average minus the share below it. +1 = every stock rising, −1 = every stock
  * falling. Uses the Rotation price cache (refreshed after each close).
  */
-export async function buildHeadwinds(opts?: { fresh?: boolean }): Promise<{ rows: WindRow[]; as_of: string | null }> {
+export async function buildHeadwinds(opts?: { fresh?: boolean; source?: IndustrySource }): Promise<{ rows: WindRow[]; as_of: string | null }> {
   // Cached per price list, like the Market Score chart and the Industry cycle labels.
-  const priced = await pricedValueStocks(opts?.fresh);
-  if (!opts?.fresh && windCache && windCache.at === priced.at) return windCache.data;
+  const source = opts?.source ?? "screener";
+  const priced = await pricedValueStocks(opts?.fresh, source);
+  const hitW = windCache.get(source);
+  if (!opts?.fresh && hitW && hitW.at === priced.at) return hitW.data;
   const asOf = priced.as_of;
   const stats = priced.rows.map(({ industry, sector, bars }) => ({
     industry,
@@ -741,7 +818,7 @@ export async function buildHeadwinds(opts?: { fresh?: boolean }): Promise<{ rows
     });
   }
   const data = { rows, as_of: asOf };
-  windCache = { at: priced.at, data };
+  windCache.set(source, { at: priced.at, data });
   return data;
 }
 
@@ -1146,24 +1223,32 @@ export async function fillValueQuality(onProgress: (done: number, total: number,
 // ---- Industry cycle: out of favour → hot -------------------------------------------------
 
 export const CYCLE = {
-  /** Classification on the median constituent-company return (per year). Checked in this order. */
+  /**
+   * Classification on the average constituent-company return (per year), any industry size,
+   * as on the reference slide (tested: 58 of 70 of its labels match at its date). Checked in this order.
+   */
   deepOut5y: 2,
   out3y: 0,
   extremeHot5y: 35,
   hot3y: 25,
 } as const;
-export type CycleStatus = "deep_out" | "out" | "extreme_hot" | "hot" | "neutral" | "few" | "no_history";
+export type CycleStatus = "deep_out" | "out" | "extreme_hot" | "hot" | "neutral" | "no_history";
 export type CycleRow = {
   industry: string;
   status: CycleStatus;
-  /** Median company return per year; null when too few companies have that history. */
+  /** Median company return per year (shown for comparison); null when no company has that history. */
   ret3y: number | null;
   ret5y: number | null;
-  /** Average (mean) company return per year, as on the reference slide; same coverage rule. */
+  /**
+   * Average company return per year, as on the reference slide, without the top and bottom
+   * 10% when there are 5+ companies: the status uses these.
+   */
   avg3y: number | null;
   avg5y: number | null;
-  /** The same classification on the averages. */
-  status_avg: CycleStatus;
+  /** The same classification on the medians (hover only). */
+  status_median: CycleStatus;
+  /** Under 3 companies: labelled, but a thin read. */
+  thin: boolean;
   n: number;
   cov3y: number;
   cov5y: number;
@@ -1172,20 +1257,25 @@ export type CycleRow = {
 /** A window's first close must be within this many days of its start date (else the series has a hole). */
 const CYCLE_START_SLACK_DAYS = 10;
 
-let cycleCache: { at: number; data: { rows: CycleRow[]; as_of: string | null } } | null = null;
+/** Per industry source. */
+const cycleCache = new Map<IndustrySource, { at: number; data: { rows: CycleRow[]; as_of: string | null } }>();
 
 /**
- * Each industry's median 3-year and 5-year return per year (CAGR) across its
- * companies, from the stored daily prices. Median, not average: one stock with
- * an unadjusted capital reduction (SWANDEF ₹38 → ₹2,865) must not label a whole
- * industry. Rights / partly-paid lines are left out, as on the Value page.
+ * Each industry's average 3-year and 5-year return per year (CAGR) across its
+ * companies, from the stored daily prices, every industry size (user's choice after
+ * testing against the reference slide: average, any size, matched 58 of 70 labels at its
+ * date, against 34 for median and 3+ companies). The median is kept for the hover. An
+ * unadjusted capital reduction (SWANDEF ₹38 → ₹2,865) would now move its industry's
+ * average. Rights / partly-paid lines are left out, as on the Value page.
  * Classified:
  * deep out of favour 5Y < 2% · out of favour 3Y < 0% · extremely hot 5Y > 35% ·
  * hot 3Y > 25% · neutral the rest.
  */
-export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ rows: CycleRow[]; as_of: string | null }> {
-  const priced = await pricedValueStocks(opts?.fresh);
-  if (!opts?.fresh && cycleCache && cycleCache.at === priced.at) return cycleCache.data;
+export async function buildIndustryCycle(opts?: { fresh?: boolean; source?: IndustrySource }): Promise<{ rows: CycleRow[]; as_of: string | null }> {
+  const source = opts?.source ?? "screener";
+  const priced = await pricedValueStocks(opts?.fresh, source);
+  const hitC = cycleCache.get(source);
+  if (!opts?.fresh && hitC && hitC.at === priced.at) return hitC.data;
   const asOf = priced.as_of;
   const by = new Map<string, { n: number; r3: number[]; r5: number[] }>();
   for (const { industry, bars } of priced.rows) {
@@ -1216,11 +1306,17 @@ export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ 
     const m = s.length >> 1;
     return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
   };
-  const mean = (xs: number[]) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null);
-  const classify = (n: number, c3: number | null, c5: number | null): CycleStatus =>
-    n < WIND.minStocks
-      ? "few"
-      : c3 == null && c5 == null
+  // Average without the top and bottom 10% (5+ companies), so one bad price cannot label an
+  // industry; tested against the reference slide: 61 of 70 labels, against 58 for the plain average.
+  const mean = (xs: number[]) => {
+    if (!xs.length) return null;
+    const s = xs.length >= 5 ? [...xs].sort((a, b) => a - b) : xs;
+    const k = xs.length >= 5 ? Math.max(1, Math.floor(xs.length * 0.1)) : 0;
+    const kept = s.slice(k, s.length - k);
+    return kept.reduce((a, x) => a + x, 0) / kept.length;
+  };
+  const classify = (c3: number | null, c5: number | null): CycleStatus =>
+    c3 == null && c5 == null
         ? "no_history"
         : c5 != null && c5 < CYCLE.deepOut5y
           ? "deep_out"
@@ -1233,35 +1329,30 @@ export async function buildIndustryCycle(opts?: { fresh?: boolean }): Promise<{ 
                 : "neutral";
   const rows: CycleRow[] = [];
   for (const [industry, e] of by) {
-    const ret3y = median(e.r3);
-    const ret5y = median(e.r5);
-    // A horizon only counts when enough of the industry has that much history
-    // (≥ 3 stocks and ≥ half of them): one old stock must not label a group of
-    // recent listings (e.g. New age Platform E Retail = Nykaa + 5 new IPOs).
-    const need = Math.max(Math.min(3, e.n), Math.ceil(e.n / 2));
-    const c3 = e.r3.length >= need ? ret3y : null;
-    const c5 = e.r5.length >= need ? ret5y : null;
-    const status = classify(e.n, c3, c5);
-    const a3 = e.r3.length >= need ? mean(e.r3) : null;
-    const a5 = e.r5.length >= need ? mean(e.r5) : null;
+    // Any company with the history counts, as on the reference slide (its coverage
+    // column shows e.g. 2 / 1); the coverage is in the hover.
+    const c3 = median(e.r3);
+    const c5 = median(e.r5);
+    const a3 = mean(e.r3);
+    const a5 = mean(e.r5);
     const r2 = (v: number | null) => (v == null ? null : Math.round(v * 100) / 100);
-    // Uncounted horizons are not shown either: a figure that contradicts the label misleads.
     rows.push({
       industry,
-      status,
+      status: classify(a3, a5),
       ret3y: r2(c3),
       ret5y: r2(c5),
       avg3y: r2(a3),
       avg5y: r2(a5),
-      status_avg: classify(e.n, a3, a5),
+      status_median: classify(c3, c5),
+      thin: e.n < WIND.minStocks,
       n: e.n,
       cov3y: e.r3.length,
       cov5y: e.r5.length,
     });
   }
-  rows.sort((a, b) => (a.ret3y ?? 1e9) - (b.ret3y ?? 1e9));
+  rows.sort((a, b) => (a.avg3y ?? 1e9) - (b.avg3y ?? 1e9));
   const data = { rows, as_of: asOf };
-  cycleCache = { at: priced.at, data };
+  cycleCache.set(source, { at: priced.at, data });
   return data;
 }
 

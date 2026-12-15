@@ -5,6 +5,7 @@ import { PortfolioScoreLine } from "@/components/PortfolioScoreLine";
 import { exchangeMatch, MultiPick, type ExchangeId } from "@/components/FilterBar";
 import { readStockFilter, saveStockFilter } from "@/components/StockFilterBar";
 import { MarketScoreChart } from "@/components/MarketScoreChart";
+import { useValueSource, valueApi, ValueSourceContext, type ValueSource } from "@/components/value-source";
 import { PageScanButton } from "@/components/PageScanButton";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { PORTFOLIO_BAG } from "@/lib/portfolio-review-types";
@@ -104,10 +105,10 @@ function matchesBoard(r: Pick<Stock, "market">, board: ExchangeId): boolean {
   return exchangeMatch(r.market, board);
 }
 
-/** Value's own filter values, saved like every page's stock filter. */
-const SAVE_KEY = "value";
-function savedFilters(): Filters {
-  const s = readStockFilter(SAVE_KEY);
+/** Value's own filter values, saved like every page's stock filter (V-Stock keeps its own). */
+const saveKeyOf = (source: ValueSource) => (source === "stockscans" ? "vstock" : "value");
+function savedFilters(source: ValueSource): Filters {
+  const s = readStockFilter(saveKeyOf(source));
   // No exchange control on Ranking: a saved exchange choice must not filter unseen.
   return { ...EMPTY, minCap: s.min, maxCap: s.max, industries: s.industries, exch: "all" };
 }
@@ -334,7 +335,11 @@ const RETURN_TAB_LABEL: Partial<Record<ValueSubTab, string>> = {
   earnings: "Earnings Trends",
 };
 
-export function ValuePanel() {
+/**
+ * `source="stockscans"`: the V-Stock pages, the same tool grouped by StockScans' industries
+ * (Market Cycle, Ranking and Industry Cycle).
+ */
+export function ValuePanel({ source = "screener" }: { source?: ValueSource }) {
   const [tab, setTab] = useUrlEnumParam("v", VALUE_SUBTABS, "rank");
   const [rows, setRows] = useState<Stock[] | null>(null);
   const [industries, setIndustries] = useState<Industry[]>([]);
@@ -342,7 +347,7 @@ export function ValuePanel() {
   const [err, setErr] = useState<string | null>(null);
   const [draft, setDraft] = useState<Filters>(() => {
     const ind = readIndParam();
-    return ind ? industryFilters(ind) : savedFilters();
+    return ind ? industryFilters(ind) : savedFilters(source);
   });
   const [applied, setApplied] = useState<Filters>(draft);
   const [page, setPage] = useState(0);
@@ -366,7 +371,7 @@ export function ValuePanel() {
     setScanning(true);
     void (async () => {
       try {
-        const res = await fetch("/api/value-tools?kind=universe", { cache: "no-store" });
+        const res = await fetch(valueApi("kind=universe", source), { cache: "no-store" });
         const j = (await res.json()) as {
           ok?: boolean;
           error?: string;
@@ -391,7 +396,7 @@ export function ValuePanel() {
     return () => {
       live = false;
     };
-  }, [reloadKey]);
+  }, [reloadKey, source]);
 
   /** Real data gaps: legs incomplete and not explained by the company's own results. */
   const missingAll = useMemo(
@@ -428,8 +433,8 @@ export function ValuePanel() {
   // Remember the stock filter (not an industry opened from a link).
   useEffect(() => {
     if (openedInd) return;
-    saveStockFilter(SAVE_KEY, { min: applied.minCap, max: applied.maxCap, industries: applied.industries, exch: boardOf(applied.exch) });
-  }, [applied, openedInd]);
+    saveStockFilter(saveKeyOf(source), { min: applied.minCap, max: applied.maxCap, industries: applied.industries, exch: boardOf(applied.exch) });
+  }, [applied, openedInd, source]);
 
   /** Open the ranking tool on one industry (from Cycle / Winds / Valuation). One Back returns. */
   const openIndustry = useCallback(
@@ -551,6 +556,7 @@ export function ValuePanel() {
   }, [draft.q, draft.exch, rows, industries, suggestOn]);
 
   return (
+    <ValueSourceContext.Provider value={source}>
     <section className={tab === "rank" ? "pcd panel strategy-panel vx-pcd vx" : "vx"}>
       <header className={tab === "rank" ? "pcd-hero" : "vx-head"}>
         <div>
@@ -559,6 +565,11 @@ export function ValuePanel() {
               <h1 className="pcd-title">
                 Intrinsic Value <em>Ranking</em>
               </h1>
+              {source === "stockscans" ? (
+                <p className="vx-hint" title="Industries from StockScans; same stocks, prices and ranking rules as the Value tool">
+                  V-Stock · StockScans industries
+                </p>
+              ) : null}
             </>
           ) : (
             <>
@@ -596,6 +607,11 @@ export function ValuePanel() {
                   </>
                 )}
               </h2>
+              {source === "stockscans" ? (
+                <p className="vx-hint" title="Industries from StockScans; same stocks, prices and rules as the Value tool">
+                  V-Stock · StockScans industries
+                </p>
+              ) : null}
             </>
           )}
           {tab === "rank" && returnTab && RETURN_TAB_LABEL[returnTab] ? (
@@ -692,20 +708,17 @@ export function ValuePanel() {
                   </ul>
                 ) : null}
               </label>
-              <label className="vx-field">
+              <div className="vx-field vx-field--pick">
                 <span className="vx-label">Industry</span>
-                <select
-                  value={draft.industries[0] ?? ""}
-                  onChange={(e) => stage({ ...draft, industries: e.target.value ? [e.target.value] : [], sectors: [] })}
-                >
-                  <option value="">All industries</option>
-                  {industryOptions.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.label} ({o.count})
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <MultiPick
+                  label="Industry"
+                  allLabel="All industries"
+                  values={draft.industries}
+                  options={industryOptions}
+                  onChange={(v) => stage({ ...draft, industries: v, sectors: [] })}
+                  searchable
+                />
+              </div>
               <label className="vx-field">
                 <span className="vx-label">Stock Count</span>
                 <select
@@ -841,6 +854,7 @@ export function ValuePanel() {
                             </a>
                             <span className="vx-sub">
                               {r.t}
+                              {r.market !== "NSE" ? <em>{r.market}</em> : null}
                               <ReviewPlusButton ticker={r.t} bag={PORTFOLIO_BAG} />
                               <a className="np-chip" href={napkinUrl(r.t)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
                                 NP
@@ -924,6 +938,7 @@ export function ValuePanel() {
         <WindsView onOpen={openIndustry} />
       )}
     </section>
+    </ValueSourceContext.Provider>
   );
 }
 
@@ -935,7 +950,8 @@ type CycleRow = {
   ret5y: number | null;
   avg3y?: number | null;
   avg5y?: number | null;
-  status_avg?: CycleStatus;
+  status_median?: CycleStatus;
+  thin?: boolean;
   n: number;
   cov3y: number;
   cov5y: number;
@@ -974,8 +990,8 @@ const fmtSigned = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
 
 function cycleReturnTitle(ret3y: number | null | undefined, ret5y: number | null | undefined): string | undefined {
   const parts: string[] = [];
-  if (ret3y != null) parts.push(`3Y median: ${fmtSigned(ret3y)} a year`);
-  if (ret5y != null) parts.push(`5Y median: ${fmtSigned(ret5y)} a year`);
+  if (ret3y != null) parts.push(`3Y average: ${fmtSigned(ret3y)} a year`);
+  if (ret5y != null) parts.push(`5Y average: ${fmtSigned(ret5y)} a year`);
   return parts.length ? parts.join(" · ") : undefined;
 }
 
@@ -983,7 +999,7 @@ function cycleReturnTitle(ret3y: number | null | undefined, ret5y: number | null
 function CycleTag({ row }: { row: CycleRow | null }) {
   if (!row) return <span className="vx-cyc vx-cyc--no_history" title="No 3Y / 5Y figures for this industry">—</span>;
   return (
-    <span className={`vx-cyc vx-cyc--${row.status}`} title={cycleReturnTitle(row.ret3y, row.ret5y)}>
+    <span className={`vx-cyc vx-cyc--${row.status}`} title={cycleReturnTitle(row.avg3y, row.avg5y)}>
       {CYCLE_LABEL[row.status]}
     </span>
   );
@@ -991,6 +1007,7 @@ function CycleTag({ row }: { row: CycleRow | null }) {
 
 /** Long-term status + breadth signal chips for one Screener leaf (ranking tool header). */
 function IndustrySignalChips({ industry }: { industry: string }) {
+  const source = useValueSource();
   const [signal, setSignal] = useState<WindSignal | null>(null);
   const [cycleRow, setCycleRow] = useState<CycleRow | null>(null);
 
@@ -1005,8 +1022,8 @@ function IndustrySignalChips({ industry }: { industry: string }) {
       }
       try {
         const [wRes, cRes] = await Promise.all([
-          fetch("/api/value-tools?kind=winds", { cache: "no-store" }),
-          fetch("/api/value-tools?kind=cycle", { cache: "no-store" }),
+          fetch(valueApi("kind=winds", source), { cache: "no-store" }),
+          fetch(valueApi("kind=cycle", source), { cache: "no-store" }),
         ]);
         const wj = (await wRes.json()) as { ok?: boolean; rows?: Wind[] };
         const cj = (await cRes.json()) as { ok?: boolean; rows?: CycleRow[] };
@@ -1024,7 +1041,7 @@ function IndustrySignalChips({ industry }: { industry: string }) {
     return () => {
       live = false;
     };
-  }, [industry]);
+  }, [industry, source]);
 
   if (!signal && !cycleRow) return null;
   return (
@@ -1036,6 +1053,7 @@ function IndustrySignalChips({ industry }: { industry: string }) {
 }
 
 function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
+  const source = useValueSource();
   const [rows, setRows] = useState<Wind[] | null>(null);
   const [cycleBy, setCycleBy] = useState<Map<string, CycleRow>>(new Map());
   const [asOf, setAsOf] = useState<string | null>(null);
@@ -1054,9 +1072,9 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
     void (async () => {
       try {
         const [wRes, cRes, mRes] = await Promise.all([
-          fetch("/api/value-tools?kind=winds", { cache: "no-store" }),
-          fetch("/api/value-tools?kind=cycle", { cache: "no-store" }),
-          fetch("/api/value-tools?kind=market-score&industry=Full%20Market", { cache: "no-store" }),
+          fetch(valueApi("kind=winds", source), { cache: "no-store" }),
+          fetch(valueApi("kind=cycle", source), { cache: "no-store" }),
+          fetch(valueApi("kind=market-score&industry=Full%20Market", source), { cache: "no-store" }),
         ]);
         const wj = (await wRes.json()) as { ok?: boolean; error?: string; rows?: Wind[]; as_of?: string | null };
         const cj = (await cRes.json()) as { ok?: boolean; error?: string; rows?: CycleRow[] };
@@ -1080,7 +1098,7 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
     return () => {
       live = false;
     };
-  }, []);
+  }, [source]);
 
   /** "6 weeks ago 0.70 → now 0.85, rising" for the Full Market hover. */
   const marketTrend = useMemo(() => {
@@ -1266,7 +1284,7 @@ const CYCLE_RULE: Record<CycleStatus, string> = {
   hot: "3Y > 25% a year",
   neutral: "everything else",
   few: "under 3 companies",
-  no_history: "under half have 3Y prices",
+  no_history: "no company has 3Y or 5Y prices",
 };
 /**
  * Value › Groups: every business group (governance `company_groups`) with its listed
@@ -1276,6 +1294,28 @@ const CYCLE_RULE: Record<CycleStatus, string> = {
 function GroupsView({ rows }: { rows: Stock[] | null }) {
   /** Industry filter: show only these companies (their rank stays the rank inside the whole group). */
   const [inds, setInds] = useState<string[]>([]);
+  /** Market cap range, ₹ Cr (either end may be blank; a min above the max is read the other way round). */
+  const [minCap, setMinCap] = useState("");
+  const [maxCap, setMaxCap] = useState("");
+  /** Company row opened to show its Portfolio score. */
+  const [openT, setOpenT] = useState<string | null>(null);
+  /** A company row that opens its Portfolio score on click (links and buttons keep their own action). */
+  const rowProps = (t: string) => ({
+    className: `vx-rank-row${openT === t ? " open" : ""}`,
+    title: "Click for the Portfolio score",
+    onClick: (e: React.MouseEvent) => {
+      if ((e.target as HTMLElement).closest("a,button")) return;
+      setOpenT((cur) => (cur === t ? null : t));
+    },
+  });
+  const scoreRow = (t: string) =>
+    openT === t ? (
+      <tr className="vx-rank-open">
+        <td colSpan={7}>
+          <PortfolioScoreLine ticker={t} />
+        </td>
+      </tr>
+    ) : null;
   const all = useMemo(() => {
     if (!rows) return [];
     const by = new Map<string, { key: string; name: string; members: Stock[] }>();
@@ -1301,18 +1341,15 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
     for (const g of all) for (const r of g.members) if (r.industry) n.set(r.industry, (n.get(r.industry) ?? 0) + 1);
     return [...n].sort((a, b) => a[0].localeCompare(b[0]));
   }, [all]);
-  const list = useMemo(
-    () =>
-      !inds.length
-        ? all
-        : all
-            .map((g) => {
-              const on = (r: Stock) => inds.includes(r.industry ?? "");
-              return { ...g, ranked: g.ranked.filter(on), rest: g.rest.filter(on), members: g.members.filter(on) };
-            })
-            .filter((g) => g.members.length > 0),
-    [all, inds],
-  );
+  const list = useMemo(() => {
+    const cap = capBand({ ...EMPTY, minCap, maxCap });
+    if (!inds.length && !cap[0] && !cap[1]) return all;
+    // Filters show fewer companies; each keeps its rank inside the whole group.
+    const on = (r: Stock) => (!inds.length || inds.includes(r.industry ?? "")) && inCap(r, cap);
+    return all
+      .map((g) => ({ ...g, ranked: g.ranked.filter(on), rest: g.rest.filter(on), members: g.members.filter(on) }))
+      .filter((g) => g.members.length > 0);
+  }, [all, inds, minCap, maxCap]);
   const companies = list.reduce((a, g) => a + g.members.length, 0);
   const rankedN = list.reduce((a, g) => a + g.ranked.length, 0);
 
@@ -1325,6 +1362,7 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
         </a>
         <span className="vx-sub">
           {r.t}
+          {r.market !== "NSE" ? <em>{r.market}</em> : null}
           <ReviewPlusButton ticker={r.t} bag={PORTFOLIO_BAG} />
           <a className="np-chip" href={napkinUrl(r.t)} target="_blank" rel="noopener noreferrer" title="Open in Napkin">
             NP
@@ -1371,6 +1409,14 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
             onChange={setInds}
             searchable
           />
+          <label className="vx-field">
+            <span className="vx-label">Min Market Cap</span>
+            <input inputMode="numeric" value={minCap} onChange={(e) => setMinCap(e.target.value.replace(/[^\d.]/g, ""))} placeholder="₹ Cr" />
+          </label>
+          <label className="vx-field">
+            <span className="vx-label">Max Market Cap</span>
+            <input inputMode="numeric" value={maxCap} onChange={(e) => setMaxCap(e.target.value.replace(/[^\d.]/g, ""))} placeholder="₹ Cr" />
+          </label>
         </div>
       </div>
       {!rows ? (
@@ -1412,7 +1458,8 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
                       </td>
                     </tr>
                     {g.ranked.map((r) => (
-                      <tr key={r.t}>
+                      <Fragment key={r.t}>
+                      <tr {...rowProps(r.t)}>
                         {coCell(r)}
                         {indCell(r)}
                         <td className="num">{cr(r.mcap)}</td>
@@ -1430,9 +1477,12 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
                           #{r.rank} <span className="vx-r">· {r.total}</span>
                         </td>
                       </tr>
+                      {scoreRow(r.t)}
+                      </Fragment>
                     ))}
                     {g.rest.map((r) => (
-                      <tr key={r.t}>
+                      <Fragment key={r.t}>
+                      <tr {...rowProps(r.t)}>
                         {coCell(r)}
                         {indCell(r)}
                         <td className="num">{cr(r.mcap)}</td>
@@ -1443,6 +1493,8 @@ function GroupsView({ rows }: { rows: Stock[] | null }) {
                           <span className="vx-nodata">{r.na ? "Not rankable" : "No data yet"}</span>
                         </td>
                       </tr>
+                      {scoreRow(r.t)}
+                      </Fragment>
                     ))}
                   </Fragment>
                 ))}
@@ -1468,15 +1520,18 @@ function CycleView({
   const [data, setData] = useState<CycleRow[] | null>(null);
   const [asOf, setAsOf] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [show, setShow] = useState<CycleStatus | "all" | "picks" | "outlist">("picks");
+  const [show, setShow] = useState<CycleStatus | "all" | "picks" | "deeppicks" | "outlist">("picks");
   const [minN, setMinN] = useState(3);
   const [picked, setPicked] = useState<string[]>([]);
+  const source = useValueSource();
+  /** Pick row opened to show its Portfolio score. */
+  const [openT, setOpenT] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
     void (async () => {
       try {
-        const res = await fetch("/api/value-tools?kind=cycle", { cache: "no-store" });
+        const res = await fetch(valueApi("kind=cycle", source), { cache: "no-store" });
         const j = (await res.json()) as { ok?: boolean; error?: string; rows?: CycleRow[]; as_of?: string | null };
         if (!live) return;
         if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
@@ -1489,7 +1544,7 @@ function CycleView({
     return () => {
       live = false;
     };
-  }, []);
+  }, [source]);
 
   const eligible = useMemo(() => (data ?? []).filter((r) => r.n >= minN), [data, minN]);
   const counts = useMemo(() => {
@@ -1503,6 +1558,7 @@ function CycleView({
         (r) =>
           (show === "all" ||
             show === "picks" ||
+            show === "deeppicks" ||
             (show === "outlist" ? r.status === "deep_out" || r.status === "out" : r.status === show)) &&
           (!picked.length || picked.includes(r.industry)),
       ),
@@ -1516,10 +1572,10 @@ function CycleView({
     [list, show],
   );
 
-  /** Funnel: out-of-favour industries → rank inside each → top 3 over ₹200 Cr. */
+  /** Funnel: out-of-favour industries (deep only, or deep + out) → rank inside each → top 3 over ₹200 Cr. */
   const picks = useMemo(() => {
-    if (!rows || show !== "picks") return [];
-    const out = list.filter((r) => r.status === "deep_out" || r.status === "out");
+    if (!rows || (show !== "picks" && show !== "deeppicks")) return [];
+    const out = list.filter((r) => r.status === "deep_out" || (show === "picks" && r.status === "out"));
     return out
       .map((c) => {
         const ranked = rankSet(rows.filter((s) => s.industry === c.industry));
@@ -1551,6 +1607,15 @@ function CycleView({
         <div className="vx-seg" role="group" aria-label="Show">
           <button type="button" className={show === "picks" ? "on" : ""} aria-pressed={show === "picks"} onClick={() => setShow("picks")}>
             Out-of-favour picks
+          </button>
+          <button
+            type="button"
+            className={show === "deeppicks" ? "on" : ""}
+            aria-pressed={show === "deeppicks"}
+            title="Top companies from Deep out of favour industries only (5Y < 2% a year)"
+            onClick={() => setShow("deeppicks")}
+          >
+            Deep out-of-favour picks
           </button>
           <button
             type="button"
@@ -1605,11 +1670,11 @@ function CycleView({
         <p className="vx-msg vx-msg--err">Could not load: {err}</p>
       ) : !data ? (
         <p className="vx-empty">Reading 5 years of prices for every industry…</p>
-      ) : show === "picks" ? (
+      ) : show === "picks" || show === "deeppicks" ? (
         <div className="vx-card vx-table-card">
           <div className="vx-table-head">
             <span className="vx-label vx-label--title">
-              Top {PICKS_PER_INDUSTRY} from each out-of-favour industry · ₹{PICKS_MIN_CAP} Cr+
+              Top {PICKS_PER_INDUSTRY} from each {show === "deeppicks" ? "deep out-of-favour" : "out-of-favour"} industry · ₹{PICKS_MIN_CAP} Cr+
             </span>
             <span className="vx-hint">
               {pickCount} companies from {picks.length} industries
@@ -1620,7 +1685,7 @@ function CycleView({
               <thead>
                 <tr>
                   <th>Industry / company</th>
-                  <th className="num" title="Industry median company return a year">3Y / 5Y a year</th>
+                  <th className="num" title="Industry average company return a year">3Y / 5Y a year</th>
                   <th className="num">Market cap</th>
                   <th className="num">Sales growth 3Y</th>
                   <th className="num">ROCE 3Y</th>
@@ -1639,15 +1704,23 @@ function CycleView({
                         <span className={`vx-cyc vx-cyc--${c.status}`}>{CYCLE_LABEL[c.status]}</span>
                       </td>
                       <td className="num">
-                        <span className={(c.ret3y ?? 0) < 0 ? "neg" : ""}>{pct(c.ret3y)}</span> /{" "}
-                        <span className={(c.ret5y ?? 0) < 0 ? "neg" : ""}>{pct(c.ret5y)}</span>
+                        <span className={(c.avg3y ?? 0) < 0 ? "neg" : ""}>{pct(c.avg3y ?? null)}</span> /{" "}
+                        <span className={(c.avg5y ?? 0) < 0 ? "neg" : ""}>{pct(c.avg5y ?? null)}</span>
                       </td>
                       <td colSpan={5} className="vx-hint">
                         {c.n} {c.n === 1 ? "company" : "companies"} · {rankedN} ranked
                       </td>
                     </tr>
                     {top.map((r) => (
-                      <tr key={r.t}>
+                      <Fragment key={r.t}>
+                      <tr
+                        className={`vx-rank-row${openT === r.t ? " open" : ""}`}
+                        title="Click for the Portfolio score"
+                        onClick={(e) => {
+                          if ((e.target as HTMLElement).closest("a,button")) return;
+                          setOpenT((t) => (t === r.t ? null : r.t));
+                        }}
+                      >
                         <td className="vx-pick">
                           <a className="vx-co" href={tradingviewUrl(r.t, r.market)} target="_blank" rel="noopener noreferrer">
                             {r.name}
@@ -1682,6 +1755,14 @@ function CycleView({
                           #{r.rank} <span className="vx-r">· {r.total}</span>
                         </td>
                       </tr>
+                      {openT === r.t ? (
+                        <tr className="vx-rank-open">
+                          <td colSpan={7}>
+                            <PortfolioScoreLine ticker={r.t} />
+                          </td>
+                        </tr>
+                      ) : null}
+                      </Fragment>
                     ))}
                   </Fragment>
                 ))}
@@ -1697,10 +1778,10 @@ function CycleView({
                 <tr>
                   <th>Industry</th>
                   <th>Status</th>
-                  <th className="num" title="Average company return a year over 3 years (as on the reference slide)">3Y avg</th>
-                  <th className="num" title="Median company return a year over 3 years (the status uses this)">3Y median</th>
-                  <th className="num" title="Average company return a year over 5 years (as on the reference slide)">5Y avg</th>
-                  <th className="num" title="Median company return a year over 5 years (the status uses this)">5Y median</th>
+                  <th className="num" title="Average company return a year over 3 years, top and bottom 10% left out at 5+ companies (the status uses this, as on the reference slide)">3Y avg</th>
+                  <th className="num" title="Median company return a year over 3 years (for comparison)">3Y median</th>
+                  <th className="num" title="Average company return a year over 5 years, top and bottom 10% left out at 5+ companies (the status uses this, as on the reference slide)">5Y avg</th>
+                  <th className="num" title="Median company return a year over 5 years (for comparison)">5Y median</th>
                   <th className="num">Companies</th>
                   <th className="num">Data coverage (3Y / 5Y)</th>
                 </tr>
@@ -1715,9 +1796,12 @@ function CycleView({
                     </td>
                     <td
                       title={
-                        r.status_avg && r.status_avg !== r.status
-                          ? `By median: ${CYCLE_LABEL[r.status]}\nBy average: ${CYCLE_LABEL[r.status_avg]}`
-                          : undefined
+                        [
+                          r.status_median && r.status_median !== r.status ? `By median it would be: ${CYCLE_LABEL[r.status_median]}` : "",
+                          r.thin ? `Only ${r.n} ${r.n === 1 ? "company" : "companies"}: a thin read` : "",
+                        ]
+                          .filter(Boolean)
+                          .join("\n") || undefined
                       }
                     >
                       <CycleTag row={r} />
