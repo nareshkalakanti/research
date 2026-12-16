@@ -3,6 +3,7 @@
 import { MmChart } from "@/components/MmChart";
 import { NapkinFold } from "@/components/napkin/NapkinFold";
 import { NapkinAnnouncements } from "@/components/napkin/NapkinAnnouncements";
+import { NapkinStageChart } from "@/components/napkin/NapkinStageChart";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { TickerSuggest, type TickerSuggestHit } from "@/components/TickerSuggest";
 import {
@@ -298,6 +299,15 @@ export function NapkinPanel() {
               <div className="napkin-earn-card">
                 <h3 className="napkin-mm-title">Bases &amp; Entries</h3>
                 <MmChart key={data.ticker} ticker={data.ticker} market={data.exchange} mode="ipo2" />
+              </div>
+            </div>
+            </NapkinFold>
+
+            <NapkinFold id="stage" title="Stage analysis">
+            <div className="napkin-sheet-section napkin-earn-block">
+              <div className="napkin-earn-card">
+                <h3 className="napkin-mm-title">Stage analysis</h3>
+                <NapkinStageChart key={data.ticker} ticker={data.ticker} market={data.exchange || null} />
               </div>
             </div>
             </NapkinFold>

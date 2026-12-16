@@ -99,6 +99,10 @@ const MissingBoardsPanel = dynamic(
   () => import("@/components/MissingBoardsPanel").then((m) => m.MissingBoardsPanel),
   { loading: PanelFallback, ssr: false },
 );
+const SmeDiscoveryPanel = dynamic(
+  () => import("@/components/SmeDiscoveryPanel").then((m) => m.SmeDiscoveryPanel),
+  { loading: PanelFallback, ssr: false },
+);
 const BoardFilingsScan = dynamic(
   () => import("@/components/BoardFilingsScan").then((m) => m.BoardFilingsScan),
   { loading: PanelFallback, ssr: false },
@@ -163,6 +167,7 @@ const PANELS: Record<AppTab, ComponentType> = {
   "governance-intel": GovernanceIntelligencePanel,
   "board-filings": BoardFilingsScan,
   "missing-boards": MissingBoardsPanel,
+  "sme-discovery": SmeDiscoveryPanel,
   about: AboutPanel,
   napkin: NapkinPanel,
   "concall-drift": ConcallDriftPanel,

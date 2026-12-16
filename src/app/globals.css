@@ -26488,6 +26488,24 @@ html[data-theme="dark"] .pt-root {
 }
 
 /* Napkin: followed funds holding the stock (Screener people pages). */
+/* Napkin stage analysis: price line, grey 30-week average; bands green where Weinstein buys (Stage 2), red where he doesn't (1, 3, 4). */
+.nk-stage-now { margin: 0 0 10px; font-size: 13px; color: var(--muted); cursor: help; }
+.nk-stage-tag { color: var(--ink); }
+.nk-stage-tag--2 { color: var(--pos, #16a34a); }
+.nk-stage-tag--1, .nk-stage-tag--3, .nk-stage-tag--4 { color: var(--vx-red, #d6455d); }
+.nk-stage-svg { width: 100%; height: auto; display: block; }
+.nk-stage-ma { fill: none; stroke: var(--muted); stroke-width: 1.6; opacity: 0.8; }
+.nk-stage-band rect { stroke: none; }
+.nk-stage-band text { fill: var(--muted); font-size: 11px; font-weight: 600; }
+.nk-stage-band--2 rect { fill: rgba(22, 163, 74, 0.12); }
+.nk-stage-band--1 rect, .nk-stage-band--3 rect, .nk-stage-band--4 rect { fill: rgba(214, 69, 93, 0.09); }
+.nk-stage-key { margin-top: 6px; }
+/* SME Discovery: a step's rule and the Show switch; failing figures in red; stocks out at this step dimmed. */
+.sme-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 12px 0; }
+.sme-table td.sme-fail { color: var(--vx-red, #d6455d); }
+.sme-table tr.sme-out td { opacity: 0.62; }
+.sme-table .sme-tick { text-align: center; width: 1%; white-space: nowrap; }
+.sme-table .sme-tick input { cursor: pointer; }
 /* Napkin announcements: date · Screener AI summary (filing title under it) · Important tag. */
 .napkin-ann-list { list-style: none; margin: 0; padding: 0; font-size: 13px; }
 .napkin-ann-list li { display: grid; grid-template-columns: 92px 1fr auto; gap: 4px 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); }

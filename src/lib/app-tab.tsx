@@ -29,6 +29,7 @@ export type AppTab =
   | "microcap"
   | "micro-sectors"
   | "micro-highlow"
+  | "sme-discovery"
   | "momentum-money"
   | "ipo2"
   | "picks"
@@ -134,6 +135,7 @@ export const APP_GROUPS: AppGroup[] = [
       { id: "cycle-map", label: "Cycle Map" },
       { id: "ipo2", label: "LLM Strategy", view: { param: "v", value: "llm" } },
       { id: "micro-sectors", label: "Micro Monopolies" },
+      { id: "sme-discovery", label: "SME Discovery" },
       { id: "price-action", label: "Price Action" },
       { id: "breakouts", label: "Breakouts" },
       { id: "momentum-money", label: "Money & Momentum" },
@@ -160,7 +162,7 @@ export function groupOfTab(tab: AppTab, search?: string): AppGroup {
 }
 
 /** Hidden from top nav; opened from Dashboard and Napkin person / company links. */
-const HIDDEN_TABS: AppTab[] = ["governance", "governance-intel", "board-filings", "missing-boards", "micro-highlow"];
+const HIDDEN_TABS: AppTab[] = ["governance", "governance-intel", "board-filings", "missing-boards", "micro-highlow", "sme-discovery"];
 
 export function tabFromParam(raw: string | null): AppTab {
   if (raw === "ht") return "scan";

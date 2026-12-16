@@ -44,6 +44,8 @@ export const PEOPLE_SOURCES: Array<{ url: string; list: string; label: string }>
   { url: "https://www.screener.in/people/160565/bharat-ventures-opportunities-fund/", list: "", label: "Bharat Ventures Opportunities Fund" },
   { url: "https://www.screener.in/people/153027/arnav-financial-services-private-limited/", list: "", label: "Arnav Financial Services" },
   { url: "https://www.screener.in/people/166040/aarthaif-growth-fund/", list: "", label: "AarthAIF Growth Fund" },
+  // Alpha Ideas 20-20 (Nov 2026) presenter: Kunal Sabnis, Nine Rivers Capital.
+  { url: "https://www.screener.in/people/104611/nine-rivers-capital-holdings-private-limited/", list: "", label: "Nine Rivers Capital" },
 ];
 
 function withDb<T>(fn: (db: Database.Database) => T): T {
