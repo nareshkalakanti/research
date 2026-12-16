@@ -513,6 +513,44 @@ function upsertRow(
   });
 }
 
+/**
+ * The industry (leaf) link on a company page: the Peer comparison card links
+ * "Broad Industry › Industry" (`<a href="/market/IN07/…/IN070205014/" title="Industry">`).
+ */
+export function parseCompanyIndustryPath(html: string): string | null {
+  for (const m of html.matchAll(/<a\s[^>]*>/gi)) {
+    const tag = m[0];
+    if (!/title="Industry"/i.test(tag)) continue;
+    const href = tag.match(/href="([^"]+)"/i)?.[1];
+    if (href && MARKET_PATH_RE.test(href)) return href.endsWith("/") ? href : `${href}/`;
+  }
+  return null;
+}
+
+/**
+ * A stock the market crawl has not mapped (listed after its leaf was crawled):
+ * save the industry from its own company page. The labels come from that leaf's
+ * row in screener_leaf, the same ones the crawl writes. A mapped stock is left as is.
+ */
+export function saveScreenerIndustryFromPage(key: string, html: string): boolean {
+  const ticker = resolveScreenerCompanyKey(key);
+  const path = parseCompanyIndustryPath(html);
+  if (!ticker || !path) return false;
+  return withDb((db) => {
+    if (db.prepare(`SELECT 1 FROM screener_industry WHERE ticker = ?`).get(ticker)) return false;
+    const leaf = db
+      .prepare(`SELECT sector, industry, sub_sector FROM screener_leaf WHERE market_path = ?`)
+      .get(path) as { sector: string | null; industry: string | null; sub_sector: string | null } | undefined;
+    if (!leaf?.sector || !leaf.industry || !leaf.sub_sector) return false;
+    db.prepare(
+      `INSERT INTO screener_industry (ticker, market_path, sector, industry, sub_sector, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(ticker) DO NOTHING`,
+    ).run(ticker, path, leaf.sector, leaf.industry, leaf.sub_sector, new Date().toISOString());
+    return true;
+  });
+}
+
 export function loadScreenerIndustryMap(): Map<
   string,
   ScreenerIndustryLabels & { market_path: string }

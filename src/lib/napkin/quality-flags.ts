@@ -93,6 +93,9 @@ export function annualPoints(dates: string[], vals: Array<number | null>): Array
   return pts.filter((p) => p.date.slice(5, 7) === main);
 }
 
+/** Largest change in equity capital (either way) a borrowed share count is carried across. */
+export const BV_CARRY_MAX = 1.25;
+
 /**
  * Book value per share by year: book value ÷ shares, with shares = net profit ÷
  * EPS for the same year. Screener's EPS is bonus/split-adjusted, so a bonus
@@ -119,13 +122,19 @@ export function bookValuePerShare(
     if (v == null) return null;
     const key = bs.dates[i]!.slice(0, 7);
     let sh = shares.get(key);
-    // Profit near zero: carry the nearest known year's shares by equity capital (same face value).
+    // No EPS that year (profit near zero, or a pre-listing year): carry the nearest known
+    // year's shares, scaled by equity capital. Only across a small change in equity
+    // capital: a bonus or split moves it with no shares sold (Gujarat Victory: ₹0.17 Cr →
+    // ₹67 Cr before its 2026 IPO made FY2023 book value ₹3,150 a share against ₹20 now).
+    // Across a bigger change the year has no figure rather than a wrong one.
     if (!sh && cap?.[i] != null && cap[i]! > 0) {
       let best: { gap: number; sh: number } | null = null;
       bs.dates.forEach((d, k) => {
         const s0 = shares.get(d.slice(0, 7));
         const c0 = cap[k];
         if (!s0 || c0 == null || c0 <= 0) return;
+        const r = cap[i]! / c0;
+        if (r > BV_CARRY_MAX || r < 1 / BV_CARRY_MAX) return;
         const gap = Math.abs(k - i);
         if (!best || gap < best.gap) best = { gap, sh: (s0 * cap[i]!) / c0 };
       });

@@ -344,6 +344,10 @@ export function fetchScreenerCompanyHtml(
   html
     .then((h) => import("./screener-cash-cycle").then((m) => m.saveCashCycleFromPage(ticker, h, opts?.consolidated !== false)))
     .catch(() => {});
+  // …and the stock's Screener industry when the market crawl has not mapped it (new listings).
+  html
+    .then((h) => import("./screener-industries").then((m) => m.saveScreenerIndustryFromPage(ticker, h)))
+    .catch(() => {});
   // A failed download is not kept: the next caller tries again.
   html.catch(() => {
     if (pageCache.get(key)?.html === html) pageCache.delete(key);

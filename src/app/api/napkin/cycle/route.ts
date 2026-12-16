@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildHeadwinds, buildIndustryCycle, CYCLE, WIND } from "@/lib/value-tools";
-import { loadScreenerIndustryMap } from "@/lib/screener-industries";
+import { fetchScreenerCompanyHtml, screenerPausedUntil } from "@/lib/screener-fetch";
+import { loadScreenerIndustryMap, saveScreenerIndustryFromPage } from "@/lib/screener-industries";
 import { rankRotationBoard } from "@/lib/sector-rotation-board";
 import { listRotationSectors } from "@/lib/sector-rotation";
 
@@ -18,6 +19,24 @@ function industryOf(ticker: string): { sector: string; industry: string } | null
   const sector = (row?.sector || "").trim();
   const leaf = (row?.sub_sector || "").trim() || (row?.industry || "").trim();
   return sector && leaf ? { sector, industry: leaf } : null;
+}
+
+/** Stocks whose Screener page was already read for a missing industry (once per server run). */
+const pageTried = new Set<string>();
+
+/**
+ * Not in the market crawl (listed after its industry page was crawled): read the industry
+ * from the stock's own Screener page and save it. Once per stock; not while Screener is paused.
+ */
+async function industryFromPage(ticker: string): Promise<{ sector: string; industry: string } | null> {
+  if (pageTried.has(ticker) || screenerPausedUntil()) return null;
+  pageTried.add(ticker);
+  try {
+    const html = await fetchScreenerCompanyHtml(ticker, { consolidated: true });
+    return saveScreenerIndustryFromPage(ticker, html) ? industryOf(ticker) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -49,7 +68,7 @@ export async function GET(req: NextRequest) {
   const ticker = (req.nextUrl.searchParams.get("ticker") || "").trim().toUpperCase();
   if (!ticker) return NextResponse.json({ ok: false, error: "Need ticker" }, { status: 400 });
   try {
-    const tax = industryOf(ticker);
+    const tax = industryOf(ticker) ?? (await industryFromPage(ticker));
     const [winds, cycle, trend] = await Promise.all([
       buildHeadwinds(),
       buildIndustryCycle(),

@@ -24,12 +24,19 @@ const bv = bookValuePerShare(
   { dates: ["2024-03-31", "2025-03-31", "2026-03-31"], book_value: [1000, 930, 600], equity_capital: [28, 28, 28] },
 );
 assert.ok(bv!.every((v) => v != null), JSON.stringify(bv));
-// Profit near zero: shares carried from the nearest year by equity capital.
+// Profit near zero: shares carried from the nearest year by equity capital…
 const bv2 = bookValuePerShare(
+  { dates: ["2025-03-31", "2026-03-31"], pat: [100, 0], eps: [10, 0] },
+  { dates: ["2025-03-31", "2026-03-31"], book_value: [500, 1000], equity_capital: [10, 11] },
+);
+assert.deepEqual(bv2, [50, 1000 / 11]);
+// …but not across a doubling of equity capital: a 1:1 bonus looks the same as an
+// issue in these figures (Gujarat Victory), so that year has no figure.
+const bv3 = bookValuePerShare(
   { dates: ["2025-03-31", "2026-03-31"], pat: [100, 0], eps: [10, 0] },
   { dates: ["2025-03-31", "2026-03-31"], book_value: [500, 1000], equity_capital: [10, 20] },
 );
-assert.deepEqual(bv2, [50, 50]);
+assert.deepEqual(bv3, [50, null]);
 
 // Peer median never includes the stock itself; needs 3 others.
 const ports = [{ t: "ADANIPORTS", v: 4.61 }, { t: "JSWINFRA", v: 7.53 }, { t: "GPPL", v: 3.54 }];

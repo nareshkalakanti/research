@@ -254,6 +254,67 @@ function fullYearBookValue(dates: string[] | undefined, values: Array<number | n
   return null;
 }
 
+/** Date (YYYY-MM-DD) of the year-end fullYearBookValue reads. */
+function fullYearBookDate(dates: string[] | undefined, values: Array<number | null> | undefined): string | null {
+  if (!dates?.length || !values?.length) return null;
+  const months = new Map<string, number>();
+  for (const d of dates) months.set(d.slice(5, 7), (months.get(d.slice(5, 7)) ?? 0) + 1);
+  const main = [...months].sort((x, y) => y[1] - x[1])[0]?.[0];
+  for (let i = dates.length - 1; i >= 0; i--) {
+    const v = values[i];
+    if (dates[i]!.slice(5, 7) === main && v != null && v > 0) return dates[i]!;
+  }
+  return null;
+}
+
+/** Post-IPO shares at most this many times the pre-IPO count (more: another share event, not trusted). */
+const IPO_SHARES_MAX = 3;
+
+export type IpoBook = { added: number; newShares: number; issue: number; listing: string };
+
+/**
+ * New money from an IPO that listed after the last full-year balance sheet: today's
+ * market cap already counts the new shares and the cash they raised, the book value
+ * does not yet (Gujarat Victory, listed Dec 2026 on a March 2026 book: P/B 8.0 on ₹136 Cr,
+ * 4.8 with the ~₹94 Cr raised). New shares = shares now (market cap ÷ price) − shares at
+ * the year-end (profit ÷ EPS); × issue price. Shares sold by existing holders (offer for
+ * sale) add no new shares, so they add nothing. Null when any figure is missing.
+ */
+export function ipoFreshBook(opts: {
+  bookDate: string | null;
+  listing: string | null;
+  issuePrice: number | null;
+  pat: number | null;
+  eps: number | null;
+  sharesNow: number | null;
+}): IpoBook | null {
+  const { bookDate, listing, issuePrice, pat, eps, sharesNow } = opts;
+  if (!bookDate || !listing || listing <= bookDate) return null;
+  if (!(issuePrice != null && issuePrice > 0 && sharesNow != null && sharesNow > 0)) return null;
+  if (!(pat != null && eps != null && pat > 0 && eps > 0)) return null;
+  const before = pat / eps;
+  const newShares = sharesNow - before;
+  if (!(newShares > 0) || sharesNow / before > IPO_SHARES_MAX) return null;
+  return { added: newShares * issuePrice, newShares, issue: issuePrice, listing };
+}
+
+/** Issue price and listing date saved by the IPO screens (strategy.db; NSE's past issues). */
+function savedIpoIssue(t: string): { price: number; listing: string } | null {
+  try {
+    const db = openSqliteNamed("strategy.db", { readonly: true, wal: true });
+    try {
+      const r = db.prepare(`SELECT issue_price, listing_date FROM ipo_issue_prices WHERE symbol = ?`).get(t.toUpperCase()) as
+        | { issue_price: number; listing_date: string }
+        | undefined;
+      return r && r.issue_price > 0 && /^\d{4}-\d{2}-\d{2}/.test(r.listing_date) ? { price: r.issue_price, listing: r.listing_date.slice(0, 10) } : null;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
 /** Latest full-year book value, sign included (zero / negative = negative equity). */
 function latestFullYearBookValue(dates: string[] | undefined, values: Array<number | null> | undefined): number | null {
   if (!dates?.length || !values?.length) return null;
@@ -934,7 +995,26 @@ async function scoreValuation(
   const last = <T,>(xs: Array<T | null> | undefined) => (xs ? [...xs].reverse().find((v) => v != null) ?? null : null);
   // Last full-year (March) book value — same as the Value page and the peer
   // medians; the newest column is often a half-year one (e.g. Sep).
-  const bv = bs ? fullYearBookValue(bs.dates, bs.book_value) : null;
+  const bvYear = bs ? fullYearBookValue(bs.dates, bs.book_value) : null;
+  // Listed after that year-end: add the IPO's new money (see ipoFreshBook).
+  const bookDate = bs ? fullYearBookDate(bs.dates, bs.book_value) : null;
+  const issue = bookDate ? savedIpoIssue(t) : null;
+  const plAt = pl && bookDate ? pl.dates.indexOf(bookDate) : -1;
+  const ipo =
+    bvYear != null && issue
+      ? ipoFreshBook({
+          bookDate,
+          listing: issue.listing,
+          issuePrice: issue.price,
+          pat: plAt >= 0 ? pl!.pat[plAt] ?? null : null,
+          eps: plAt >= 0 ? pl!.eps[plAt] ?? null : null,
+          sharesNow: mcap && price ? mcap / price : null,
+        })
+      : null;
+  const bv = bvYear != null ? bvYear + (ipo?.added ?? 0) : null;
+  const ipoNote = ipo
+    ? ` · book ₹${Math.round(bvYear!).toLocaleString("en-IN")} Cr (FY${bookDate!.slice(0, 4)}) + ₹${Math.round(ipo.added).toLocaleString("en-IN")} Cr IPO (${ipo.newShares.toFixed(2)} Cr new shares × ₹${ipo.issue}, listed ${ipo.listing})`
+    : "";
   const sales = last(pl?.revenue ?? annual?.sales);
   // +1 only strictly below: a tie scores 0, as in the reference (ZYDUSWELL P/B 2.45 vs 2.45 → 0).
   const band = (ratio: number) => (ratio < 1 ? 1 : ratio > VALN.expensive ? -1 : 0) as 1 | 0 | -1;
@@ -946,7 +1026,8 @@ async function scoreValuation(
   const spNote = (what: string) => `Screener peer median ${what}${sp?.n ? ` (${sp.n} cos)` : ""}${sp?.industry ? ` · ${sp.industry}` : ""}`;
   // P/B peers: Screener's own P/B vs its peer median; else our industry median.
   const pbMine = mcap && bv && bv > 0 ? mcap / bv : ctx.htPb.get(t) ?? null;
-  const pbUse = sp?.pb_own ?? pbMine;
+  // Screener's own P/B is on the pre-IPO book too: ours when the IPO money is added.
+  const pbUse = ipo ? pbMine : sp?.pb_own ?? pbMine;
   const bvNow = bs ? latestFullYearBookValue(bs.dates, bs.book_value) : null;
   // P/B: against the stock's own median P/B at its last 5 year-ends (the slide: buy
   // comfortably below the 5-year median, Tata Power 2020). Under 2 years: peer median.
@@ -1108,6 +1189,8 @@ async function scoreValuation(
       });
     }
   }
+  // Where the IPO money was added, the P/B and Graham notes say so.
+  if (ipoNote) for (const c of out) if ((c.id === "pb" || c.id === "graham") && c.points != null) c.note = `${c.note ?? ""}${ipoNote}`;
   return out;
 }
 
@@ -1135,8 +1218,10 @@ const scoreMemo = new Map<string, ScoreBundle>();
  * 2026-12-11: interest coverage back to > 5 (the red-flags slide).
  * 2026-12-11: P/B against its own 5-year median, P/CF added (valuation −6 … +7, total / 18).
  * 2026-12-11: cash rich from Screener only (no Yahoo fallback).
+ * 2026-12-16: book value per share not carried across a bonus / split (equity capital
+ * > 1.25× apart); P/B and Graham add the IPO's new money for listings after the last year-end.
  */
-const RULES_CHANGED_AT = Date.parse("2026-12-11T16:34:00Z");
+const RULES_CHANGED_AT = Date.parse("2026-12-16T06:15:00Z");
 
 /** stale: also return a saved score past its refresh time (pages show saved scores; only "Score now" refreshes). */
 function readDiskScore(ticker: string, stale = false): ScoreBundle | null {
