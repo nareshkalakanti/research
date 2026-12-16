@@ -2,6 +2,7 @@
 
 import { MmChart } from "@/components/MmChart";
 import { NapkinFold } from "@/components/napkin/NapkinFold";
+import { NapkinAnnouncements } from "@/components/napkin/NapkinAnnouncements";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { TickerSuggest, type TickerSuggestHit } from "@/components/TickerSuggest";
 import {
@@ -303,6 +304,10 @@ export function NapkinPanel() {
 
             {/* Napkin valuation (Napkin Factor, entry price, composite verdict, sensitivity): hidden on request, code kept. */}
             {SHOW_VALUATION ? <NapkinValuation key={data.ticker} data={data} /> : null}
+
+            <NapkinFold id="announcements" title="Announcements">
+              <NapkinAnnouncements key={data.ticker} ticker={data.ticker} />
+            </NapkinFold>
 
             <NapkinFold id="board" title="Board map">
             <div className="napkin-sheet-section napkin-board-map">
