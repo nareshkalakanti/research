@@ -112,6 +112,19 @@ type Member = {
 
 type Hit = { ticker: string; name: string; market?: string; source?: string };
 
+/** Value › Ranking legs and ranks, among the open sector's stocks. */
+type ValueRow = { t: string; sales3y: number; roce3y: number; pb: number | null; gR: number; rR: number; pR: number; total: number; rank: number };
+
+function valueTitle(v: ValueRow, of: number): string {
+  return [
+    `Value rank ${v.rank} of ${of} ranked stocks in this sector (score ${v.total}, lower is better)`,
+    `· Sales 3Y ${v.sales3y.toFixed(1)}% (#${v.gR})`,
+    `· ROCE 3Y ${v.roce3y.toFixed(1)}% (#${v.rR})`,
+    `· P/B ${v.pb != null ? v.pb.toFixed(2) : "negative equity"} (#${v.pR})`,
+    "Same method as Value › Ranking: rank on each, add the three ranks.",
+  ].join("\n");
+}
+
 function fmtPct(n: number | null): string {
   if (n == null || !Number.isFinite(n)) return "—";
   const sign = n > 0 ? "+" : "";
@@ -1745,14 +1758,32 @@ export function SectorRotationPanel() {
     () => sortedCards.reduce((sum, c) => sum + (c.n || 0), 0),
     [sortedCards],
   );
-  /** Members ranked by their return over the selected period (highest first). */
-  const byReturnMembers = useMemo(
-    () =>
-      [...(detail?.members ?? [])].sort(
-        (a, b) => (b.window_pct ?? -Infinity) - (a.window_pct ?? -Infinity),
-      ),
-    [detail?.members],
-  );
+  // Value ranking among the open sector's stocks (Sales 3Y, ROCE 3Y, P/B), from saved data.
+  const [drawerSort, setDrawerSort] = useState<"return" | "value">("return");
+  const [valueRank, setValueRank] = useState<{ id: string; of: number; by: Map<string, ValueRow> } | null>(null);
+  useEffect(() => {
+    if (!openId) return;
+    let live = true;
+    fetch(`/api/sector-rotation?id=${encodeURIComponent(openId)}&value=1`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j: { ok?: boolean; of?: number; rows?: ValueRow[] }) => {
+        if (live && j.ok) setValueRank({ id: openId, of: j.of ?? 0, by: new Map((j.rows ?? []).map((r) => [r.t, r])) });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [openId]);
+  const vals = valueRank?.id === openId ? valueRank : null;
+  /** Members ranked by return over the selected period (highest first), or by Value rank (unranked after, by return). */
+  const byReturnMembers = useMemo(() => {
+    const byReturn = (a: { window_pct: number | null }, b: { window_pct: number | null }) =>
+      (b.window_pct ?? -Infinity) - (a.window_pct ?? -Infinity);
+    const list = [...(detail?.members ?? [])];
+    if (drawerSort === "return" || !vals) return list.sort(byReturn);
+    const r = (m: { ticker: string }) => vals.by.get(m.ticker.toUpperCase())?.rank ?? Infinity;
+    return list.sort((a, b) => r(a) - r(b) || byReturn(a, b));
+  }, [detail?.members, drawerSort, vals]);
 
   const shownMembers = useMemo(() => {
     const needle = memberQ.trim().toLowerCase();
@@ -2387,6 +2418,22 @@ export function SectorRotationPanel() {
                   ? ` · ${(openCard.up ?? 0)} stocks up, ${(openCard.down ?? 0)} down`
                   : ""}
               </p>
+              <div className="div-drawer-sort">
+                <div className="rot-seg rot-seg--quiet" role="group" aria-label="Sort stocks">
+                  <button type="button" className={drawerSort === "return" ? "on" : ""} aria-pressed={drawerSort === "return"} onClick={() => setDrawerSort("return")}>
+                    Return
+                  </button>
+                  <button
+                    type="button"
+                    className={drawerSort === "value" ? "on" : ""}
+                    aria-pressed={drawerSort === "value"}
+                    onClick={() => setDrawerSort("value")}
+                    title={`Value rank, as on Value › Ranking: Sales 3Y, ROCE 3Y and P/B ranked among this sector's stocks, the three ranks added (lower is better)${vals && openCard ? `. ${vals.of} of ${openCard.n} stocks have all three` : ""}`}
+                  >
+                    Value
+                  </button>
+                </div>
+              </div>
               {detail && !memberQ.trim() && (drawerUnfiltered || shownMembers.length < byReturnMembers.length) ? (
                 <p className="rot-drawer-sub rot-drawer-filtered">
                   {drawerUnfiltered
@@ -2439,6 +2486,14 @@ export function SectorRotationPanel() {
                           >
                             NP
                           </a>
+                          {(() => {
+                            const v = vals?.by.get(m.ticker.toUpperCase());
+                            return v && vals ? (
+                              <span className="div-tail" title={valueTitle(v, vals.of)}>
+                                V{v.rank}/{vals.of}
+                              </span>
+                            ) : null;
+                          })()}
                         </span>
                       </div>
                       <MiniSpark pts={m.spark} />

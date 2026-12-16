@@ -88,6 +88,14 @@ export async function GET(req: NextRequest) {
       if (sp.get("list") === "1") {
         return NextResponse.json({ ok: true, id: sector.id, ...(await buildRotationList(sector, range)) });
       }
+      // Value ranking (as on Value › Ranking) among this sector's stocks: the Trends drawer's Value sort.
+      if (sp.get("value") === "1") {
+        const metrics = loadMetricsMap();
+        const tickers = sector.members.map((m) => m.ticker.toUpperCase());
+        const legs = valueLegsForTickers(tickers, new Map(tickers.map((t) => [t, metrics.get(t)?.market_cap_cr ?? null])));
+        const ranked = rankValueSet(tickers.map((t) => ({ t, ...legs.get(t)! })));
+        return NextResponse.json({ ok: true, of: ranked.length, rows: ranked });
+      }
       if (sp.get("members") === "1") {
         return NextResponse.json({
           ok: true,
