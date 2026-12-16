@@ -171,8 +171,7 @@ export function NapkinPortfolioEval({
             <table className="vx-table napkin-vx-table napkin-vx-table--eval7">
               <thead>
                 <tr className="napkin-eval-group-row">
-                  <th aria-hidden />
-                  <th colSpan={6} scope="colgroup" className="napkin-eval-group napkin-eval-group--eval">
+                  <th colSpan={7} scope="colgroup" className="napkin-eval-group">
                     Evaluation
                   </th>
                 </tr>
