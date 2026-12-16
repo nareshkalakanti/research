@@ -5,7 +5,6 @@ import {
 } from "../screener-annual";
 import { DILUTION_LIMIT, recoveryPeak } from "../value-legs-math";
 import { loadMetricsMap } from "../metrics";
-import { fetchCashDebt } from "../yfinance";
 import { fetchScreenerQuarterlyFundamentals } from "../screener-quarters";
 import { fetchScreenerShareholding } from "../screener-shareholding";
 import { EPS_PICK_LABEL, latestAnnualEpsPat, pickCurrentEps } from "./current-eps";
@@ -67,7 +66,7 @@ export type QualityFlags = {
   ticker: string;
   quality: QfCheck[];
   flags: QfCheck[];
-  /** Special situations: capex story and cash rich (pass = qualifies). */
+  /** Special situations: capex story and debt reduction (pass = qualifies). */
   special: QfCheck[];
   quality_passed: number;
   quality_scored: number;
@@ -331,8 +330,6 @@ export function buildQualityFlags(ticker: string): Promise<QualityFlags> {
 
 async function buildQualityFlagsRaw(ticker: string): Promise<QualityFlags> {
   const t = ticker.trim().toUpperCase();
-  // Yahoo cash / debt runs alongside the Screener reads.
-  const cashP = fetchCashDebt(t, loadMetricsMap().get(t)?.market ?? "NSE").catch(() => ({ cash_cr: null, debt_cr: null, symbol: null }));
   const [annual, pl, bs0, quarters] = await Promise.all([
     fetchScreenerAnnual(t).catch(() => null),
     fetchScreenerAnnualPl(t).catch(() => null),
@@ -500,7 +497,7 @@ async function buildQualityFlagsRaw(ticker: string): Promise<QualityFlags> {
     ticker: t,
     quality,
     flags,
-    special: await buildSpecial(t, bs, sh, cashP),
+    special: await buildSpecial(t, bs, pl, sh),
     quality_passed: scored.filter((q) => q.verdict === "pass").length,
     quality_scored: scored.length,
     red_flags: flags.filter((f) => f.verdict === "fail").length,
@@ -593,21 +590,21 @@ function buildPeg(
   };
 }
 
-// ---- Special situations: capex story, cash rich ----------------------------------------
+// ---- Special situations: capex story, debt reduction ------------------------------------
 
-export const SPECIAL = { capexX: 2, capexPromoter: 40, capexMcap: 150, cashPromoter: 45 } as const;
+/** debtCut: borrowings must fall at least this share over 2 years (or to zero). */
+export const SPECIAL = { capexX: 2, capexPromoter: 40, capexMcap: 150, debtCut: 0.5, debtPromoter: 40 } as const;
 
 async function buildSpecial(
   t: string,
   bs: Awaited<ReturnType<typeof fetchScreenerAnnualBs>> | null,
+  pl: Awaited<ReturnType<typeof fetchScreenerAnnualPl>> | null,
   sh: Awaited<ReturnType<typeof fetchScreenerShareholding>> | null,
-  cashP: Promise<{ cash_cr: number | null; debt_cr: number | null }>,
 ): Promise<QfCheck[]> {
   const out: QfCheck[] = [];
   const m = loadMetricsMap().get(t);
   const mcap = m?.market_cap_cr ?? null;
   const prom = sh ? [...sh.promoters].reverse().find((v) => v != null) ?? null : null;
-  const pledge = sh?.pledged_pct ?? null;
   const cr = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")} Cr`;
 
   // 1) Capex story: net block (and net block + CWIP) > 2× the year before or 2 years
@@ -684,49 +681,61 @@ async function buildSpecial(
     } else out.push({ id: "capex", label: "Capex story", rule: `net block > ${SPECIAL.capexX}× last year`, value: "—", verdict: "na", note: "No balance sheet" });
   }
 
-  // 2) Cash rich: cash − debt > market cap, promoter > 45%, pledge = 0.
-  // Yahoo cash first; else Screener BS cash & bank (same page as borrowings).
-  {
-    const cd = await cashP;
-    let bsForCash = bs;
-    // Only re-hit Screener when an older BS cache predates the cash field.
-    if (cd.cash_cr == null && bs && bs.cash === undefined) {
-      bsForCash = await fetchScreenerAnnualBs(t, { force: true }).catch(() => bs);
-    }
-    const bsCashPts = bsForCash?.cash?.length ? annualPoints(bsForCash.dates, bsForCash.cash) : [];
-    const bsCash = bsCashPts.at(-1)?.v ?? null;
-    const cashCr = cd.cash_cr ?? (bsCash != null && bsCash > 0 ? bsCash : null);
-    const cashSrc = cd.cash_cr != null ? "Yahoo" : bsCash != null && bsCash > 0 ? "Screener BS" : null;
-    const debt =
-      cd.debt_cr ??
-      (bsForCash ? [...bsForCash.borrowings].reverse().find((v) => v != null) ?? null : null) ??
-      (bs ? [...bs.borrowings].reverse().find((v) => v != null) ?? null : null);
-    if (cashCr == null || mcap == null) {
-      out.push({
-        id: "cash",
-        label: "Cash rich",
-        rule: `cash − debt > market cap · promoter > ${SPECIAL.cashPromoter}% · pledge 0%`,
-        value: "—",
-        verdict: "na",
-        note: "No cash figure (Yahoo / Screener BS)",
-      });
-    } else {
-      const net = cashCr - (debt ?? 0);
-      const ok = net > mcap && prom != null && prom > SPECIAL.cashPromoter && (pledge ?? 0) === 0;
-      out.push({
-        id: "cash",
-        label: "Cash rich",
-        rule: `cash − debt > market cap · promoter > ${SPECIAL.cashPromoter}% · pledge 0%`,
-        value: `${net >= 0 ? "" : "−"}${cr(Math.abs(net))} vs ${cr(mcap)}`,
-        verdict: ok ? "pass" : "fail",
-        conds: [
-          { label: "Cash − debt > market cap", value: `${cr(cashCr)} − ${cr(debt ?? 0)} = ${net >= 0 ? "" : "−"}${cr(Math.abs(net))} vs ${cr(mcap)}`, ok: net > mcap },
-          { label: `Promoter > ${SPECIAL.cashPromoter}%`, value: prom == null ? "—" : `${prom.toFixed(1)}%`, ok: prom == null ? null : prom > SPECIAL.cashPromoter },
-          { label: "Pledge = 0%", value: pledge == null ? "—" : `${pledge}%`, ok: pledge == null ? null : pledge === 0 },
-        ],
-        note: `cash ${cr(cashCr)} − debt ${cr(debt ?? 0)} · ${((net / mcap) * 100).toFixed(0)}% of mcap · promoter ${prom == null ? "—" : `${prom.toFixed(1)}%`} · pledge ${pledge == null ? "—" : `${pledge}%`} · ${cashSrc}`,
-      });
-    }
-  }
+  // 2) Debt reduction: borrowings down ≥ 50% over 2 years (or to zero) while operating
+  //    profit grew, promoter > 40%. Screener's yearly balance sheet and P&L.
+  out.push(debtReductionCheck(bs, pl, prom));
   return out;
+}
+
+/** Year-end figure two years before the latest, by year (not column count). */
+function twoYearsBack(pts: Array<{ date: string; v: number }>) {
+  const cur = pts.at(-1);
+  if (!cur) return null;
+  const y = Number(cur.date.slice(0, 4)) - 2;
+  const prev = pts.find((p) => Number(p.date.slice(0, 4)) === y);
+  return prev ? { cur, prev } : null;
+}
+
+export function debtReductionCheck(
+  bs: { dates: string[]; borrowings: Array<number | null> } | null | undefined,
+  pl: { dates: string[]; operating_profit: Array<number | null> } | null | undefined,
+  prom: number | null,
+): QfCheck {
+  const label = "Debt reduction";
+  const cut = Math.round(SPECIAL.debtCut * 100);
+  const rule = `borrowings down ≥ ${cut}% over 2 years (or to zero) · operating profit up · promoter > ${SPECIAL.debtPromoter}%`;
+  const cr = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")} Cr`;
+  const fy = (d: string) => `FY${d.slice(0, 4)}`;
+  const debt = bs ? twoYearsBack(annualPoints(bs.dates, bs.borrowings)) : null;
+  if (!debt) return { id: "debt", label, rule, value: "—", verdict: "na", note: "Not 2 years of borrowings on Screener" };
+  const { cur, prev } = debt;
+  if (!(prev.v > 0)) {
+    return { id: "debt", label, rule, value: `${cr(prev.v)} → ${cr(cur.v)}`, verdict: "fail", note: `No debt to reduce in ${fy(prev.date)}` };
+  }
+  const change = cur.v / prev.v - 1;
+  const debtOk = cur.v <= 0 || cur.v <= prev.v * (1 - SPECIAL.debtCut);
+  // Operating profit for the same two year-ends.
+  const op = pl ? annualPoints(pl.dates, pl.operating_profit) : [];
+  const opAt = (d: string) => op.find((p) => p.date.slice(0, 7) === d.slice(0, 7))?.v ?? null;
+  const op0 = opAt(prev.date);
+  const op1 = opAt(cur.date);
+  const opOk = op0 != null && op1 != null ? op1 > op0 : null;
+  const promOk = prom == null ? null : prom > SPECIAL.debtPromoter;
+  const pct = `${change >= 0 ? "+" : "−"}${Math.abs(Math.round(change * 100))}%`;
+  return {
+    id: "debt",
+    label,
+    rule,
+    value: `${cr(prev.v)} → ${cr(cur.v)} (${pct})`,
+    verdict: !debtOk ? "fail" : opOk === false || promOk === false ? "fail" : opOk == null || promOk == null ? "na" : "pass",
+    conds: [
+      { label: cur.v <= 0 ? "Borrowings down to zero" : `Borrowings down ≥ ${cut}% over 2 years`, value: `${cr(prev.v)} (${fy(prev.date)}) → ${cr(cur.v)} (${fy(cur.date)}) (${pct})`, ok: debtOk },
+      { label: "Operating profit up", value: op0 == null || op1 == null ? "—" : `${cr(op0)} → ${cr(op1)}`, ok: opOk },
+      { label: `Promoter > ${SPECIAL.debtPromoter}%`, value: prom == null ? "—" : `${prom.toFixed(1)}%`, ok: promOk },
+    ],
+    note:
+      `Borrowings ${cr(prev.v)} (${fy(prev.date)}) → ${cr(cur.v)} (${fy(cur.date)})` +
+      ` · operating profit ${op0 == null ? "—" : cr(op0)} → ${op1 == null ? "—" : cr(op1)}` +
+      ` · promoter ${prom == null ? "—" : `${prom.toFixed(1)}%`}`,
+  };
 }

@@ -17,7 +17,7 @@ import type { ExpandQuarterData } from "@/lib/use-expand-quarters";
  *   Momentum      /5   7 rules scaled to 5 — earnings/returns (not price)
  *   Quarters      /3   0–10 growth score scaled to 3 (overlaps Momentum → lighter)
  *   Red flags     /4   4 − penalties: pledge −2, interest cover −1, other income −1
- *   Special       +2   capex story / cash rich (bonus)
+ *   Special       +2   capex story / debt reduction (bonus)
  *   Tech          info only (moving averages, 52-week position) — not in the total
  *
  * Rating: Excellent ≥ 15 · Good 11–14 · Average 7–10 · Poor ≤ 6.
@@ -220,7 +220,7 @@ export function NapkinScorecard({
               <th className="num" title="Click for detail">Momentum</th>
               <th className="num" title="Click for detail">Quarters</th>
               <th className="num" title="4 minus penalties · click for flags">Red flags</th>
-              <th className="num" title="Capex story / cash rich (bonus)">Special</th>
+              <th className="num" title="Capex story / debt reduction (bonus)">Special</th>
               <th className="num">Tech</th>
               <th className="num">Total</th>
               <th>Final rating</th>

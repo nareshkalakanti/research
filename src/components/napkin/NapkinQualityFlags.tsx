@@ -87,7 +87,7 @@ export function NapkinQualityFlags({ ticker }: { ticker: string }) {
           </div>
           <div className="napkin-sheet-section">
             <h2 className="napkin-block-title">Special situations</h2>
-            <p className="qf-msg">Checking capex story and cash rich…</p>
+            <p className="qf-msg">Checking capex story and debt reduction…</p>
           </div>
         </>
       ) : null}
