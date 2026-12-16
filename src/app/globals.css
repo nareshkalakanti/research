@@ -18996,8 +18996,8 @@ html[data-theme="dark"] .napkin-eval-metric-cell b {
 }
 .napkin-px-chart-plot .napkin-px-ma--ema30 {
   stroke: var(--ink);
-  stroke-width: 1.8;
-  stroke-dasharray: 5 3;
+  stroke-width: 0.9;
+  stroke-dasharray: 4 3;
   opacity: 0.9;
 }
 .napkin-px-legend-item--ema30 {
@@ -19006,7 +19006,7 @@ html[data-theme="dark"] .napkin-eval-metric-cell b {
 }
 .napkin-px-legend-item--ema30::before {
   height: 0;
-  border-top: 2px dashed currentColor;
+  border-top: 1px dashed currentColor;
   background: none;
 }
 /* Hover: guide line, dot and a small price label. */
