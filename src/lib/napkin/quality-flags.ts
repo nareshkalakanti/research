@@ -32,6 +32,8 @@ export const QF_RULES = {
   pledge: 1,
   turnoverDrop: 10,
   coverage: 5,
+  /** Falling profit: this many latest results each below the same period a year before. */
+  fallingResults: 3,
 } as const;
 
 export type QfVerdict = "pass" | "fail" | "na";
@@ -488,6 +490,10 @@ async function buildQualityFlagsRaw(ticker: string): Promise<QualityFlags> {
     }
   }
 
+  // 9) Falling profit: the last results each below the same quarter (or half-year) a year
+  //    before, or profit turned into a loss. Compared year on year so seasons don't trip it.
+  flags.push(fallingProfitFlag(quarters ?? []));
+
   const yearNow = latestAnnualEpsPat(pl);
   const peg = buildPeg(t, pl?.dates.length ? pl.dates : annual?.dates ?? [], pl?.dates.length ? pl.eps : annual?.eps ?? [], quarters ?? [], yearNow);
 
@@ -503,6 +509,51 @@ async function buildQualityFlagsRaw(ticker: string): Promise<QualityFlags> {
     red_flags: flags.filter((f) => f.verdict === "fail").length,
     source: "Screener (consolidated)",
     as_of: pl?.dates.at(-1) ?? annual?.dates.at(-1) ?? null,
+  };
+}
+
+// ---- Falling profit ----------------------------------------------------------------------
+
+const monthKey = (iso: string) => Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7));
+const qLabel = (iso: string) =>
+  `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(iso.slice(5, 7)) - 1]} ${iso.slice(2, 4)}`;
+
+export function fallingProfitFlag(quarters: Array<{ date: string; netIncome?: number | null }>): QfCheck {
+  const n = QF_RULES.fallingResults;
+  const rule = `PAT not below a year before in ${n} results running · no turn to a loss`;
+  const base = { id: "falling_profit", label: "Falling profit", rule };
+  const pts = quarters
+    .filter((q) => q.netIncome != null && Number.isFinite(q.netIncome) && /^\d{4}-\d{2}/.test(q.date))
+    .map((q) => ({ date: q.date, m: monthKey(q.date), v: q.netIncome as number }))
+    .sort((a, b) => a.m - b.m);
+  const yearAgo = (m: number) => pts.find((p) => Math.abs(p.m - (m - 12)) <= 1) ?? null;
+  const pairs = pts
+    .slice(-n)
+    .map((p) => ({ now: p, ago: yearAgo(p.m) }))
+    .filter((x): x is { now: (typeof pts)[number]; ago: (typeof pts)[number] } => x.ago != null);
+  if (pairs.length < 1) return { ...base, value: "—", verdict: "na", note: "No results from a year before" };
+  // Screener quarterly profit is already in ₹ Cr.
+  const cr = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")} Cr`;
+  const fmt = (x: (typeof pairs)[number]) => `${qLabel(x.now.date)} ${cr(x.now.v)} vs ${cr(x.ago.v)}`;
+  const last = pairs[pairs.length - 1]!;
+  if (last.now.v < 0 && last.ago.v > 0)
+    return { ...base, value: "Turned to a loss", verdict: "fail", note: fmt(last) };
+  const down = pairs.length === n && pairs.every((x) => x.now.v < x.ago.v);
+  if (down) {
+    const pctDown = last.ago.v > 0 ? Math.round((1 - last.now.v / last.ago.v) * 100) : null;
+    return {
+      ...base,
+      value: `Down ${n} results running${pctDown != null && pctDown > 0 ? ` (latest −${pctDown}%)` : ""}`,
+      verdict: "fail",
+      note: pairs.map(fmt).join(" · "),
+    };
+  }
+  const fell = pairs.filter((x) => x.now.v < x.ago.v).length;
+  return {
+    ...base,
+    value: pairs.length < n ? `${fell} of ${pairs.length} down` : `${fell} of ${n} down`,
+    verdict: pairs.length < n && fell === pairs.length ? "na" : "pass",
+    note: pairs.map(fmt).join(" · "),
   };
 }
 

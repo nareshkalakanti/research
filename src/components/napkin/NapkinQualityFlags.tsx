@@ -83,7 +83,7 @@ export function NapkinQualityFlags({ ticker }: { ticker: string }) {
         <>
           <div className="napkin-sheet-section">
             <h2 className="napkin-block-title">Red flags</h2>
-            <p className="qf-msg">Checking pledge, turnover and interest cover…</p>
+            <p className="qf-msg">Checking pledge, turnover, interest cover and profit trend…</p>
           </div>
           <div className="napkin-sheet-section">
             <h2 className="napkin-block-title">Special situations</h2>

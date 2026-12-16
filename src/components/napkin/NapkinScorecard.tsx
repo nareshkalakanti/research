@@ -16,7 +16,7 @@ import type { ExpandQuarterData } from "@/lib/use-expand-quarters";
  *   Quality       /6   10/5/3-yr book value, EPS, sales CAGR, ROCE avg, promoter
  *   Momentum      /5   7 rules scaled to 5 — earnings/returns (not price)
  *   Quarters      /3   0–10 growth score scaled to 3 (overlaps Momentum → lighter)
- *   Red flags     /4   4 − penalties: pledge −2, interest cover −1, other income −1
+ *   Red flags     /4   4 − penalties: pledge −2, interest cover / other income / low promoter / falling profit −1 each
  *   Special       +2   capex story / debt reduction (bonus)
  *   Tech          info only (moving averages, 52-week position) — not in the total
  *
