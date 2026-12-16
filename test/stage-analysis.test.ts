@@ -35,7 +35,19 @@ assert.ok(r.weeks.slice(0, 29).every((w) => w.ma == null && w.stage == null), "n
   for (let i = 1; i <= 4; i++) c.push(c[c.length - 2]! * Math.pow(1.03, i));
   const x = stageAnalysis(series(c));
   assert.equal(x.current?.stage, 2);
+  assert.equal(x.current?.extended, false, "just back from a dip is not extended");
   assert.ok(!x.weeks.slice(-6).some((w) => w.stage === 3), "a single dip is not stage 3");
+}
+
+// Far above a rising average in Stage 2: extended.
+{
+  const c: number[] = [];
+  for (let i = 0; i < 40; i++) c.push(100 + wiggle(i));
+  for (let i = 1; i <= 30; i++) c.push(100 * Math.pow(1.03, i));
+  const x = stageAnalysis(series(c));
+  assert.equal(x.current?.stage, 2);
+  assert.ok((x.current?.vs_ma_pct ?? 0) > 25);
+  assert.equal(x.current?.extended, true);
 }
 
 // Under 30 weeks: no stage.

@@ -18910,6 +18910,7 @@ html[data-theme="dark"] .napkin-eval-metric-cell b {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #0f766e) 35%, transparent);
 }
 .napkin-px-chart-plot {
+  position: relative;
   min-height: 0;
   width: 100%;
   overflow: hidden; /* keep plot width stable across ranges (no axis overflow) */
@@ -18992,6 +18993,43 @@ html[data-theme="dark"] .napkin-eval-metric-cell b {
 }
 .napkin-px-legend-item--200 {
   color: #6b8cae;
+}
+.napkin-px-ma--ema30 {
+  stroke: var(--muted);
+  stroke-width: 1.1;
+}
+.napkin-px-legend-item--ema30 {
+  color: var(--muted);
+}
+/* Hover: guide line, dot and a small price label. */
+.napkin-px-hover-line {
+  stroke: color-mix(in srgb, var(--muted) 60%, transparent);
+  stroke-width: 0.75;
+  stroke-dasharray: 2 2;
+  pointer-events: none;
+}
+.napkin-px-hover-dot {
+  fill: currentColor;
+  stroke: var(--bg, #fff);
+  stroke-width: 1;
+  pointer-events: none;
+}
+.napkin-px-tip {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--card, #fff);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--muted) 30%, transparent);
+  font-family: var(--napkin-ui);
+  font-size: 0.7rem;
+  color: var(--muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.napkin-px-tip b {
+  color: var(--ink);
 }
 .napkin-px-legend-item--ghost {
   visibility: hidden;
@@ -26492,7 +26530,7 @@ html[data-theme="dark"] .pt-root {
 .nk-stage-now { margin: 0 0 10px; font-size: 13px; color: var(--muted); cursor: help; }
 .nk-stage-tag { color: var(--ink); }
 .nk-stage-tag--2 { color: var(--pos, #16a34a); }
-.nk-stage-tag--1, .nk-stage-tag--3, .nk-stage-tag--4 { color: var(--vx-red, #d6455d); }
+.nk-stage-tag--1, .nk-stage-tag--3, .nk-stage-tag--4, .nk-stage-tag--ext { color: var(--vx-red, #d6455d); }
 .nk-stage-svg { width: 100%; height: auto; display: block; }
 .nk-stage-ma { fill: none; stroke: var(--muted); stroke-width: 1.6; opacity: 0.8; }
 .nk-stage-band rect { stroke: none; }

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { StageResult, StageWeek } from "@/lib/stage-analysis";
 
-type Rules = { maWeeks: number; slopeWeeks: number; flatPct: number; confirmWeeks: number };
+type Rules = { maWeeks: number; slopeWeeks: number; flatPct: number; confirmWeeks: number; extendedPct: number };
 type Data = StageResult & { t: string; rules: Rules };
 
 const NAME: Record<number, string> = { 1: "Basing", 2: "Advancing", 3: "Topping", 4: "Declining" };
@@ -92,15 +92,16 @@ export function NapkinStageChart({ ticker, market }: { ticker: string; market?: 
   if (!ready) return <p className="napkin-holders-note">Loading weekly prices…</p>;
   const c = ready.current;
   const Rr = ready.rules;
-  const ruleText = `Weekly closes vs their ${Rr.maWeeks}-week average. Stage 2: average rising (over +${Rr.flatPct}% in ${Rr.slopeWeeks} weeks) and price above it. Stage 4: average falling and price below it. Otherwise a base: Stage 3 after an advance, Stage 1 after a decline. A new stage counts after ${Rr.confirmWeeks} weeks in a row.`;
+  const ruleText = `Weekly closes vs their ${Rr.maWeeks}-week average. Stage 2: average rising (over +${Rr.flatPct}% in ${Rr.slopeWeeks} weeks) and price above it. Stage 4: average falling and price below it. Otherwise a base: Stage 3 after an advance, Stage 1 after a decline. A new stage counts after ${Rr.confirmWeeks} weeks in a row. Extended late Stage 2: price more than ${Rr.extendedPct}% above the average; don't chase, wait for a pullback toward it.`;
+  const ext = c?.extended === true;
 
   return (
     <div className="nk-stage">
       <p className="nk-stage-now" title={ruleText}>
         {c ? (
           <>
-            <b className={`nk-stage-tag nk-stage-tag--${c.stage}`}>
-              {ACTION[c.stage]} · Stage {c.stage}
+            <b className={`nk-stage-tag nk-stage-tag--${ext ? "ext" : c.stage}`}>
+              {ext ? "Extended late Stage 2: don't chase, wait for a pullback" : `${ACTION[c.stage]} · Stage ${c.stage}`}
             </b>{" "}
             {NAME[c.stage].toLowerCase()} since {day(c.since)} ({c.weeks} week{c.weeks === 1 ? "" : "s"}) · {Rr.maWeeks}-week average {c.slope_pct > 0 ? "+" : ""}
             {c.slope_pct}% over {Rr.slopeWeeks} weeks · price {Math.abs(c.vs_ma_pct)}% {c.vs_ma_pct >= 0 ? "above" : "below"} it
@@ -146,7 +147,7 @@ export function NapkinStageChart({ ticker, market }: { ticker: string; market?: 
         </svg>
       ) : null}
       <p className="napkin-holders-note nk-stage-key">
-        Line: weekly close · grey: {Rr.maWeeks}-week average · green: buy (Stage 2) · red: don&apos;t buy (1 basing, 3 topping, 4 declining)
+        Line: weekly close · grey: {Rr.maWeeks}-week average · green: buy (Stage 2) · red: don&apos;t buy (1 basing, 3 topping, 4 declining, or Stage 2 over {Rr.extendedPct}% above the average)
       </p>
     </div>
   );

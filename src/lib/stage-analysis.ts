@@ -15,6 +15,8 @@ export const STAGE_RULES = {
   /** Rising above +flatPct, falling below −flatPct over slopeWeeks; flat between. */
   flatPct: 1,
   confirmWeeks: 2,
+  /** Stage 2 with the price more than this % above the average: extended, late Stage 2 (don't chase). */
+  extendedPct: 25,
 } as const;
 
 export type Stage = 1 | 2 | 3 | 4;
@@ -40,6 +42,8 @@ export type StageResult = {
     slope_pct: number;
     /** Latest close vs the average, %. */
     vs_ma_pct: number;
+    /** Stage 2 but the price is over extendedPct above the average. */
+    extended: boolean;
   } | null;
 };
 
@@ -123,6 +127,7 @@ export function stageAnalysis(daily: Bar[], R = STAGE_RULES): StageResult {
   if (!last || last.stage == null || last.ma == null) return { weeks, current: null };
   let from = n;
   while (from > 0 && weeks[from - 1]!.stage === last.stage) from--;
+  const vsMa = Math.round((last.close / last.ma - 1) * 1000) / 10;
   return {
     weeks,
     current: {
@@ -130,7 +135,8 @@ export function stageAnalysis(daily: Bar[], R = STAGE_RULES): StageResult {
       since: weeks[from]!.date,
       weeks: n - from + 1,
       slope_pct: Math.round(slope(n)! * 10) / 10,
-      vs_ma_pct: Math.round((last.close / last.ma - 1) * 1000) / 10,
+      vs_ma_pct: vsMa,
+      extended: last.stage === 2 && vsMa > R.extendedPct,
     },
   };
 }

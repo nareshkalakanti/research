@@ -109,6 +109,31 @@ function rollingMean(closes: number[], period: number): Array<number | null> {
   return out;
 }
 
+/** Exponential moving average, seeded with the simple average of the first `period` closes. */
+function ema(closes: number[], period: number): Array<number | null> {
+  const out: Array<number | null> = new Array(closes.length).fill(null);
+  if (closes.length < period) return out;
+  const k = 2 / (period + 1);
+  let e = closes.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  out[period - 1] = e;
+  for (let i = period; i < closes.length; i += 1) {
+    e = closes[i]! * k + e * (1 - k);
+    out[i] = e;
+  }
+  return out;
+}
+
+const EMA_WEEKS = 30;
+
+function fmtTipDate(iso: string): string {
+  const d = (iso || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${fmtAxisDate(d)} ${d.slice(0, 4)}` : d;
+}
+
+function fmtTipPx(n: number): string {
+  return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: n >= 100 ? 0 : 2, minimumFractionDigits: 0 })}`;
+}
+
 /** Monday-keyed weekly closes (last daily close in each week). */
 function toWeeklyCloses(points: Pt[]): Pt[] {
   if (points.length < 2) return points;
@@ -226,7 +251,8 @@ export function NapkinPeriodChart({
 }) {
   const [series, setSeries] = useState<Pt[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [range, setRange] = useState<RangeKey>("Daily");
+  const [range, setRange] = useState<RangeKey>("Weekly");
+  const [hover, setHover] = useState<number | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -276,6 +302,8 @@ export function NapkinPeriodChart({
     const showMa = range === "Daily";
     const ma50Full = showMa ? rollingMean(closes, 50) : closes.map(() => null);
     const ma200Full = showMa ? rollingMean(closes, 200) : closes.map(() => null);
+    // Weekly: 30-week EMA, warmed on all weeks before the plotted window.
+    const emaFull = range === "Weekly" ? ema(closes, EMA_WEEKS) : closes.map(() => null);
     const plotted = plotSeriesForRange(series, range);
     // Align MA slices to the plotted window inside `base`.
     let startIdx = Math.max(0, base.length - plotted.length);
@@ -290,16 +318,19 @@ export function NapkinPeriodChart({
     const rawClose = base.slice(startIdx).map((p) => p.close);
     const rawMa50 = ma50Full.slice(startIdx);
     const rawMa200 = ma200Full.slice(startIdx);
+    const rawEma = emaFull.slice(startIdx);
     const rawDates = base.slice(startIdx).map((p) => p.date);
     if (rawClose.length < 2) return null;
 
-    const idx = downsampleIndexed(rawClose.length, range === "Weekly" ? 160 : 140);
+    // Weekly keeps every week (up to 260) so hover shows each week's close.
+    const idx = downsampleIndexed(rawClose.length, range === "Weekly" ? 260 : 140);
     const close = idx.map((i) => rawClose[i]!);
     const ma50 = idx.map((i) => rawMa50[i] ?? null);
     const ma200 = idx.map((i) => rawMa200[i] ?? null);
+    const ema30 = idx.map((i) => rawEma[i] ?? null);
     const dates = idx.map((i) => rawDates[i]!);
 
-    const band = [...close, ...ma50, ...ma200].filter(
+    const band = [...close, ...ma50, ...ma200, ...ema30].filter(
       (v): v is number => v != null && Number.isFinite(v),
     );
     const lo0 = Math.min(...band);
@@ -345,6 +376,13 @@ export function NapkinPeriodChart({
       pathMa200: pathLine(ma200, lo, span, w, h, padL, padR, padT, padB),
       hasMa50: ma50.some((v) => v != null),
       hasMa200: ma200.some((v) => v != null),
+      pathEma: pathLine(ema30, lo, span, w, h, padL, padR, padT, padB),
+      hasEma: ema30.some((v) => v != null),
+      close,
+      ema30,
+      dates,
+      xAt: (i: number) => padL + (i / (close.length - 1)) * (w - padL - padR),
+      yAt: (v: number) => padT + innerH - ((v - lo) / span) * innerH,
       ticks: ticks.map((v) => ({
         v,
         y: padT + innerH - ((v - lo) / span) * innerH,
@@ -396,6 +434,15 @@ export function NapkinPeriodChart({
             role="img"
             aria-label={`Price chart ${range}`}
             className={lineUp ? "napkin-px-svg--up" : "napkin-px-svg--down"}
+            onMouseMove={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              if (!(r.width > 0)) return;
+              const sx = ((e.clientX - r.left) / r.width) * chart.w;
+              const f = (sx - chart.padL) / (chart.w - chart.padL - chart.padR);
+              const n = chart.close.length;
+              setHover(Math.max(0, Math.min(n - 1, Math.round(f * (n - 1)))));
+            }}
+            onMouseLeave={() => setHover(null)}
           >
             <defs>
               <linearGradient
@@ -436,7 +483,27 @@ export function NapkinPeriodChart({
             {chart.hasMa50 && chart.pathMa50 ? (
               <path className="napkin-px-ma napkin-px-ma--50" d={chart.pathMa50} fill="none" />
             ) : null}
+            {chart.hasEma && chart.pathEma ? (
+              <path className="napkin-px-ma napkin-px-ma--ema30" d={chart.pathEma} fill="none" />
+            ) : null}
             <path className="napkin-px-line" d={chart.path} fill="none" />
+            {hover != null && hover < chart.close.length ? (
+              <g>
+                <line
+                  className="napkin-px-hover-line"
+                  x1={chart.xAt(hover)}
+                  x2={chart.xAt(hover)}
+                  y1={chart.padT}
+                  y2={chart.h - chart.padB}
+                />
+                <circle
+                  className="napkin-px-hover-dot"
+                  cx={chart.xAt(hover)}
+                  cy={chart.yAt(chart.close[hover]!)}
+                  r={2.5}
+                />
+              </g>
+            ) : null}
             {chart.xLabs.map((x) => (
               <text
                 key={`${x.label}-${x.x}-${x.anchor}`}
@@ -452,14 +519,27 @@ export function NapkinPeriodChart({
         ) : (
           <p className="napkin-px-empty">{loading ? "Loading chart…" : "No price history yet."}</p>
         )}
+        {chart && hover != null && hover < chart.close.length ? (
+          <div
+            className="napkin-px-tip"
+            style={{
+              left: `${Math.min(88, Math.max(12, (chart.xAt(hover) / chart.w) * 100))}%`,
+            }}
+          >
+            {fmtTipDate(chart.dates[hover]!)} · <b>{fmtTipPx(chart.close[hover]!)}</b>
+            {chart.ema30[hover] != null ? ` · EMA ${EMA_WEEKS}: ${fmtTipPx(chart.ema30[hover]!)}` : ""}
+          </div>
+        ) : null}
         {/* Fixed legend slot so Daily (with MAs) does not change plot box height vs other ranges. */}
-        <div className="napkin-px-legend" aria-hidden={!chart?.hasMa50 && !chart?.hasMa200}>
-          {chart?.hasMa50 ? (
+        <div className="napkin-px-legend" aria-hidden={!chart?.hasMa50 && !chart?.hasMa200 && !chart?.hasEma}>
+          {chart?.hasEma ? null : chart?.hasMa50 ? (
             <span className="napkin-px-legend-item napkin-px-legend-item--50">MA 50</span>
           ) : (
             <span className="napkin-px-legend-item napkin-px-legend-item--ghost">MA 50</span>
           )}
-          {chart?.hasMa200 ? (
+          {chart?.hasEma ? (
+            <span className="napkin-px-legend-item napkin-px-legend-item--ema30">EMA {EMA_WEEKS} (weeks)</span>
+          ) : chart?.hasMa200 ? (
             <span className="napkin-px-legend-item napkin-px-legend-item--200">MA 200</span>
           ) : (
             <span className="napkin-px-legend-item napkin-px-legend-item--ghost">MA 200</span>
