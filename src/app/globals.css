@@ -18994,12 +18994,20 @@ html[data-theme="dark"] .napkin-eval-metric-cell b {
 .napkin-px-legend-item--200 {
   color: #6b8cae;
 }
-.napkin-px-ma--ema30 {
-  stroke: var(--muted);
-  stroke-width: 1.1;
+.napkin-px-chart-plot .napkin-px-ma--ema30 {
+  stroke: var(--ink);
+  stroke-width: 1.8;
+  stroke-dasharray: 5 3;
+  opacity: 0.9;
 }
 .napkin-px-legend-item--ema30 {
-  color: var(--muted);
+  color: var(--ink);
+  font-weight: 600;
+}
+.napkin-px-legend-item--ema30::before {
+  height: 0;
+  border-top: 2px dashed currentColor;
+  background: none;
 }
 /* Hover: guide line, dot and a small price label. */
 .napkin-px-hover-line {
