@@ -206,6 +206,24 @@ export function zaubaCorpSiteSearchUrl(companyName: string): string {
   return `https://www.zaubacorp.com/companysearchresults/${encodeURIComponent(clean(companyName))}`;
 }
 
+/**
+ * Zaubacorp company page: NAME-WITH-DASHES-CIN, the slug Zaubacorp itself uses
+ * (VAIDYA-SANE-AYURVED-LABORATORIES-LIMITED-L73100PN1999PLC013509). Without a CIN
+ * on file (Zaubacorp blocks server lookups) a Google search that lands on its page.
+ */
+export function zaubaUrl(name: string, cin: string | null | undefined): string {
+  const slug = clean(name)
+    .toUpperCase()
+    .replace(/&/g, " AND ")
+    .replace(/\bLTD\b\.?/g, "LIMITED")
+    .replace(/\bPVT\b\.?/g, "PRIVATE")
+    .replace(/[^A-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const c = String(cin || "").trim().toUpperCase();
+  if (/^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/.test(c)) return `https://www.zaubacorp.com/${slug}-${c}`;
+  return `https://www.google.com/search?q=${encodeURIComponent(`site:zaubacorp.com ${clean(name)}`)}`;
+}
+
 export type ResearchLinks = {
   web: string | null;
   sc: string;

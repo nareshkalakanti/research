@@ -1,4 +1,5 @@
 import { inactiveListingTickers } from "./listing-sync";
+import { zaubaUrl } from "./links";
 import { masterLabels } from "./stock-master";
 import {
   buildStock,
@@ -407,20 +408,7 @@ function addLabels(rows: MomStock[]): void {
   addZaubaLinks(rows);
 }
 
-/** Zaubacorp company URL: NAME-WITH-DASHES-CIN (the slug Zaubacorp itself uses). */
-export function zaubaUrl(name: string, cin: string | null | undefined): string {
-  const slug = name
-    .toUpperCase()
-    .replace(/&/g, " AND ")
-    .replace(/\bLTD\b\.?/g, "LIMITED")
-    .replace(/\bPVT\b\.?/g, "PRIVATE")
-    .replace(/[^A-Z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  const c = String(cin || "").trim().toUpperCase();
-  if (/^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/.test(c)) return `https://www.zaubacorp.com/${slug}-${c}`;
-  // No CIN on file: Zaubacorp blocks server lookups, so open a search that lands on its page.
-  return `https://www.google.com/search?q=${encodeURIComponent(`site:zaubacorp.com ${name}`)}`;
-}
+export { zaubaUrl };
 
 /** Board-not-known rows get a Zaubacorp link to check the directors by hand. */
 function addZaubaLinks(rows: MomStock[]): void {

@@ -17,6 +17,7 @@ export type AppTab =
   | "governance"
   | "governance-intel"
   | "board-filings"
+  | "missing-boards"
   | "research"
   | "watchlist"
   | "napkin"
@@ -112,6 +113,7 @@ export const APP_GROUPS: AppGroup[] = [
       { id: "dashboard", label: "Governance Map", view: { param: "d", value: null } },
       { id: "governance-intel", label: "Governance Intelligence" },
       { id: "board-filings", label: "Board filings" },
+      { id: "missing-boards", label: "Missing boards" },
     ],
   },
   {
@@ -158,7 +160,7 @@ export function groupOfTab(tab: AppTab, search?: string): AppGroup {
 }
 
 /** Hidden from top nav; opened from Dashboard and Napkin person / company links. */
-const HIDDEN_TABS: AppTab[] = ["governance", "governance-intel", "board-filings", "micro-highlow"];
+const HIDDEN_TABS: AppTab[] = ["governance", "governance-intel", "board-filings", "missing-boards", "micro-highlow"];
 
 export function tabFromParam(raw: string | null): AppTab {
   if (raw === "ht") return "scan";

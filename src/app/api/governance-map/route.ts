@@ -15,6 +15,7 @@ import {
   type GovCompanySeat,
 } from "@/lib/governance-map";
 import { isSqliteWalDamage } from "@/lib/sqlite-utils";
+import { loadMissingBoards, zaubaLinkFor } from "@/lib/missing-boards";
 import { mcapCapCode, pledgedDirectorScore, scoreCompanyBoard } from "@/lib/gov-score";
 import {
   boardIndependenceForTicker,
@@ -95,6 +96,7 @@ type View = "director" | "company" | "role" | "family" | "ungrouped" | "holdings
   | "group-mapping-company"
   | "group-mapping-group"
   | "group-mapping-preview"
+  | "missing-boards"
   | "tiny-capital-gap"
   | "tiny-capital-gap-detail"
   | "holdings-capital-gap"
@@ -602,7 +604,13 @@ async function buildGovernanceMapResponse(req: NextRequest) {
       view: "network",
       ticker: ticker || null,
       row,
+      // No board on file: a Zaubacorp link to look the directors up.
+      zauba_url: !row && ticker ? zaubaLinkFor(ticker) : null,
     });
+  }
+  if (view === "missing-boards") {
+    const rows = loadMissingBoards();
+    return NextResponse.json({ view: "missing-boards", total: rows.length, rows });
   }
   if (view === "company-network") {
     const result = loadCompanyNetwork({ q, page, pageSize, refresh });

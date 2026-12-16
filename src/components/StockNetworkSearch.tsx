@@ -58,6 +58,8 @@ export function StockNetworkSearch({
   const [row, setRow] = useState<Network | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** No board on file: Zaubacorp page (or a search landing on it) to look the directors up. */
+  const [zauba, setZauba] = useState<string | null>(null);
 
   const pick = useCallback(async (sym: string) => {
     const ticker = sym.trim().toUpperCase();
@@ -70,15 +72,19 @@ export function StockNetworkSearch({
     setFocus(ticker);
     setLoading(true);
     setError(null);
+    setZauba(null);
     try {
       const res = await fetch(
         `/api/governance-map?view=network&ticker=${encodeURIComponent(ticker)}`,
         { cache: "no-store" },
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as { row?: Network | null };
+      const json = (await res.json()) as { row?: Network | null; zauba_url?: string | null };
       setRow(json.row ?? null);
-      if (!json.row) setError("No board seats on file for this ticker.");
+      if (!json.row) {
+        setError("No board seats on file for this ticker.");
+        setZauba(json.zauba_url ?? null);
+      }
     } catch (e) {
       setRow(null);
       setError(e instanceof Error ? e.message : "Could not load network");
@@ -150,7 +156,19 @@ export function StockNetworkSearch({
       {loading ? (
         <Loading label="Loading directors and connected boards" variant="block" />
       ) : null}
-      {error ? <div className="table-meta">{error}</div> : null}
+      {error ? (
+        <div className="table-meta">
+          {error}
+          {zauba ? (
+            <>
+              {" "}
+              <a href={zauba} target="_blank" rel="noopener noreferrer" title="Look up the directors on Zaubacorp">
+                Board on Zaubacorp ↗
+              </a>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       {row ? (
         <article className="gov-card gov-family-card fam-stock-card">
           <header className="gov-family-head">
