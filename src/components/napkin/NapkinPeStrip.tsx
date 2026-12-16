@@ -7,6 +7,7 @@ import {
   FORWARD_PE_NM,
   formatPeDisplay,
   forwardPeClass,
+  epsYoy as epsYoyOf,
   forwardPeRunRate,
 } from "@/lib/valuation";
 
@@ -34,6 +35,8 @@ export function NapkinPeStrip({
   const fpeLoss = fpeNm && qEps.length > 0 && forwardPeRunRate(qEps, perYear) == null;
   const peMissing = !pe || pe === "N/A" || pe === "N/Ax";
   const peLoss = peMissing && ttmEps != null && ttmEps < 0;
+  const yoy = data.panel ? epsYoyOf(data.panel) : null;
+  const epsYoy = yoy?.growth ?? null;
 
   return (
     <div className="napkin-pe-strip" aria-busy={loading}>
@@ -65,6 +68,23 @@ export function NapkinPeStrip({
                 : fpeNm
                   ? "N/M"
                   : formatPeDisplay(fpe)}
+        </span>
+      </div>
+      <div
+        className="napkin-pe-stat"
+        title={
+          yoy?.latest && yoy.yearAgo
+            ? `EPS growth YoY: ${yoy.latest.label} ₹${yoy.latest.eps} vs ${yoy.yearAgo.label} ₹${yoy.yearAgo.eps}`
+            : yoy?.reason ?? undefined
+        }
+      >
+        <span className="napkin-pe-stat-label">EPS YoY</span>
+        <span
+          className={`napkin-pe-stat-num ${
+            epsYoy == null ? "fpe-na" : epsYoy >= 0 ? "fpe-good" : "fpe-bad"
+          }`}
+        >
+          {loading ? "…" : epsYoy == null ? "—" : `${epsYoy > 0 ? "+" : ""}${epsYoy.toFixed(1)}%`}
         </span>
       </div>
     </div>

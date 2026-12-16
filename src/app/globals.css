@@ -24276,6 +24276,12 @@ html[data-theme="light"] .vx-bar-track {
   background: rgba(142, 157, 192, 0.12);
   color: var(--vx-muted);
 }
+/* Napkin Score: weak pills (below half, or red flags raised) get a red ring for caution. */
+.vx-score.vx-score--caution {
+  box-shadow:
+    0 0 0 2px var(--bg, #fff),
+    0 0 0 3.5px var(--vx-red, #d6455d);
+}
 /* Napkin Evaluation: same capsule style, sized to match other Score pills. */
 .nsc-cell .vx-score--val {
   margin-top: 2px;

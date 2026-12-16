@@ -37,6 +37,8 @@ const capAt = (r: Rating, max: Rating): Rating => (ORDER.indexOf(r) > ORDER.inde
 
 /** Napkin /20 score pills (own maxima — not Portfolio F/M/V absolute tones). */
 const pr = (got: number, of: number) => (!of ? "na" : got < 0 ? "bad" : got / of >= 0.5 ? "good" : "mid");
+/** Below half (or flags raised): a red ring around the pill for caution. */
+const caution = (tone: string) => (tone === "mid" || tone === "bad" ? " vx-score--caution" : "");
 
 /** Each special situation as its own block with ✓ / ✗ conditions. */
 function SpecialPanel({ checks }: { checks: QualityFlags["special"] }) {
@@ -229,19 +231,19 @@ export function NapkinScorecard({
           <tbody>
             <tr>
               <td className="num">
-                <button type="button" className={`vx-score vx-score--${qPts == null ? "na" : pr(qPts, 6)}`} onClick={() => setOpen("quality")} title={quality ? `${quality.quality_passed}/${qScored} checks` : "Quality checks"}>
+                <button type="button" className={`vx-score vx-score--${qPts == null ? "na" : pr(qPts, 6)}${qPts == null ? "" : caution(pr(qPts, 6))}`} onClick={() => setOpen("quality")} title={quality ? `${quality.quality_passed}/${qScored} checks` : "Quality checks"}>
                   {qPts ?? "—"}
                   <small>/ 6</small>
                 </button>
               </td>
               <td className="num">
-                <button type="button" className={`vx-score vx-score--${mPts == null ? "na" : pr(mPts, 5)}`} onClick={() => setOpen("momentum")} title={sevenRule ? `${sevenRule.passed}/${sevenRule.rules.length} rules` : "Momentum rules"}>
+                <button type="button" className={`vx-score vx-score--${mPts == null ? "na" : pr(mPts, 5)}${mPts == null ? "" : caution(pr(mPts, 5))}`} onClick={() => setOpen("momentum")} title={sevenRule ? `${sevenRule.passed}/${sevenRule.rules.length} rules` : "Momentum rules"}>
                   {mPts ?? "—"}
                   <small>/ 5</small>
                 </button>
               </td>
               <td className="num">
-                <button type="button" className={`vx-score vx-score--${qrPts == null ? "na" : pr(qrPts, 3)}`} onClick={() => setOpen("quarters")} title={qrank ? `${qrank.score.toFixed(1)}/10 · ${qrank.band}` : "Quarters"}>
+                <button type="button" className={`vx-score vx-score--${qrPts == null ? "na" : pr(qrPts, 3)}${qrPts == null ? "" : caution(pr(qrPts, 3))}`} onClick={() => setOpen("quarters")} title={qrank ? `${qrank.score.toFixed(1)}/10 · ${qrank.band}` : "Quarters"}>
                   {qrPts ?? "—"}
                   <small>/ 3</small>
                 </button>
@@ -249,7 +251,7 @@ export function NapkinScorecard({
               <td className="num">
                 <button
                   type="button"
-                  className={`vx-score vx-score--${fPts == null ? "na" : raised === 0 ? "good" : raised === 1 ? "mid" : "bad"}`}
+                  className={`vx-score vx-score--${fPts == null ? "na" : raised === 0 ? "good" : raised === 1 ? "mid" : "bad"}${fPts != null && raised > 0 ? " vx-score--caution" : ""}`}
                   onClick={() => setOpen("flags")}
                   title={quality ? (raised ? `${raised} raised` : "clean") : "Red flags"}
                 >
@@ -266,7 +268,7 @@ export function NapkinScorecard({
               <td className="num">
                 <button
                   type="button"
-                  className={`vx-score vx-score--${maAbove == null ? "na" : pr(maAbove, maKnown || 4)}`}
+                  className={`vx-score vx-score--${maAbove == null ? "na" : pr(maAbove, maKnown || 4)}${maAbove == null ? "" : caution(pr(maAbove, maKnown || 4))}`}
                   onClick={() => setOpen("tech")}
                   title={fromHigh == null ? "Tech · not in the total" : `${fromHigh >= -0.5 ? "at" : `${Math.round(fromHigh)}% from`} 52W high · not in the total`}
                 >

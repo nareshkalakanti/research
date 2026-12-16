@@ -137,6 +137,39 @@ export function formatPeDisplay(pe: number | null | undefined): string {
 }
 
 /** Fwd PE colouring: lower is better. */
+export type EpsYoy = {
+  /** Latest result's EPS vs the same period a year before, %; null when either is missing or the year-ago is a loss. */
+  growth: number | null;
+  latest: { label: string; eps: number } | null;
+  yearAgo: { label: string; eps: number } | null;
+  /** Why there is no growth figure. */
+  reason: string | null;
+};
+
+/** EPS growth YoY: the latest result against the same quarter (or half-year) a year earlier. */
+export function epsYoy(panel: QuarterPanel): EpsYoy {
+  const row = panel.rows.find((r) => r.label === "EPS in Rs");
+  const perYear = epsPeriodsPerYear(panel.labels);
+  const none = (reason: string, extra: Partial<EpsYoy> = {}): EpsYoy => ({
+    growth: null,
+    latest: null,
+    yearAgo: null,
+    reason,
+    ...extra,
+  });
+  if (!row) return none("No EPS in the results");
+  let i = row.values.length - 1;
+  while (i >= 0 && (row.values[i] == null || !Number.isFinite(row.values[i]!))) i -= 1;
+  if (i < 0) return none("No EPS in the results");
+  const j = i - perYear;
+  const latest = { label: panel.labels[i] ?? "", eps: row.values[i]! };
+  const prev = j >= 0 ? row.values[j] : null;
+  if (prev == null || !Number.isFinite(prev)) return none("No result from a year before", { latest });
+  const yearAgo = { label: panel.labels[j] ?? "", eps: prev };
+  if (prev <= 0) return none("Year-ago result was a loss: no % growth from a loss", { latest, yearAgo });
+  return { growth: Math.round((latest.eps / prev - 1) * 1000) / 10, latest, yearAgo, reason: null };
+}
+
 export function forwardPeClass(pe: number | null | undefined): string {
   if (pe == null || !Number.isFinite(pe)) return "fpe-na";
   if (pe >= 500) return "fpe-bad";
