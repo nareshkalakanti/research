@@ -8,7 +8,8 @@ import {
   tradingSessionsForRange,
 } from "@/lib/sector-rotation-series";
 
-type Pt = { date: string; close: number };
+type Pt = { date: string; close: number; open?: number; high?: number; low?: number };
+type Candle = { date: string; open: number; high: number; low: number; close: number };
 type RangeKey = "Daily" | "Weekly" | "1M" | "6M" | "1Y" | "5Y";
 type CardKey = "1M" | "3M" | "6M" | "1Y";
 
@@ -30,7 +31,8 @@ function fmtPct(n: number | null): string {
 }
 
 function fmtAxisPx(n: number): string {
-  const digits = n >= 1000 ? 0 : n >= 100 ? 0 : 1;
+  // Whole rupees unless a fine step (₹2.5 on a ₹150 stock) needs the decimal.
+  const digits = Number.isInteger(n) || n >= 1000 ? 0 : n >= 100 ? 1 : 2;
   return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: digits })}`;
 }
 
@@ -124,6 +126,9 @@ function ema(closes: number[], period: number): Array<number | null> {
 }
 
 const EMA_WEEKS = 30;
+/** RS (Nifty 500, 52, 10): 52-week return of the stock vs the index, with a 10-week average. */
+const RS_WEEKS = 52;
+const RS_MA_WEEKS = 10;
 
 function fmtTipDate(iso: string): string {
   const d = (iso || "").slice(0, 10);
@@ -134,40 +139,90 @@ function fmtTipPx(n: number): string {
   return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: n >= 100 ? 0 : 2, minimumFractionDigits: 0 })}`;
 }
 
-/** Monday-keyed weekly closes (last daily close in each week). */
-function toWeeklyCloses(points: Pt[]): Pt[] {
-  if (points.length < 2) return points;
-  const map = new Map<string, Pt>();
-  for (const p of points) {
-    const d = new Date(`${p.date}T12:00:00Z`);
-    if (!Number.isFinite(d.getTime())) continue;
-    const day = d.getUTCDay(); // 0 Sun … 6 Sat
-    const sinceMon = day === 0 ? 6 : day - 1;
-    d.setUTCDate(d.getUTCDate() - sinceMon);
-    const key = d.toISOString().slice(0, 10);
-    map.set(key, { date: p.date, close: p.close });
+/** Daily candles; a bar without open/high/low opens at the prior close. */
+function toCandles(points: Pt[]): Candle[] {
+  const out: Candle[] = [];
+  for (let i = 0; i < points.length; i += 1) {
+    const p = points[i]!;
+    const prev = i > 0 ? points[i - 1]!.close : p.close;
+    const open = p.open != null && p.open > 0 ? p.open : prev;
+    const high = Math.max(p.high != null && p.high > 0 ? p.high : -Infinity, open, p.close);
+    const low = Math.min(p.low != null && p.low > 0 ? p.low : Infinity, open, p.close);
+    out.push({ date: p.date, open, high, low, close: p.close });
   }
-  return [...map.values()];
+  return out;
 }
 
-/** Build the series actually drawn for a range (enough bars for MAs to read). */
-function plotSeriesForRange(points: Pt[], range: RangeKey): Pt[] {
-  if (points.length < 2) return points;
-  if (range === "Daily") {
-    // ~1Y of daily bars — MA50 solid, MA200 mostly filled.
-    return points.slice(-Math.min(points.length, 252));
+/** Monday of the week for an ISO date (the week key). */
+function weekKey(iso: string): string | null {
+  const d = new Date(`${iso.slice(0, 10)}T12:00:00Z`);
+  if (!Number.isFinite(d.getTime())) return null;
+  const day = d.getUTCDay();
+  d.setUTCDate(d.getUTCDate() - (day === 0 ? 6 : day - 1));
+  return d.toISOString().slice(0, 10);
+}
+
+/** Last close in each week, keyed by Monday. */
+function weeklyCloseMap(points: Array<{ date: string; close: number }>): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const p of points) {
+    const k = weekKey(p.date);
+    if (k && p.close > 0) m.set(k, p.close);
   }
-  if (range === "Weekly") {
-    // Weekly aggregation over full history (up to ~5Y of weeks).
-    const weekly = toWeeklyCloses(points);
-    return weekly.slice(-Math.min(weekly.length, 260));
+  return m;
+}
+
+/**
+ * Weekly RS vs the index, by week key:
+ * RS = (stock / stock 52 weeks ago) ÷ (index / index 52 weeks ago) − 1, and its 10-week average.
+ */
+function weeklyRs(
+  stock: Pt[],
+  bench: Array<{ date: string; close: number }>,
+): Map<string, { rs: number; ma: number | null }> {
+  const s = weeklyCloseMap(stock);
+  const b = weeklyCloseMap(bench);
+  const keys = [...s.keys()].filter((k) => b.has(k)).sort();
+  const rs: Array<number | null> = keys.map((k, i) => {
+    if (i < RS_WEEKS) return null;
+    const k0 = keys[i - RS_WEEKS]!;
+    const sr = s.get(k)! / s.get(k0)!;
+    const br = b.get(k)! / b.get(k0)!;
+    return br > 0 ? sr / br - 1 : null;
+  });
+  const out = new Map<string, { rs: number; ma: number | null }>();
+  keys.forEach((k, i) => {
+    const v = rs[i];
+    if (v == null || !Number.isFinite(v)) return;
+    let ma: number | null = null;
+    if (i >= RS_MA_WEEKS - 1) {
+      const win = rs.slice(i - RS_MA_WEEKS + 1, i + 1);
+      if (win.every((x) => x != null)) ma = (win as number[]).reduce((a, c) => a + c, 0) / RS_MA_WEEKS;
+    }
+    out.set(k, { rs: v, ma });
+  });
+  return out;
+}
+
+/** Monday-keyed weekly candles: first open, highest high, lowest low, last close (dated on the last day). */
+function toWeeklyCandles(points: Pt[]): Candle[] {
+  const map = new Map<string, Candle>();
+  for (const c of toCandles(points)) {
+    const d = new Date(`${c.date}T12:00:00Z`);
+    if (!Number.isFinite(d.getTime())) continue;
+    const day = d.getUTCDay(); // 0 Sun … 6 Sat
+    d.setUTCDate(d.getUTCDate() - (day === 0 ? 6 : day - 1));
+    const key = d.toISOString().slice(0, 10);
+    const w = map.get(key);
+    if (!w) map.set(key, { ...c });
+    else {
+      w.date = c.date;
+      w.high = Math.max(w.high, c.high);
+      w.low = Math.min(w.low, c.low);
+      w.close = c.close;
+    }
   }
-  const tip = points[points.length - 1]!.date;
-  const start = rotationWindowStart(tip, range);
-  let i = idxOnOrBefore(points, start);
-  if (i < 0) i = 0;
-  if (points[i]!.date < start && i + 1 < points.length) i += 1;
-  return points.slice(i);
+  return [...map.values()];
 }
 
 /** Header %: session chips for Daily/Weekly; else first→last of plot window. */
@@ -175,68 +230,6 @@ function periodChangePct(full: Pt[], range: RangeKey): number | null {
   if (range === "Daily") return windowRetPct(full, "1D");
   if (range === "Weekly") return windowRetPct(full, "1W");
   return windowRetPct(full, range);
-}
-
-function downsampleIndexed(n: number, maxPts: number): number[] {
-  if (n <= maxPts) return Array.from({ length: n }, (_, i) => i);
-  const out: number[] = [];
-  const step = (n - 1) / (maxPts - 1);
-  for (let i = 0; i < maxPts; i += 1) out.push(Math.round(i * step));
-  return out;
-}
-
-function pathLine(
-  values: Array<number | null>,
-  lo: number,
-  span: number,
-  w: number,
-  h: number,
-  padL: number,
-  padR: number,
-  padT: number,
-  padB: number,
-): string {
-  const n = values.length;
-  if (n < 2) return "";
-  const innerW = w - padL - padR;
-  const innerH = h - padT - padB;
-  let d = "";
-  let penUp = true;
-  for (let i = 0; i < n; i += 1) {
-    const v = values[i];
-    if (v == null || !Number.isFinite(v)) {
-      penUp = true;
-      continue;
-    }
-    const x = padL + (i / (n - 1)) * innerW;
-    const y = padT + innerH - ((v - lo) / span) * innerH;
-    d += `${penUp ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`;
-    penUp = false;
-  }
-  return d;
-}
-
-/** Closed area under the close line (for soft fill). */
-function pathArea(
-  values: number[],
-  lo: number,
-  span: number,
-  w: number,
-  h: number,
-  padL: number,
-  padR: number,
-  padT: number,
-  padB: number,
-): string {
-  const n = values.length;
-  if (n < 2) return "";
-  const line = pathLine(values, lo, span, w, h, padL, padR, padT, padB);
-  if (!line) return "";
-  const innerW = w - padL - padR;
-  const baseY = padT + (h - padT - padB);
-  const x0 = padL;
-  const x1 = padL + innerW;
-  return `${line} L${x1.toFixed(1)} ${baseY.toFixed(1)} L${x0.toFixed(1)} ${baseY.toFixed(1)} Z`;
 }
 
 /**
@@ -250,6 +243,7 @@ export function NapkinPeriodChart({
   market?: string | null;
 }) {
   const [series, setSeries] = useState<Pt[] | null>(null);
+  const [bench, setBench] = useState<Array<{ date: string; close: number }> | null>(null);
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState<RangeKey>("Weekly");
   const [hover, setHover] = useState<number | null>(null);
@@ -267,9 +261,10 @@ export function NapkinPeriodChart({
     if (market?.trim()) q.set("market", market.trim());
     void fetch(`/api/quote-tape?${q}`, { signal: AbortSignal.timeout(60_000) })
       .then((r) => r.json())
-      .then((j: { ok?: boolean; tape?: { series?: Pt[] } }) => {
+      .then((j: { ok?: boolean; tape?: { series?: Pt[]; bench?: Array<{ date: string; close: number }> } }) => {
         if (!live) return;
         setSeries(j.ok && Array.isArray(j.tape?.series) ? j.tape!.series! : null);
+        setBench(j.ok && Array.isArray(j.tape?.bench) ? j.tape!.bench! : null);
       })
       .catch(() => {
         if (live) setSeries(null);
@@ -294,114 +289,237 @@ export function NapkinPeriodChart({
 
   const chart = useMemo(() => {
     if (!series || series.length < 2) return null;
-    // Warm MAs on the full daily (or weekly) series, then window for display.
-    const base =
-      range === "Weekly" ? toWeeklyCloses(series) : series;
+    // Weekly and 5Y draw weekly candles (5Y of daily candles is too thin to read).
+    const weekly = range === "Weekly" || range === "5Y";
+    const base = weekly ? toWeeklyCandles(series) : toCandles(series);
     if (base.length < 2) return null;
+    // Warm the averages on the full series, then window for display.
     const closes = base.map((p) => p.close);
     const showMa = range === "Daily";
     const ma50Full = showMa ? rollingMean(closes, 50) : closes.map(() => null);
     const ma200Full = showMa ? rollingMean(closes, 200) : closes.map(() => null);
-    // Weekly: 30-week EMA, warmed on all weeks before the plotted window.
     const emaFull = range === "Weekly" ? ema(closes, EMA_WEEKS) : closes.map(() => null);
-    const plotted = plotSeriesForRange(series, range);
-    // Align MA slices to the plotted window inside `base`.
-    let startIdx = Math.max(0, base.length - plotted.length);
-    if (range !== "Daily" && range !== "Weekly") {
-      const tipDate = plotted[0]?.date;
-      if (tipDate) {
-        const hit = base.findIndex((p) => p.date >= tipDate);
-        if (hit >= 0) startIdx = hit;
+
+    let startIdx = 0;
+    if (range === "Daily") startIdx = Math.max(0, base.length - 252);
+    else if (range === "Weekly") startIdx = Math.max(0, base.length - 260);
+    else {
+      const start = rotationWindowStart(base[base.length - 1]!.date, range);
+      const hit = base.findIndex((p) => p.date >= start);
+      startIdx = hit >= 0 ? hit : 0;
+    }
+    const candles = base.slice(startIdx);
+    if (candles.length < 2) return null;
+    // Close of the bar before each plotted bar (for the change % in the readout).
+    const prevClose = candles.map((_, i) => base[startIdx + i - 1]?.close ?? null);
+    const ma50 = ma50Full.slice(startIdx);
+    const ma200 = ma200Full.slice(startIdx);
+    const ema30 = emaFull.slice(startIdx);
+    const dates = candles.map((c) => c.date);
+
+    // ---- Layout: price pane, then RS pane (weekly views), then the date axis. Axis on the right.
+    const w = 720;
+    const padL = 6;
+    const padR = 54;
+    const innerW = w - padL - padR;
+    const priceTop = 8;
+    const priceH = 250;
+    const n = candles.length;
+    const slot = innerW / n;
+    const xAt = (i: number) => padL + (i + 0.5) * slot;
+    const bodyW = Math.max(0.6, Math.min(9, slot * 0.62));
+
+    // Log price scale (like the reference chart): equal % moves get equal height.
+    const band = [
+      ...candles.flatMap((c) => [c.high, c.low]),
+      ...ma50,
+      ...ma200,
+      ...ema30,
+    ].filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
+    const lo0 = Math.min(...band);
+    const hi0 = Math.max(...band);
+    const lLo0 = Math.log(lo0);
+    const lHi0 = Math.log(hi0);
+    const lPad = (lHi0 - lLo0) * 0.05 || 0.02;
+    const lLo = lLo0 - lPad;
+    const lSpan = lHi0 + lPad - lLo || 1;
+    const yAt = (v: number) => priceTop + priceH - ((Math.log(v) - lLo) / lSpan) * priceH;
+
+    // Price ticks, at least 26px apart. Wide ranges: 1 / 1.5 / 2 / 2.5 / 3 / 4 / 5 / 6 / 8 × 10^k (log steps);
+    // narrow ranges (1M, 6M): even round steps (e.g. every ₹10 or ₹25), about 5–8 of them.
+    const ticks: Array<{ v: number; y: number }> = [];
+    const pLo = Math.exp(lLo);
+    const pHi = Math.exp(lLo + lSpan);
+    const cands: number[] = [];
+    if (pHi / pLo > 2.2) {
+      for (let k = Math.floor(Math.log10(pLo)) - 1; k <= Math.ceil(Math.log10(pHi)); k += 1) {
+        for (const m of [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8]) cands.push(m * 10 ** k);
+      }
+    } else {
+      const raw = (pHi - pLo) / 8;
+      const mag = 10 ** Math.floor(Math.log10(raw));
+      const step = ([1, 2, 2.5, 5, 10].find((m) => m * mag >= raw) ?? 10) * mag;
+      for (let v = Math.ceil(pLo / step) * step; v <= pHi; v += step) cands.push(Math.round(v * 100) / 100);
+    }
+    for (const v of cands.sort((a, b) => b - a)) {
+      if (v < pLo || v > pHi) continue;
+      const y = yAt(v);
+      if (y < priceTop + 6 || y > priceTop + priceH - 4) continue;
+      if (ticks.length && Math.abs(ticks[ticks.length - 1]!.y - y) < 26) continue;
+      ticks.push({ v, y });
+    }
+
+    const line = (vals: Array<number | null>, y: (v: number) => number) => {
+      let d = "";
+      let penUp = true;
+      vals.forEach((v, i) => {
+        if (v == null || !Number.isFinite(v)) {
+          penUp = true;
+          return;
+        }
+        d += `${penUp ? "M" : "L"}${xAt(i).toFixed(1)} ${y(v).toFixed(1)}`;
+        penUp = false;
+      });
+      return d;
+    };
+    const bars = candles.map((c, i) => {
+      const top = yAt(Math.max(c.open, c.close));
+      const bot = yAt(Math.min(c.open, c.close));
+      return {
+        up: c.close >= c.open,
+        x: xAt(i),
+        yHigh: yAt(c.high),
+        yLow: yAt(c.low),
+        bodyY: top,
+        bodyH: Math.max(0.6, bot - top),
+      };
+    });
+
+    // ---- RS pane: weekly views only (the settings are in weeks).
+    let rs: {
+      vals: Array<number | null>;
+      top: number;
+      h: number;
+      y0: number;
+      path: string;
+      pathMa: string;
+      ticks: Array<{ v: number; y: number }>;
+    } | null = null;
+    let cursor = priceTop + priceH;
+    if (weekly && bench && bench.length > RS_WEEKS * 5) {
+      const map = weeklyRs(series, bench);
+      const vals = candles.map((c) => {
+        const k = weekKey(c.date);
+        return k ? (map.get(k)?.rs ?? null) : null;
+      });
+      const maVals = candles.map((c) => {
+        const k = weekKey(c.date);
+        return k ? (map.get(k)?.ma ?? null) : null;
+      });
+      if (vals.some((v) => v != null)) {
+        const top = cursor + 10;
+        const h = 86;
+        const inT = 16;
+        const inB = 6;
+        const nums = [...vals, ...maVals, 0].filter((v): v is number => v != null && Number.isFinite(v));
+        const rLo0 = Math.min(...nums);
+        const rHi0 = Math.max(...nums);
+        const rPad = (rHi0 - rLo0) * 0.08 || 0.1;
+        const rLo = rLo0 - rPad;
+        const rSpan = rHi0 + rPad - rLo || 1;
+        const ry = (v: number) => top + inT + (h - inT - inB) - ((v - rLo) / rSpan) * (h - inT - inB);
+        const tickVals = [rHi0, 0, rLo0].filter(
+          (v, i, a) => a.findIndex((x) => Math.abs(ry(x) - ry(v)) < 12) === i,
+        );
+        rs = {
+          vals,
+          top,
+          h,
+          y0: ry(0),
+          path: line(vals, ry),
+          pathMa: line(maVals, ry),
+          ticks: tickVals.map((v) => ({ v, y: ry(v) })),
+        };
+        cursor = top + h;
       }
     }
 
-    const rawClose = base.slice(startIdx).map((p) => p.close);
-    const rawMa50 = ma50Full.slice(startIdx);
-    const rawMa200 = ma200Full.slice(startIdx);
-    const rawEma = emaFull.slice(startIdx);
-    const rawDates = base.slice(startIdx).map((p) => p.date);
-    if (rawClose.length < 2) return null;
-
-    // Weekly keeps every week (up to 260) so hover shows each week's close.
-    const idx = downsampleIndexed(rawClose.length, range === "Weekly" ? 260 : 140);
-    const close = idx.map((i) => rawClose[i]!);
-    const ma50 = idx.map((i) => rawMa50[i] ?? null);
-    const ma200 = idx.map((i) => rawMa200[i] ?? null);
-    const ema30 = idx.map((i) => rawEma[i] ?? null);
-    const dates = idx.map((i) => rawDates[i]!);
-
-    const band = [...close, ...ma50, ...ma200, ...ema30].filter(
-      (v): v is number => v != null && Number.isFinite(v),
-    );
-    const lo0 = Math.min(...band);
-    const hi0 = Math.max(...band);
-    const pad = (hi0 - lo0) * 0.08 || 1;
-    const lo = lo0 - pad;
-    const hi = hi0 + pad;
-    const span = hi - lo || 1;
-    // Fixed canvas for every range — width must not jump when toggling Daily/Weekly/…
-    const w = 720;
-    const h = 188;
-    const padL = 32;
-    const padR = 16;
-    const padT = 10;
-    const padB = 26;
-    const innerH = h - padT - padB;
-    const ticks = [hi0, (lo0 + hi0) / 2, lo0];
-    const nLab = Math.min(5, dates.length);
-    const xLabs: Array<{ x: number; label: string; anchor: "start" | "middle" | "end" }> = [];
-    for (let i = 0; i < nLab; i += 1) {
-      const ix = Math.round((i / Math.max(nLab - 1, 1)) * (dates.length - 1));
-      const anchor = i === 0 ? "start" : i === nLab - 1 ? "end" : "middle";
-      xLabs.push({
-        x: padL + (ix / (dates.length - 1)) * (w - padL - padR),
-        label: fmtAxisDate(dates[ix]!),
-        anchor,
-      });
+    // ---- Date axis: years on long views, months on short ones.
+    const axisY = cursor + 14;
+    const h = cursor + 20;
+    const spanDays =
+      (Date.parse(`${dates[n - 1]}T12:00:00Z`) - Date.parse(`${dates[0]}T12:00:00Z`)) / 86_400_000;
+    const byYear = spanDays > 540;
+    // Short views (1M): a label at the start of each week, e.g. "24 Nov".
+    const byWeek = spanDays < 75;
+    const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const xLabs: Array<{ x: number; label: string }> = [];
+    for (let i = 1; i < n; i += 1) {
+      const a = dates[i - 1]!;
+      const b = dates[i]!;
+      const turn = byYear
+        ? a.slice(0, 4) !== b.slice(0, 4)
+        : byWeek
+          ? weekKey(a) !== weekKey(b)
+          : a.slice(0, 7) !== b.slice(0, 7);
+      if (!turn) continue;
+      const x = xAt(i);
+      if (x > w - padR - 14) continue;
+      if (xLabs.length && x - xLabs[xLabs.length - 1]!.x < 44) continue;
+      const label = byYear
+        ? b.slice(0, 4)
+        : byWeek
+          ? fmtAxisDate(b)
+          : b.slice(5, 7) === "01"
+          ? b.slice(0, 4)
+          : MON[Number(b.slice(5, 7)) - 1]!;
+      xLabs.push({ x, label });
     }
-    const plotRet =
-      close[0]! > 0
-        ? ((close[close.length - 1]! / close[0]! - 1) * 100)
-        : null;
+
+    const last = candles[n - 1]!;
     return {
       w,
       h,
       padL,
       padR,
-      padT,
-      padB,
-      path: pathLine(close, lo, span, w, h, padL, padR, padT, padB),
-      area: pathArea(close, lo, span, w, h, padL, padR, padT, padB),
-      pathMa50: pathLine(ma50, lo, span, w, h, padL, padR, padT, padB),
-      pathMa200: pathLine(ma200, lo, span, w, h, padL, padR, padT, padB),
+      priceTop,
+      priceBot: priceTop + priceH,
+      axisY,
+      slot,
+      bodyW,
+      bars,
+      candles,
+      prevClose,
+      pathMa50: line(ma50, yAt),
+      pathMa200: line(ma200, yAt),
       hasMa50: ma50.some((v) => v != null),
       hasMa200: ma200.some((v) => v != null),
-      pathEma: pathLine(ema30, lo, span, w, h, padL, padR, padT, padB),
+      pathEma: line(ema30, yAt),
       hasEma: ema30.some((v) => v != null),
-      close,
+      ma50,
+      ma200,
       ema30,
       dates,
-      xAt: (i: number) => padL + (i / (close.length - 1)) * (w - padL - padR),
-      yAt: (v: number) => padT + innerH - ((v - lo) / span) * innerH,
-      ticks: ticks.map((v) => ({
-        v,
-        y: padT + innerH - ((v - lo) / span) * innerH,
-      })),
+      xAt,
+      ticks,
+      lastY: yAt(last.close),
+      lastUp: prevClose[n - 1] == null ? last.close >= last.open : last.close >= prevClose[n - 1]!,
       xLabs,
-      plotRet,
-      maLabel: "day" as const,
+      weekly,
+      rs,
     };
-  }, [series, range]);
+  }, [series, bench, range]);
 
-  // Line colour follows the same signed % as the header (not a stuck default green).
-  const lineUp =
-    periodPct != null
-      ? periodPct >= 0
-      : chart?.plotRet != null
-        ? chart.plotRet >= 0
-        : true;
   const periodTone =
     periodPct == null ? "" : periodPct >= 0 ? " napkin-px-chg--up" : " napkin-px-chg--down";
+
+  // Readout (top-left): the hovered bar, else the latest.
+  const at = chart ? (hover != null && hover < chart.candles.length ? hover : chart.candles.length - 1) : -1;
+  const bar = chart && at >= 0 ? chart.candles[at]! : null;
+  const prev = chart && at >= 0 ? chart.prevClose[at] : null;
+  const barChg = bar && prev != null && prev > 0 ? (bar.close / prev - 1) * 100 : null;
+  const barTone = barChg == null ? "" : barChg >= 0 ? " napkin-px-chg--up" : " napkin-px-chg--down";
+  const rsNow = chart?.rs && at >= 0 ? chart.rs.vals[at] : null;
 
   return (
     <section className="napkin-px-chart" aria-label="Price change over period" aria-busy={loading}>
@@ -426,6 +544,48 @@ export function NapkinPeriodChart({
       </header>
 
       <div className="napkin-px-chart-plot">
+        {chart && bar ? (
+          <div className="napkin-px-read">
+            <div className="napkin-px-read-row">
+              <span className="napkin-px-read-date">
+                {chart.weekly ? "Week to " : ""}
+                {fmtTipDate(chart.dates[at]!)}
+              </span>
+              <span>
+                O <b className={barTone}>{fmtTipPx(bar.open)}</b>
+              </span>
+              <span>
+                H <b className={barTone}>{fmtTipPx(bar.high)}</b>
+              </span>
+              <span>
+                L <b className={barTone}>{fmtTipPx(bar.low)}</b>
+              </span>
+              <span>
+                C <b className={barTone}>{fmtTipPx(bar.close)}</b>
+              </span>
+              {barChg != null ? <b className={barTone}>{fmtPct(barChg)}</b> : null}
+            </div>
+            {chart.hasEma && chart.ema30[at] != null ? (
+              <div className="napkin-px-read-row napkin-px-read-ema">
+                EMA ({EMA_WEEKS}) <b>{fmtTipPx(chart.ema30[at]!)}</b>
+              </div>
+            ) : null}
+            {chart.hasMa50 || chart.hasMa200 ? (
+              <div className="napkin-px-read-row">
+                {chart.ma50[at] != null ? (
+                  <span className="napkin-px-read-ma50">
+                    MA 50 <b>{fmtTipPx(chart.ma50[at]!)}</b>
+                  </span>
+                ) : null}
+                {chart.ma200[at] != null ? (
+                  <span className="napkin-px-read-ma200">
+                    MA 200 <b>{fmtTipPx(chart.ma200[at]!)}</b>
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {chart ? (
           <svg
             viewBox={`0 0 ${chart.w} ${chart.h}`}
@@ -433,50 +593,46 @@ export function NapkinPeriodChart({
             preserveAspectRatio="xMidYMid meet"
             role="img"
             aria-label={`Price chart ${range}`}
-            className={lineUp ? "napkin-px-svg--up" : "napkin-px-svg--down"}
+            style={{ aspectRatio: `${chart.w} / ${chart.h}` }}
             onMouseMove={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               if (!(r.width > 0)) return;
               const sx = ((e.clientX - r.left) / r.width) * chart.w;
-              const f = (sx - chart.padL) / (chart.w - chart.padL - chart.padR);
-              const n = chart.close.length;
-              setHover(Math.max(0, Math.min(n - 1, Math.round(f * (n - 1)))));
+              const n = chart.candles.length;
+              setHover(Math.max(0, Math.min(n - 1, Math.floor((sx - chart.padL) / chart.slot))));
             }}
             onMouseLeave={() => setHover(null)}
           >
-            <defs>
-              <linearGradient
-                id={`napkin-px-fill-${lineUp ? "up" : "down"}`}
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="1"
-              >
-                <stop offset="0%" stopColor="currentColor" stopOpacity="0.22" />
-                <stop offset="100%" stopColor="currentColor" stopOpacity="0.02" />
-              </linearGradient>
-            </defs>
+            {/* Grid */}
             {chart.ticks.map((t) => (
-              <g key={`t-${t.v}`}>
-                <line
-                  className="napkin-px-guide"
-                  x1={chart.padL}
-                  x2={chart.w - chart.padR}
-                  y1={t.y}
-                  y2={t.y}
-                />
-                <text className="napkin-px-axis" x={chart.padL - 6} y={t.y + 3} textAnchor="end">
-                  {fmtAxisPx(t.v)}
-                </text>
-              </g>
+              <line key={`g-${t.v}`} className="napkin-px-guide" x1={chart.padL} x2={chart.w - chart.padR} y1={t.y} y2={t.y} />
             ))}
-            {chart.area ? (
-              <path
-                className="napkin-px-fill"
-                d={chart.area}
-                fill={`url(#napkin-px-fill-${lineUp ? "up" : "down"})`}
+            {chart.xLabs.map((x) => (
+              <line
+                key={`gx-${x.x}`}
+                className="napkin-px-guide"
+                x1={x.x}
+                x2={x.x}
+                y1={chart.priceTop}
+                y2={chart.axisY - 10}
               />
-            ) : null}
+            ))}
+
+            {/* Price pane */}
+            <g className="napkin-px-candles">
+              {chart.bars.map((b, i) => (
+                <g key={i} className={b.up ? "napkin-px-candle--up" : "napkin-px-candle--down"}>
+                  <line className="napkin-px-wick" x1={b.x} x2={b.x} y1={b.yHigh} y2={b.yLow} />
+                  <rect
+                    className="napkin-px-body"
+                    x={b.x - chart.bodyW / 2}
+                    y={b.bodyY}
+                    width={chart.bodyW}
+                    height={b.bodyH}
+                  />
+                </g>
+              ))}
+            </g>
             {chart.hasMa200 && chart.pathMa200 ? (
               <path className="napkin-px-ma napkin-px-ma--200" d={chart.pathMa200} fill="none" />
             ) : null}
@@ -486,65 +642,93 @@ export function NapkinPeriodChart({
             {chart.hasEma && chart.pathEma ? (
               <path className="napkin-px-ma napkin-px-ma--ema30" d={chart.pathEma} fill="none" />
             ) : null}
-            <path className="napkin-px-line" d={chart.path} fill="none" />
-            {hover != null && hover < chart.close.length ? (
+            <line
+              className="napkin-px-last-line"
+              x1={chart.padL}
+              x2={chart.w - chart.padR}
+              y1={chart.lastY}
+              y2={chart.lastY}
+            />
+            {chart.ticks.map((t) =>
+              Math.abs(t.y - chart.lastY) < 10 ? null : (
+                <text key={`t-${t.v}`} className="napkin-px-axis" x={chart.w - chart.padR + 6} y={t.y + 3}>
+                  {fmtAxisPx(t.v)}
+                </text>
+              ),
+            )}
+            <g className={chart.lastUp ? "napkin-px-last napkin-px-last--up" : "napkin-px-last napkin-px-last--down"}>
+              <rect x={chart.w - chart.padR + 2} y={chart.lastY - 7} width={chart.padR - 4} height={14} rx={2} />
+              <text x={chart.w - chart.padR + 6} y={chart.lastY + 3}>
+                {fmtAxisPx(chart.candles[chart.candles.length - 1]!.close)}
+              </text>
+            </g>
+
+            {/* RS pane */}
+            {chart.rs ? (
               <g>
+                <defs>
+                  <clipPath id="napkin-rs-above">
+                    <rect x={0} y={0} width={chart.w} height={chart.rs.y0} />
+                  </clipPath>
+                  <clipPath id="napkin-rs-below">
+                    <rect x={0} y={chart.rs.y0} width={chart.w} height={chart.h - chart.rs.y0} />
+                  </clipPath>
+                </defs>
                 <line
-                  className="napkin-px-hover-line"
-                  x1={chart.xAt(hover)}
-                  x2={chart.xAt(hover)}
-                  y1={chart.padT}
-                  y2={chart.h - chart.padB}
+                  className="napkin-rs-sep"
+                  x1={0}
+                  x2={chart.w}
+                  y1={chart.rs.top - 4}
+                  y2={chart.rs.top - 4}
                 />
-                <circle
-                  className="napkin-px-hover-dot"
-                  cx={chart.xAt(hover)}
-                  cy={chart.yAt(chart.close[hover]!)}
-                  r={2.5}
+                <text className="napkin-px-axis napkin-rs-title" x={chart.padL} y={chart.rs.top + 8}>
+                  <title>
+                    RS = (stock ÷ stock {RS_WEEKS} weeks ago) ÷ (Nifty 500 ÷ Nifty 500 {RS_WEEKS} weeks ago) − 1. Above
+                    0: beating the index over the last year. Grey line: {RS_MA_WEEKS}-week average.
+                  </title>
+                  RS (Nifty 500, {RS_WEEKS}, {RS_MA_WEEKS})
+                  {rsNow != null ? (
+                    <tspan className={rsNow >= 0 ? "napkin-rs-val--up" : "napkin-rs-val--down"}> {rsNow.toFixed(2)}</tspan>
+                  ) : null}
+                </text>
+                {chart.rs.ticks.map((t) => (
+                  <text key={`rs-${t.v}`} className="napkin-px-axis" x={chart.w - chart.padR + 6} y={t.y + 3}>
+                    {t.v.toFixed(2)}
+                  </text>
+                ))}
+                <line
+                  className="napkin-rs-zero"
+                  x1={chart.padL}
+                  x2={chart.w - chart.padR}
+                  y1={chart.rs.y0}
+                  y2={chart.rs.y0}
                 />
+                <path className="napkin-rs-ma" d={chart.rs.pathMa} fill="none" />
+                <path className="napkin-rs-line napkin-rs-line--up" d={chart.rs.path} fill="none" clipPath="url(#napkin-rs-above)" />
+                <path className="napkin-rs-line napkin-rs-line--down" d={chart.rs.path} fill="none" clipPath="url(#napkin-rs-below)" />
               </g>
             ) : null}
+
+            {/* Date axis */}
             {chart.xLabs.map((x) => (
-              <text
-                key={`${x.label}-${x.x}-${x.anchor}`}
-                className="napkin-px-axis napkin-px-axis--x"
-                x={x.x}
-                y={chart.h - 7}
-                textAnchor={x.anchor}
-              >
+              <text key={`${x.label}-${x.x}`} className="napkin-px-axis napkin-px-axis--x" x={x.x} y={chart.axisY} textAnchor="middle">
                 {x.label}
               </text>
             ))}
+
+            {hover != null && hover < chart.candles.length ? (
+              <line
+                className="napkin-px-hover-line"
+                x1={chart.xAt(hover)}
+                x2={chart.xAt(hover)}
+                y1={chart.priceTop}
+                y2={chart.axisY - 10}
+              />
+            ) : null}
           </svg>
         ) : (
           <p className="napkin-px-empty">{loading ? "Loading chart…" : "No price history yet."}</p>
         )}
-        {chart && hover != null && hover < chart.close.length ? (
-          <div
-            className="napkin-px-tip"
-            style={{
-              left: `${Math.min(88, Math.max(12, (chart.xAt(hover) / chart.w) * 100))}%`,
-            }}
-          >
-            {fmtTipDate(chart.dates[hover]!)} · <b>{fmtTipPx(chart.close[hover]!)}</b>
-            {chart.ema30[hover] != null ? ` · EMA ${EMA_WEEKS}: ${fmtTipPx(chart.ema30[hover]!)}` : ""}
-          </div>
-        ) : null}
-        {/* Fixed legend slot so Daily (with MAs) does not change plot box height vs other ranges. */}
-        <div className="napkin-px-legend" aria-hidden={!chart?.hasMa50 && !chart?.hasMa200 && !chart?.hasEma}>
-          {chart?.hasEma ? null : chart?.hasMa50 ? (
-            <span className="napkin-px-legend-item napkin-px-legend-item--50">MA 50</span>
-          ) : (
-            <span className="napkin-px-legend-item napkin-px-legend-item--ghost">MA 50</span>
-          )}
-          {chart?.hasEma ? (
-            <span className="napkin-px-legend-item napkin-px-legend-item--ema30">EMA {EMA_WEEKS} (weeks)</span>
-          ) : chart?.hasMa200 ? (
-            <span className="napkin-px-legend-item napkin-px-legend-item--200">MA 200</span>
-          ) : (
-            <span className="napkin-px-legend-item napkin-px-legend-item--ghost">MA 200</span>
-          )}
-        </div>
       </div>
 
       <div className="napkin-px-entries" role="list" aria-label="Returns over period">

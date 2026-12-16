@@ -18902,18 +18902,11 @@ html[data-theme="dark"] .napkin-eval-metric-cell b {
   width: 100%;
   max-width: 100%;
   height: auto;
-  aspect-ratio: 720 / 188;
   overflow: hidden;
 }
-.napkin-px-chart-plot svg.napkin-px-svg--up {
-  color: var(--mcs-up, #0f766e);
-}
-.napkin-px-chart-plot svg.napkin-px-svg--down {
-  color: var(--mcs-down, #b91c1c);
-}
 .napkin-px-guide {
-  stroke: color-mix(in srgb, var(--muted) 28%, transparent);
-  stroke-width: 1;
+  stroke: color-mix(in srgb, var(--muted) 14%, transparent);
+  stroke-width: 0.75;
 }
 .napkin-px-axis {
   fill: var(--muted);
@@ -18924,15 +18917,22 @@ html[data-theme="dark"] .napkin-eval-metric-cell b {
 .napkin-px-axis--x {
   font-size: 0.52rem;
 }
-.napkin-px-fill {
-  stroke: none;
-  pointer-events: none;
+/* Candles: green close ≥ open, red close < open */
+.napkin-px-candle--up {
+  color: var(--mcs-up, #0f766e);
 }
-.napkin-px-line {
+.napkin-px-candle--down {
+  color: var(--mcs-down, #b91c1c);
+}
+.napkin-px-wick {
   stroke: currentColor;
-  stroke-width: 1.25;
-  stroke-linejoin: round;
-  stroke-linecap: round;
+  stroke-width: 0.8;
+  shape-rendering: crispEdges;
+}
+.napkin-px-body {
+  fill: currentColor;
+  stroke: none;
+  shape-rendering: crispEdges;
 }
 .napkin-px-ma {
   fill: none;
@@ -18947,82 +18947,114 @@ html[data-theme="dark"] .napkin-eval-metric-cell b {
 .napkin-px-ma--200 {
   stroke: #6b8cae;
 }
-.napkin-px-legend {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 10px 14px;
-  margin-top: 4px;
-  min-height: 1rem;
+/* EMA 30 (weeks): solid light blue line */
+.napkin-px-chart-plot .napkin-px-ma--ema30 {
+  stroke: #60a5fa;
+  stroke-width: 1.3;
+  opacity: 1;
+}
+.napkin-px-read .napkin-px-read-ema b {
+  color: #60a5fa;
+}
+/* Readout in the chart's top-left: OHLC + change of the hovered (or latest) bar, then the averages */
+.napkin-px-read {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  display: grid;
+  gap: 2px;
   font-family: var(--napkin-ui);
   font-size: 0.68rem;
   color: var(--muted);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
 }
-.napkin-px-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.napkin-px-read-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 9px;
+  align-items: baseline;
 }
-.napkin-px-legend-item::before {
-  content: "";
-  width: 12px;
-  height: 2px;
-  border-radius: 1px;
-  background: currentColor;
-}
-.napkin-px-legend-item--50 {
-  color: #c4a35a;
-}
-.napkin-px-legend-item--200 {
-  color: #6b8cae;
-}
-.napkin-px-chart-plot .napkin-px-ma--ema30 {
-  stroke: var(--ink);
-  stroke-width: 0.9;
-  stroke-dasharray: 4 3;
-  opacity: 0.9;
-}
-.napkin-px-legend-item--ema30 {
+.napkin-px-read b {
   color: var(--ink);
   font-weight: 600;
 }
-.napkin-px-legend-item--ema30::before {
-  height: 0;
-  border-top: 1px dashed currentColor;
-  background: none;
+.napkin-px-read b.napkin-px-chg--up {
+  color: var(--mcs-up, #0f766e);
 }
-/* Hover: guide line, dot and a small price label. */
+.napkin-px-read b.napkin-px-chg--down {
+  color: var(--mcs-down, #b91c1c);
+}
+.napkin-px-read-date {
+  color: var(--ink);
+  font-weight: 600;
+}
+.napkin-px-read-ma50 b {
+  color: #c4a35a;
+}
+.napkin-px-read-ma200 b {
+  color: #6b8cae;
+}
+/* Last price: faint dotted line + tag on the right axis */
+.napkin-px-last-line {
+  stroke: color-mix(in srgb, var(--muted) 55%, transparent);
+  stroke-width: 0.6;
+  stroke-dasharray: 1.5 2.5;
+}
+.napkin-px-last--up rect {
+  fill: var(--mcs-up, #0f766e);
+}
+.napkin-px-last--down rect {
+  fill: var(--mcs-down, #b91c1c);
+}
+.napkin-px-last text {
+  fill: #fff;
+  font-family: var(--napkin-ui);
+  font-size: 0.56rem;
+  font-weight: 600;
+}
+/* Weekly RS vs Nifty 500 under the candle chart: green above 0, red below, grey 10-week average */
+.napkin-rs-sep {
+  stroke: color-mix(in srgb, var(--muted) 30%, transparent);
+  stroke-width: 1;
+}
+.napkin-rs-title {
+  font-size: 0.55rem;
+  cursor: help;
+}
+.napkin-rs-val--up {
+  fill: var(--mcs-up, #0f766e);
+  font-weight: 600;
+}
+.napkin-rs-val--down {
+  fill: var(--mcs-down, #b91c1c);
+  font-weight: 600;
+}
+.napkin-rs-zero {
+  stroke: color-mix(in srgb, var(--muted) 70%, transparent);
+  stroke-width: 0.75;
+  stroke-dasharray: 3 3;
+}
+.napkin-rs-line {
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.napkin-rs-line--up {
+  stroke: var(--mcs-up, #0f766e);
+}
+.napkin-rs-line--down {
+  stroke: var(--mcs-down, #b91c1c);
+}
+.napkin-rs-ma {
+  stroke: color-mix(in srgb, var(--muted) 75%, transparent);
+  stroke-width: 0.8;
+}
+/* Hover: guide line and a small OHLC label. */
 .napkin-px-hover-line {
   stroke: color-mix(in srgb, var(--muted) 60%, transparent);
   stroke-width: 0.75;
   stroke-dasharray: 2 2;
   pointer-events: none;
-}
-.napkin-px-hover-dot {
-  fill: currentColor;
-  stroke: var(--bg, #fff);
-  stroke-width: 1;
-  pointer-events: none;
-}
-.napkin-px-tip {
-  position: absolute;
-  top: 2px;
-  transform: translateX(-50%);
-  padding: 3px 7px;
-  border-radius: 6px;
-  background: var(--card, #fff);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--muted) 30%, transparent);
-  font-family: var(--napkin-ui);
-  font-size: 0.7rem;
-  color: var(--muted);
-  white-space: nowrap;
-  pointer-events: none;
-}
-.napkin-px-tip b {
-  color: var(--ink);
-}
-.napkin-px-legend-item--ghost {
-  visibility: hidden;
 }
 .napkin-px-empty {
   margin: 0;

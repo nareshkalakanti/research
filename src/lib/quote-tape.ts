@@ -2,7 +2,7 @@
  * Price tape for watchlist expand: SMA 20/50/100/200, 52-week range, PE, CAGR.
  * All figures from Yahoo daily bars / quote — no issuer hardcoding.
  */
-import { fetchDailyBars, fetchWeeklyBars } from "./ohlc";
+import { fetchDailyBars, fetchNifty500DailyBars, fetchWeeklyBars } from "./ohlc";
 import { rollingMean } from "./indicators";
 import { yfSymbolCandidates } from "./yfinance";
 import YahooFinance from "yahoo-finance2";
@@ -54,7 +54,9 @@ export type QuoteTape = {
    * Dated daily closes (up to ~5Y+) for Napkin period chart.
    * Only when loadQuoteTape(..., { series: true }).
    */
-  series?: Array<{ date: string; close: number }>;
+  series?: Array<{ date: string; close: number; open?: number; high?: number; low?: number }>;
+  /** Nifty 500 daily closes for the Napkin RS panel. Only with { series: true }. */
+  bench?: Array<{ date: string; close: number }>;
 };
 
 function lastMean(closes: number[], period: number): number | null {
@@ -146,13 +148,14 @@ export async function loadQuoteTape(
 
   // Period / 5Y chart needs a longer daily window than the SMA strip.
   const yearsBack = opts?.series ? 6 : opts?.chart ? 4 : 4;
-  const [bars, quote, weeklyBars] = await Promise.all([
+  const [bars, quote, weeklyBars, benchBars] = await Promise.all([
     fetchDailyBars(t, market, yearsBack),
     quoteLiveBits(t, market),
     // 200 weeks ≈ 3.9 years — fetch 5 for the prior-week checks.
     opts?.weekly
       ? fetchWeeklyBars(t, market, 5).catch(() => [])
       : Promise.resolve([]),
+    opts?.series ? fetchNifty500DailyBars(6).catch(() => []) : Promise.resolve([]),
   ]);
   const closes = bars.map((b) => b.close).filter((c) => Number.isFinite(c));
   const lastClose = closes.length ? round2(closes[closes.length - 1]!) : null;
@@ -262,14 +265,32 @@ export async function loadQuoteTape(
         const close = round2(b.close);
         const date = (b.date || "").slice(0, 10);
         if (close == null || !date) return null;
-        return { date, close };
+        // Open/high/low for the Napkin candle chart (left out when the source has none).
+        const open = round2(b.open);
+        const high = round2(b.high);
+        const low = round2(b.low);
+        return {
+          date,
+          close,
+          ...(open != null && open > 0 ? { open } : {}),
+          ...(high != null && high > 0 ? { high } : {}),
+          ...(low != null && low > 0 ? { low } : {}),
+        };
       })
-      .filter((p): p is { date: string; close: number } => !!p);
+      .filter((p): p is NonNullable<QuoteTape["series"]>[number] => !!p);
     // Tip the last bar with live last trade so Napkin charts move with the session.
     if (series.length && price != null && Number.isFinite(price) && price > 0) {
       const tip = series[series.length - 1]!;
       if (tip.close !== price) {
-        series = [...series.slice(0, -1), { date: tip.date, close: price }];
+        series = [
+          ...series.slice(0, -1),
+          {
+            ...tip,
+            close: price,
+            ...(tip.high != null ? { high: Math.max(tip.high, price) } : {}),
+            ...(tip.low != null ? { low: Math.min(tip.low, price) } : {}),
+          },
+        ];
       }
     }
   }
@@ -307,5 +328,12 @@ export async function loadQuoteTape(
     result_date,
     ...(chart ? { chart } : {}),
     ...(series ? { series } : {}),
+    ...(series && benchBars.length >= 60
+      ? {
+          bench: benchBars
+            .map((b) => ({ date: (b.date || "").slice(0, 10), close: round2(b.close) }))
+            .filter((b): b is { date: string; close: number } => !!b.date && b.close != null && b.close > 0),
+        }
+      : {}),
   };
 }
