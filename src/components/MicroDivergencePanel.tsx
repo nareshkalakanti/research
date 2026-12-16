@@ -6,7 +6,6 @@ import SectorDivergence, { rankSubs, RANGE_WORDS_SHORT, type Sector } from "@/co
 import { ReviewPlusButton, subscribeReviewMembership } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
 import { ROTATION_RANGES } from "@/lib/sector-rotation-series";
-import { MICRO_THEMES } from "@/lib/micro-themes";
 
 /**
  * Microcap › Sector Divergence: companies under ₹1,000 Cr, each sector's
@@ -49,7 +48,6 @@ function valueTitle(v: ValueRow, of: number): string {
 const MIN_N_OPTS = [1, 2, 3, 5, 10] as const;
 const CAP_KEY = "micro-monopolies:cap";
 const BOARD_KEY = "micro-monopolies:board";
-const THEME_KEY = "micro-monopolies:theme";
 type Board = "all" | "main" | "sme";
 const BOARDS: Array<{ id: Board; label: string; title: string }> = [
   { id: "all", label: "All", title: "Main board and SME" },
@@ -150,29 +148,11 @@ export function MicroDivergencePanel() {
       /* ignore */
     }
   };
-  const [theme, setThemeState] = useState("");
-  useEffect(() => {
-    try {
-      const t = window.localStorage.getItem(THEME_KEY) || "";
-      if (MICRO_THEMES.some((x) => x.id === t)) setThemeState(t);
-    } catch {
-      /* default */
-    }
-  }, []);
-  const setTheme = (t: string) => {
-    setThemeState(t);
-    try {
-      window.localStorage.setItem(THEME_KEY, t);
-    } catch {
-      /* ignore */
-    }
-  };
-  const themeObj = MICRO_THEMES.find((x) => x.id === theme) ?? null;
   const minCr = capNum(applied.min);
   const maxCr = capNum(applied.max);
-  // Market cap, board and theme, sent with every divergence and drawer request.
-  const capQs = `&minCap=${minCr}&maxCap=${maxCr}&board=${board}${themeObj ? `&theme=${themeObj.id}` : ""}`;
-  const filterWords = `${capWords(minCr, maxCr)}${board === "main" ? ", main board only" : board === "sme" ? ", SME only" : ""}${themeObj ? `, theme: ${themeObj.label}` : ""}`;
+  // Market cap and board, sent with every divergence and drawer request.
+  const capQs = `&minCap=${minCr}&maxCap=${maxCr}&board=${board}`;
+  const filterWords = `${capWords(minCr, maxCr)}${board === "main" ? ", main board only" : board === "sme" ? ", SME only" : ""}`;
   const [openId, setOpenId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [detailErr, setDetailErr] = useState("");
@@ -347,17 +327,6 @@ export function MicroDivergencePanel() {
               />
             </label>
           ))}
-          <label className="rot-min-n" title={themeObj ? `${themeObj.label}: ${themeObj.subs.join(", ")}` : "Samvat 2083 themes: keep only the theme's sub-sectors"}>
-            <span className="rot-min-n-label">Theme</span>
-            <select value={theme} onChange={(e) => setTheme(e.target.value)} aria-label="Theme">
-              <option value="">All</option>
-              {MICRO_THEMES.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </label>
           <label className="rot-min-n" title="Leave out sub-sectors with fewer stocks">
             <span className="rot-min-n-label">Min</span>
             <select value={minN} onChange={(e) => setMinN(Number(e.target.value))} aria-label="Minimum stocks per sub-sector">

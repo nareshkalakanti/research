@@ -41,7 +41,6 @@ import { fetchScreenerTopRatios } from "./screener-ratios";
 import { DATA_DIR } from "./sqlite-utils";
 import { loadScreenerIndustryMap } from "./screener-industries";
 import { loadStockscansIndustry } from "./stockscans";
-import { themeSubs } from "./micro-themes";
 import { fetchHtIvForTicker } from "./strategy/ht-fetch";
 import { rankIntrinsicValue } from "./strategy/ht-math";
 import { loadHtIvMap, upsertHtIvRows } from "./strategy/ht-store";
@@ -1807,14 +1806,12 @@ export async function buildDivergence(
   weight: RotationWeight = "equal",
   bandIn: McapBand = null,
   board: DivergenceBoard = "all",
-  theme: string | null = null,
 ): Promise<DivergenceSnap> {
   const band = divergenceBand(bandIn);
   const years = rotationFetchYears();
   const nifty = await niftyBarsOrThrow(years);
   const last = nifty[nifty.length - 1]?.date || "";
-  const subs = themeSubs(theme);
-  const key = `${board}|${subs ? theme : "all"}|${weight}|${band.min}|${band.max}|${last}`;
+  const key = `${board}|${weight}|${band.min}|${band.max}|${last}`;
   const hit = divergenceCache.get(key);
   if (hit && Date.now() - hit.at < RANK_TTL_MS) return hit;
   const running = divergenceInflight.get(key);
@@ -1822,7 +1819,7 @@ export async function buildDivergence(
   const job = (async (): Promise<DivergenceSnap> => {
     const metrics = loadMetricsMap();
     const { bySector, bySub, fromOf, filled } = screenerGroups(
-      (t, mk, sub) => (!subs || subs.has(sub)) && onBoard(mk, board) && inMcapBand(metrics.get(t)?.market_cap_cr, band),
+      (t, mk) => onBoard(mk, board) && inMcapBand(metrics.get(t)?.market_cap_cr, band),
     );
     const barsBy = new Map<string, Promise<Array<{ date: string; close: number }>>>();
     const closes = (m: SectorMember) => {
@@ -1982,15 +1979,13 @@ export function divergenceBasket(
   id: string,
   bandIn: McapBand = null,
   board: DivergenceBoard = "all",
-  theme: string | null = null,
 ): RotationSector | null {
-  const themed = themeSubs(theme);
   const band = divergenceBand(bandIn);
   const [sec, sub] = id.slice(DIVERGENCE_ID_PREFIX.length).split("|");
   if (!sec) return null;
   const metrics = loadMetricsMap();
   const { bySector, bySub } = screenerGroups(
-    (t, mk, s) => (!themed || themed.has(s)) && onBoard(mk, board) && inMcapBand(metrics.get(t)?.market_cap_cr, band),
+    (t, mk) => onBoard(mk, board) && inMcapBand(metrics.get(t)?.market_cap_cr, band),
   );
   const members = sub ? bySub.get(sec)?.get(sub) : bySector.get(sec);
   if (!members?.length) return null;

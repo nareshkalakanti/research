@@ -69,7 +69,7 @@ export async function GET(req: NextRequest) {
     if (id) {
       // Divergence groups take the page's range as their membership: the return is built from all of them.
       if (isDivergenceId(id)) {
-        const sector = divergenceBasket(id, band, parseDivergenceBoard(sp.get("board")), sp.get("theme"));
+        const sector = divergenceBasket(id, band, parseDivergenceBoard(sp.get("board")));
         if (!sector) return NextResponse.json({ error: "not found" }, { status: 404 });
         // Value ranking (as on Value › Ranking) among this basket's stocks only.
         if (sp.get("value") === "1") {
@@ -102,7 +102,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: true, subOf: Object.fromEntries(divergenceSubSectorIndex().subOf) });
     }
     if (sp.get("divergence") === "1") {
-      const d = await buildDivergence(weight, band, parseDivergenceBoard(sp.get("board")), sp.get("theme"));
+      const d = await buildDivergence(weight, band, parseDivergenceBoard(sp.get("board")));
       return NextResponse.json({ ok: true, as_of: d.as_of, sectors: d.sectors, filled: d.filled });
     }
     if (sp.get("upcycle") === "1") {
