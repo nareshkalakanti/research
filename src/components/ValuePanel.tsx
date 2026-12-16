@@ -67,6 +67,7 @@ type Wind = {
   ret3m: number | null;
   indicator: "FAVOUR" | "OUT" | "NEUTRAL" | "FEW";
   is_market?: boolean;
+  is_index?: boolean;
 };
 type Ranked = Stock & { gR: number; rR: number; pR: number; total: number; rank: number };
 /** Unranked: no Sales growth / ROCE / P/B yet — listed after the ranked ones. */
@@ -1055,6 +1056,7 @@ function IndustrySignalChips({ industry }: { industry: string }) {
 function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
   const source = useValueSource();
   const [rows, setRows] = useState<Wind[] | null>(null);
+  const [nifty500, setNifty500] = useState<Wind | null>(null);
   const [cycleBy, setCycleBy] = useState<Map<string, CycleRow>>(new Map());
   const [asOf, setAsOf] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -1076,11 +1078,12 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
           fetch(valueApi("kind=cycle", source), { cache: "no-store" }),
           fetch(valueApi("kind=market-score&industry=Full%20Market", source), { cache: "no-store" }),
         ]);
-        const wj = (await wRes.json()) as { ok?: boolean; error?: string; rows?: Wind[]; as_of?: string | null };
+        const wj = (await wRes.json()) as { ok?: boolean; error?: string; rows?: Wind[]; as_of?: string | null; nifty500?: Wind | null };
         const cj = (await cRes.json()) as { ok?: boolean; error?: string; rows?: CycleRow[] };
         if (!live) return;
         if (!wRes.ok || wj.ok === false) throw new Error(wj.error || `HTTP ${wRes.status}`);
         setRows(wj.rows ?? []);
+        setNifty500(wj.nifty500 ?? null);
         setAsOf(wj.as_of ?? null);
         const map = new Map<string, CycleRow>();
         if (cRes.ok && cj.ok !== false) {
@@ -1144,8 +1147,9 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
       })
       .sort((a, b) => b.score - a.score || b.n - a.n);
     const market = enriched.find((r) => r.is_market);
-    return market ? [market, ...industries] : industries;
-  }, [enriched, show, minN, picked]);
+    const idx = nifty500 ? { ...nifty500, cycleRow: null, signal: windSignal(nifty500.score, nifty500.n), outOfFavor: false } : null;
+    return [...(market ? [market] : []), ...(idx ? [idx] : []), ...industries];
+  }, [enriched, nifty500, show, minN, picked]);
 
   return (
     <>
@@ -1212,8 +1216,12 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
             const breadth = `${r.above} of ${r.n} above their 50-day average, ${r.below} below`;
             return (
               <Fragment key={r.industry}>
-                <div className={`vx-wind vx-wind--ind${r.is_market ? " vx-wind--market vx-wind--selected" : ""}`}>
-                  {r.is_market ? (
+                <div className={`vx-wind vx-wind--ind${r.is_market ? " vx-wind--market vx-wind--selected" : r.is_index ? " vx-wind--market" : ""}`}>
+                  {r.is_index ? (
+                    <span className="vx-wind-name vx-wind-name--market" title={`${r.n} Nifty 500 stocks with prices`}>
+                      {r.industry}
+                    </span>
+                  ) : r.is_market ? (
                     <button
                       type="button"
                       className="vx-wind-name vx-wind-name--market"
@@ -1234,7 +1242,7 @@ function WindsView({ onOpen }: { onOpen: (industry: string) => void }) {
                       <span aria-hidden>↗</span>
                     </button>
                   )}
-                  {r.is_market ? <span /> : <CycleTag row={r.cycleRow} />}
+                  {r.is_market || r.is_index ? <span /> : <CycleTag row={r.cycleRow} />}
                   <div className={`vx-wind-scorecol vx-wind-scorecol--${scoreTone}`} title={breadth}>
                     <span className="vx-meter vx-meter--left" aria-hidden>
                       <span className="vx-meter-mid" />

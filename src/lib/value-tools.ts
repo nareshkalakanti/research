@@ -13,6 +13,7 @@ import { loadStockscansIndustry } from "./stockscans";
 import { loadHtIvMap } from "./strategy/ht-store";
 import { isRightsOrPartlyPaid } from "./listing-name-match";
 import { runConcurrent } from "./scrape-pool";
+import { indexTickerSet } from "./nse-index-constituents";
 import {
   fillHtIvFromUpstox,
   isinForTicker,
@@ -474,6 +475,8 @@ export type WindRow = {
   indicator: WindIndicator;
   /** Universe-wide breadth row (always first when present). */
   is_market?: boolean;
+  /** Breadth of one index's stocks (Nifty 500), shown next to the Full Market row. */
+  is_index?: boolean;
 };
 
 export const WIND = {
@@ -541,7 +544,7 @@ export function clearValueCaches(): void {
 }
 
 /** Per industry source. */
-const windCache = new Map<IndustrySource, { at: number; data: { rows: WindRow[]; as_of: string | null } }>();
+const windCache = new Map<IndustrySource, { at: number; data: { rows: WindRow[]; as_of: string | null; nifty500: WindRow | null } }>();
 
 /** Market Score chart: display score is 1 + wind score so Neutral sits at 1.0. */
 export type MarketScoreSignal = "UPCYCLE" | "DOWNCYCLE" | "REVERSAL" | "NEUTRAL";
@@ -757,14 +760,18 @@ async function buildPricedList(): Promise<PricedList> {
  * average minus the share below it. +1 = every stock rising, −1 = every stock
  * falling. Uses the Rotation price cache (refreshed after each close).
  */
-export async function buildHeadwinds(opts?: { fresh?: boolean; source?: IndustrySource }): Promise<{ rows: WindRow[]; as_of: string | null }> {
+export async function buildHeadwinds(opts?: {
+  fresh?: boolean;
+  source?: IndustrySource;
+}): Promise<{ rows: WindRow[]; as_of: string | null; nifty500: WindRow | null }> {
   // Cached per price list, like the Market Score chart and the Industry cycle labels.
   const source = opts?.source ?? "screener";
   const priced = await pricedValueStocks(opts?.fresh, source);
   const hitW = windCache.get(source);
   if (!opts?.fresh && hitW && hitW.at === priced.at) return hitW.data;
   const asOf = priced.as_of;
-  const stats = priced.rows.map(({ industry, sector, bars }) => ({
+  const stats = priced.rows.map(({ t, industry, sector, bars }) => ({
+    t,
     industry,
     sector,
     up: bars[bars.length - 1]!.close > smaCalendar(bars, bars.length - 1)!,
@@ -817,7 +824,27 @@ export async function buildHeadwinds(opts?: { fresh?: boolean; source?: Industry
       is_market: true,
     });
   }
-  const data = { rows, as_of: asOf };
+  // Nifty 500 only: the Full Market counts every listed stock alike, so small and micro caps
+  // decide it; this row shows the bigger companies beside it.
+  const n500 = indexTickerSet("NIFTY_500");
+  const inIdx = stats.filter((s) => n500.has(s.t.toUpperCase()));
+  let nifty500: WindRow | null = null;
+  if (inIdx.length >= WIND.minStocks) {
+    const up = inIdx.filter((s) => s.up).length;
+    const score = Math.round(((2 * up - inIdx.length) / inIdx.length) * 10000) / 10000;
+    nifty500 = {
+      industry: "Nifty 500",
+      sector: null,
+      n: inIdx.length,
+      above: up,
+      below: inIdx.length - up,
+      score,
+      ret3m: median(inIdx.map((s) => s.ret3m).filter((x): x is number => x != null)),
+      indicator: windIndicator(score),
+      is_index: true,
+    };
+  }
+  const data = { rows, as_of: asOf, nifty500 };
   windCache.set(source, { at: priced.at, data });
   return data;
 }

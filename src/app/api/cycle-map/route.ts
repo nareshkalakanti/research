@@ -58,6 +58,7 @@ export async function GET() {
       as_of: winds.as_of,
       rules: { wind: WIND, cycle: CYCLE },
       market: market && { n: market.n, above: market.above, below: market.below, score: market.score },
+      nifty500: winds.nifty500 && { n: winds.nifty500.n, above: winds.nifty500.above, below: winds.nifty500.below, score: winds.nifty500.score },
       industries,
       trend: board
         ? { as_of: board.as_of, bench: { r1m: board.bench["1M"] ?? null, r3m: board.bench["3M"] ?? null, r1y: board.bench["1Y"] ?? null }, baskets }

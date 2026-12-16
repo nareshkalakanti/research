@@ -74,6 +74,7 @@ type Resp =
       as_of: string | null;
       rules: { wind: { favour: number; out: number; minStocks: number; smaDays: number } };
       market: { n: number; above: number; below: number; score: number } | null;
+      nifty500?: { n: number; above: number; below: number; score: number } | null;
       industries: Ind[];
       trend: { as_of: string | null; bench: { r1m: number | null; r3m: number | null; r1y: number | null }; baskets: Basket[] } | null;
     };
@@ -658,6 +659,8 @@ export function CycleMapPanel() {
   const m = data.market;
   const mScore = m ? 1 + m.score : null;
   const mSig = m ? (m.score >= band ? "up" : m.score <= -band ? "down" : "neu") : null;
+  const ix = data.nifty500 ?? null;
+  const ixSig: Signal | null = ix ? (ix.score >= band ? "up" : ix.score <= -band ? "down" : "neu") : null;
   const t = data.trend;
   const cols: Signal[] = ["down", "neu", "up"];
 
@@ -676,6 +679,15 @@ export function CycleMapPanel() {
             "—"
           )}{" "}
           {m ? `${m.above.toLocaleString("en-IN")} of ${m.n.toLocaleString("en-IN")} stocks above their 50-day average` : ""} ·{" "}
+          {ix && ixSig ? (
+            <>
+              <b>Nifty 500</b>:{" "}
+              <span className={`vx-pill vx-pill--signal-${ixSig}`}>
+                {SIGNAL[ixSig]} {(1 + ix.score).toFixed(2)}
+              </span>{" "}
+              {ix.above.toLocaleString("en-IN")} of {ix.n.toLocaleString("en-IN")} ·{" "}
+            </>
+          ) : null}
           <b>Industries</b> (3+ stocks): {view.counts.up} upcycle · {view.counts.neu} neutral · {view.counts.down} downcycle
           {data.as_of ? ` · as of ${data.as_of}` : ""}
         </p>
