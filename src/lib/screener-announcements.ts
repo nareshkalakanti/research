@@ -58,7 +58,8 @@ export async function screenerAnnouncements(ticker: string): Promise<{ items: An
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.data;
 
-  const page = await fetchScreenerCompanyHtml(key);
+  // Same page (and cache entry) as every other Napkin read: no second download of it.
+  const page = await fetchScreenerCompanyHtml(key, { consolidated: true });
   const recent = parseAnnouncements(page, "#company-announcements-tab");
   const id = announcementsCompanyId(page);
   let important: Omit<Announcement, "important">[] = [];

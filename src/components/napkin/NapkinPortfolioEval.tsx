@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { parseDisplayedPct } from "@/lib/napkin/format";
-import { NAPKIN_PERF } from "@/lib/napkin/performance";
+import { useNapkinGrowth } from "@/components/napkin/NapkinGrowthChecks";
+import type { NapkinResearch } from "@/lib/napkin/types";
+import type { QuarterPanel } from "@/lib/quarter-panel";
 import { checkBubbleTone, finalRatingTone, tablePillTone } from "@/lib/review-score-tone";
 
 /**
@@ -71,30 +72,31 @@ const FUND_MAX = 6;
 const MGMT_MAX = 5;
 const QUALITY_MAX = 11;
 
-function metricOk(v: string | null | undefined): string | null {
-  const t = (v || "").trim();
-  if (!t || t === "N/A") return null;
-  return t;
-}
-
 export function NapkinPortfolioEval({
   ticker,
-  ebitdaMarginLabel,
+  growth,
+  panel,
 }: {
   ticker: string;
-  /** EBITDA / OPM margin (Napkin financials). */
-  ebitdaMarginLabel?: string | null;
+  /** Napkin growth checks (shown as a bubble; not in the total). */
+  growth?: NapkinResearch["growth"];
+  panel?: QuarterPanel | null;
 }) {
   const t = ticker.trim().toUpperCase();
   const [row, setRow] = useState<EvalRow | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [drawer, setDrawer] = useState<DrawerKind | null>(null);
-  const ebitda = metricOk(ebitdaMarginLabel);
-  const showMetrics = !!ebitda;
-  /** High margin (same bar as Napkin performance screen). */
-  const ebitdaPct = parseDisplayedPct(ebitda ?? undefined);
-  const ebitdaHigh = ebitdaPct != null && ebitdaPct >= NAPKIN_PERF.ebitdaMarginMin;
+  const [growthOpen, setGrowthOpen] = useState(false);
+  const g = useNapkinGrowth(growth ?? null, panel ?? null);
+  // All pass: green · at least half: amber · fewer: red, with the caution ring.
+  const gTone = !g?.scored ? "na" : g.passed === g.scored ? "good" : g.passed * 2 >= g.scored ? "mid" : "bad";
+  useEffect(() => {
+    if (!growthOpen) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setGrowthOpen(false);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [growthOpen]);
 
   useEffect(() => {
     if (!t) return;
@@ -166,32 +168,18 @@ export function NapkinPortfolioEval({
       ) : (
         <>
           <div className="napkin-vx vx-scroll">
-            <table
-              className={`vx-table napkin-vx-table ${showMetrics ? "napkin-vx-table--eval7" : "napkin-vx-table--6"}`}
-            >
+            <table className="vx-table napkin-vx-table napkin-vx-table--eval7">
               <thead>
-                {showMetrics ? (
-                  <tr className="napkin-eval-group-row">
-                    <th aria-hidden />
-                    <th colSpan={6} scope="colgroup" className="napkin-eval-group napkin-eval-group--eval">
-                      Evaluation
-                    </th>
-                  </tr>
-                ) : (
-                  <tr className="napkin-eval-group-row">
-                    <th colSpan={6} scope="colgroup" className="napkin-eval-group napkin-eval-group--eval">
-                      Evaluation
-                    </th>
-                  </tr>
-                )}
+                <tr className="napkin-eval-group-row">
+                  <th aria-hidden />
+                  <th colSpan={6} scope="colgroup" className="napkin-eval-group napkin-eval-group--eval">
+                    Evaluation
+                  </th>
+                </tr>
                 <tr>
-                  {showMetrics ? (
-                    <>
-                      <th className="num napkin-eval-cx" title="EBITDA / operating margin">
-                        EBITDA Margin
-                      </th>
-                    </>
-                  ) : null}
+                  <th className="num napkin-eval-cx" title="Revenue YoY, PAT growth, EPS YoY, EPS 3Y · click for the checks · not in the total">
+                    Growth
+                  </th>
                   <th className="num" title="Click a score for the checklist">Fundamental score</th>
                   <th className="num" title="Click a score for the checklist">Management score</th>
                   <th className="num">Quality score</th>
@@ -202,28 +190,23 @@ export function NapkinPortfolioEval({
               </thead>
               <tbody>
                 <tr>
+                  <td className="num napkin-eval-cx">
+                    <button
+                      type="button"
+                      className={`vx-score vx-score--${gTone}${gTone === "bad" ? " vx-score--caution" : ""}`}
+                      onClick={() => g?.scored && setGrowthOpen(true)}
+                      title={g?.scored ? `${g.passed} of ${g.scored} growth checks pass · not in the total` : "No growth figures"}
+                    >
+                      {g?.scored ? g.passed : "—"}
+                      <small>/ {g?.scored || 4}</small>
+                    </button>
+                  </td>
                   {pending || !row ? (
-                    <td colSpan={showMetrics ? 7 : 6} className="vx-empty">
+                    <td colSpan={6} className="vx-empty">
                       Scoring…
                     </td>
                   ) : (
                     <>
-                      {showMetrics ? (
-                        <>
-                          <td
-                            className={`num napkin-eval-metric-cell napkin-eval-cx${ebitdaHigh ? " napkin-eval-metric-cell--high" : ebitdaPct != null ? " napkin-eval-metric-cell--low" : ""}`}
-                            title={
-                              ebitdaHigh
-                                ? `EBITDA margin ≥ ${(NAPKIN_PERF.ebitdaMarginMin * 100).toFixed(0)}% — elevated vs typical engineering`
-                                : ebitda
-                                  ? `EBITDA margin below ${(NAPKIN_PERF.ebitdaMarginMin * 100).toFixed(0)}%`
-                                  : undefined
-                            }
-                          >
-                            <b>{ebitda ?? "—"}</b>
-                          </td>
-                        </>
-                      ) : null}
                       <td className="num">
                         <button
                           type="button"
@@ -288,6 +271,42 @@ export function NapkinPortfolioEval({
           </div>
         </>
       )}
+
+      {growthOpen && g ? (
+        <div className="nsc-drawer-wrap" onClick={() => setGrowthOpen(false)}>
+          <aside className="nsc-drawer" role="dialog" aria-label="Growth checks" onClick={(e) => e.stopPropagation()}>
+            <header className="nsc-drawer-head">
+              <span>Growth checks</span>
+              <button type="button" aria-label="Close" onClick={() => setGrowthOpen(false)}>
+                ✕
+              </button>
+            </header>
+            <div className="vx-drawer-score">
+              <span>Passing</span>
+              <strong>
+                {g.passed}
+                <small> / {g.scored}</small>
+              </strong>
+            </div>
+            <span className="vx-label vx-drawer-k">Not in the total</span>
+            <ul className="vx-checks">
+              {g.checks.map((c) => (
+                <li key={c.id} title={c.threshold}>
+                  <div>
+                    <strong>{c.label}</strong>
+                    <span className="vx-hint">
+                      <b>{c.display}</b> · needs {c.threshold}
+                    </span>
+                  </div>
+                  <span className={`vx-pt vx-pt--${c.verdict === "pass" ? "yes" : c.verdict === "fail" ? "neg" : "na"}`}>
+                    {c.verdict === "pass" ? "✓" : c.verdict === "fail" ? "✗" : "n/a"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        </div>
+      ) : null}
 
       {drawer && row ? (
         <div className="nsc-drawer-wrap" onClick={() => setDrawer(null)}>

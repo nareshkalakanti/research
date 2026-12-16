@@ -9,6 +9,7 @@ import { useQualityFlags } from "@/components/napkin/NapkinQualityFlags";
 import { quarterRankFromPanel } from "@/lib/quarter-rank";
 import { sevenRuleFromPanel } from "@/lib/seven-rule-score";
 import type { ExpandQuarterData } from "@/lib/use-expand-quarters";
+import type { NapkinResearch } from "@/lib/napkin/types";
 
 export function NapkinCompanyContext({
   ticker,
@@ -17,7 +18,7 @@ export function NapkinCompanyContext({
   roe,
   roce,
   qtr,
-  ebitdaMarginLabel,
+  growth,
 }: {
   /** Quarter data loaded once by the panel (shared with the P/E strip). */
   qtr: ExpandQuarterData;
@@ -26,7 +27,8 @@ export function NapkinCompanyContext({
   price: number | null;
   roe?: number | null;
   roce?: number | null;
-  ebitdaMarginLabel?: string | null;
+  /** Napkin growth checks, for the Evaluation row's Growth bubble. */
+  growth?: NapkinResearch["growth"];
 }) {
   const market = (exchange || "").trim() || null;
   const sevenRule = useMemo(
@@ -64,7 +66,8 @@ export function NapkinCompanyContext({
 
       <NapkinPortfolioEval
         ticker={ticker}
-        ebitdaMarginLabel={ebitdaMarginLabel}
+        growth={growth}
+        panel={qtr.panel}
       />
     </>
   );

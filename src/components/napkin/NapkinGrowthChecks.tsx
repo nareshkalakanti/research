@@ -12,14 +12,9 @@ import type { QuarterPanel } from "@/lib/quarter-panel";
  * PAT uses the last 4 quarters vs the 4 before when the quarter panel has them;
  * otherwise the latest year vs the year before.
  */
-export function NapkinGrowthChecks({
-  growth,
-  panel,
-}: {
-  growth: NapkinResearch["growth"];
-  panel: QuarterPanel | null;
-}) {
-  const g = useMemo(() => {
+/** The four growth checks, with PAT from the last 4 quarters when the panel has them. */
+export function useNapkinGrowth(growth: NapkinResearch["growth"], panel: QuarterPanel | null) {
+  return useMemo(() => {
     if (!growth?.checks?.length) return null;
     const val = (id: string) => growth.checks.find((c) => c.id === id)?.value ?? null;
     const np = panel?.rows.find((r) => r.label === "Net Profit")?.values ?? null;
@@ -31,6 +26,16 @@ export function NapkinGrowthChecks({
       eps_cagr_3y: val("eps_cagr_3y"),
     });
   }, [growth, panel]);
+}
+
+export function NapkinGrowthChecks({
+  growth,
+  panel,
+}: {
+  growth: NapkinResearch["growth"];
+  panel: QuarterPanel | null;
+}) {
+  const g = useNapkinGrowth(growth, panel);
 
   if (!g) return <p className="qf-msg">No growth figures for this stock yet.</p>;
   const checks: QfCheck[] = g.checks.map((c) => ({

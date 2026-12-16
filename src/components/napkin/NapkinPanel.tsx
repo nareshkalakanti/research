@@ -265,7 +265,7 @@ export function NapkinPanel() {
               qtr={qtr}
               roe={parseDisplayedPct(napkinMetric(data.overview, "roe"))}
               roce={parseDisplayedPct(napkinMetric(data.overview, "roce"))}
-              ebitdaMarginLabel={napkinMetric(data.financials, "ebitda_m")}
+              growth={data.growth}
             />
 
             <NapkinFold id="growth-checks" title="Growth checks">

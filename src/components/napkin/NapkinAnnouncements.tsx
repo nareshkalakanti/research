@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Announcement } from "@/lib/screener-announcements";
 
 type Data = { t: string; items: Announcement[]; important_loaded: boolean };
@@ -17,8 +17,28 @@ export function NapkinAnnouncements({ ticker }: { ticker: string }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  // Load only once the section is near the screen: its Screener calls queue behind (and
+  // ahead of) the rest of Napkin's, so they wait until the reader scrolls down.
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState<string | null>(null);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || seen === ticker) return;
+    const io = new IntersectionObserver(
+      (es) => {
+        if (es.some((e) => e.isIntersecting)) {
+          setSeen(ticker);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "300px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ticker, seen]);
 
   useEffect(() => {
+    if (seen !== ticker) return;
     let live = true;
     setError(null);
     setAll(false);
@@ -33,13 +53,13 @@ export function NapkinAnnouncements({ ticker }: { ticker: string }) {
     return () => {
       live = false;
     };
-  }, [ticker]);
+  }, [ticker, seen]);
 
   const ready = data && data.t === ticker;
   const list = ready ? (all ? data.items : data.items.slice(0, SHOW)) : [];
 
   return (
-    <div className="napkin-sheet-section napkin-ann">
+    <div ref={boxRef} className="napkin-sheet-section napkin-ann">
       <div className="napkin-holders-head">
         <h2 className="napkin-block-title">Announcements</h2>
         <span className="napkin-holders-note">
