@@ -5,6 +5,7 @@ import { NapkinFold } from "@/components/napkin/NapkinFold";
 import { NapkinAnnouncements } from "@/components/napkin/NapkinAnnouncements";
 import { NapkinStageChart } from "@/components/napkin/NapkinStageChart";
 import { NapkinGrowthChecks } from "@/components/napkin/NapkinGrowthChecks";
+import { NapkinDinFill } from "@/components/napkin/NapkinDinFill";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { TickerSuggest, type TickerSuggestHit } from "@/components/TickerSuggest";
 import {
@@ -50,6 +51,8 @@ export function NapkinPanel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<NapkinResearch | null>(null);
+  /** Board map result for the open stock: drives the Fill directors card. */
+  const [boardInfo, setBoardInfo] = useState<{ t: string; has: boolean; zauba: string | null } | null>(null);
   const tickRef = useRef<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
@@ -332,6 +335,7 @@ export function NapkinPanel() {
               <StockNetworkSearch
                 hideSearch
                 initialTicker={data.ticker}
+                onBoard={(t, has, z) => setBoardInfo({ t, has, zauba: z })}
                 onOpenCompany={(t) => void run(t)}
                 onPerson={(id) =>
                   window.open(
@@ -341,6 +345,14 @@ export function NapkinPanel() {
                   )
                 }
               />
+              {boardInfo && boardInfo.t === data.ticker.toUpperCase() ? (
+                <NapkinDinFill
+                  ticker={data.ticker}
+                  name={data.name}
+                  zaubaHref={boardInfo.zauba}
+                  startOpen={!boardInfo.has}
+                />
+              ) : null}
             </div>
             </NapkinFold>
 

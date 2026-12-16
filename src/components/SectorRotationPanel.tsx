@@ -1759,7 +1759,7 @@ export function SectorRotationPanel() {
     [sortedCards],
   );
   // Value ranking among the open sector's stocks (Sales 3Y, ROCE 3Y, P/B), from saved data.
-  const [drawerSort, setDrawerSort] = useState<"return" | "value">("return");
+  const [drawerSort, setDrawerSort] = useState<"return" | "value">("value");
   const [valueRank, setValueRank] = useState<{ id: string; of: number; by: Map<string, ValueRow> } | null>(null);
   useEffect(() => {
     if (!openId) return;

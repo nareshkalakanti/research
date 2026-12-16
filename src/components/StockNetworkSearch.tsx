@@ -2,7 +2,7 @@
 
 import { StockLinks } from "@/components/StockLinks";
 import { Loading } from "@/components/Loading";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { FamilyGraph } from "@/components/FamilyGraph";
 import { BoxRefreshButton } from "@/components/RefreshButton";
 import { GOV_MAP_CHANGED } from "@/lib/gov-map-sync";
@@ -45,6 +45,7 @@ export function StockNetworkSearch({
   initialTicker,
   hideSearch = false,
   onOpenCompany,
+  onBoard,
 }: {
   onPerson: (personId: string, name: string) => void;
   initialTicker?: string | null;
@@ -52,7 +53,11 @@ export function StockNetworkSearch({
   hideSearch?: boolean;
   /** Override node / chip clicks (e.g. open that stock in Napkin). */
   onOpenCompany?: (ticker: string) => void;
+  /** After each load: whether the stock has board seats, and the Zaubacorp link when it has none. */
+  onBoard?: (ticker: string, hasBoard: boolean, zaubaUrl: string | null) => void;
 }) {
+  const onBoardRef = useRef(onBoard);
+  onBoardRef.current = onBoard;
   const [stockQ, setStockQ] = useState("");
   const [focus, setFocus] = useState<string | null>(null);
   const [row, setRow] = useState<Network | null>(null);
@@ -81,6 +86,7 @@ export function StockNetworkSearch({
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as { row?: Network | null; zauba_url?: string | null };
       setRow(json.row ?? null);
+      onBoardRef.current?.(ticker, !!json.row, json.row ? null : json.zauba_url ?? null);
       if (!json.row) {
         setError("No board seats on file for this ticker.");
         setZauba(json.zauba_url ?? null);

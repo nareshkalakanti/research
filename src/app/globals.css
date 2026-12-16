@@ -29543,3 +29543,134 @@ html[data-theme="light"] .vx-pcd .vx-filters .vx-field--pick .fb-multi-btn {
 }
 
 /* More › I-ROCE: filter row (industry, market cap range, I-ROCE above ROCE). */
+
+/* Napkin › Board map › Fill directors (Zaubacorp screenshot → DIN seats). */
+.ndf {
+  margin-top: 16px;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.22));
+  border-radius: 14px;
+  background: var(--card, transparent);
+}
+.ndf-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.ndf-title { margin: 0; font-size: 15px; font-weight: 650; color: var(--ink); }
+.ndf-sub { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+.ndf-sub b { color: var(--ink); font-weight: 600; }
+.ndf-zauba {
+  flex: none;
+  padding: 6px 12px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.3));
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ndf-zauba:hover { border-color: var(--ink); }
+.ndf-body { display: grid; grid-template-columns: minmax(220px, 0.9fr) 1.4fr; gap: 16px; align-items: start; }
+@media (max-width: 760px) { .ndf-body { grid-template-columns: 1fr; } }
+.ndf-well {
+  position: relative;
+  min-height: 170px;
+  padding: 16px;
+  border: 1.5px dashed color-mix(in srgb, var(--muted) 45%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--muted) 5%, transparent);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s, background 0.15s;
+}
+.ndf-well:hover, .ndf-well:focus, .ndf-well.is-drag {
+  border-color: var(--ink);
+  background: color-mix(in srgb, var(--muted) 9%, transparent);
+}
+.ndf-well:focus::after {
+  content: "Ready: press ⌘V";
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.ndf-well.has-img { padding: 8px; min-height: 0; }
+.ndf-well img { display: block; width: 100%; height: auto; max-height: 260px; object-fit: contain; border-radius: 8px; }
+.ndf-well.is-busy img { opacity: 0.45; }
+.ndf-steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 13px; color: var(--muted); }
+.ndf-steps li::marker { color: var(--ink); font-weight: 650; }
+.ndf-steps kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.35));
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--ink);
+}
+.ndf-busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.ndf-file { align-self: flex-start; margin-top: 12px; font-size: 12px; font-weight: 600; color: var(--muted); text-decoration: underline; cursor: pointer; }
+.ndf-well.has-img .ndf-file { margin: 8px 0 0 4px; }
+.ndf-review { min-width: 0; }
+.ndf-empty { margin: 0; padding: 14px 0; font-size: 13px; color: var(--muted); }
+.ndf-company { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.ndf-warn {
+  margin: 0 0 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(245, 180, 90, 0.14);
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.ndf-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ndf-table th {
+  padding: 0 8px 6px 0;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line, rgba(128, 128, 128, 0.22));
+}
+.ndf-table td { padding: 8px 8px 8px 0; color: var(--ink); border-bottom: 1px solid color-mix(in srgb, var(--muted) 14%, transparent); }
+.ndf-table tr:last-child td { border-bottom: 0; }
+.ndf-din { font-variant-numeric: tabular-nums; color: var(--muted) !important; white-space: nowrap; }
+.ndf-role { color: var(--muted) !important; }
+.ndf-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.ndf-saved { margin-right: auto; font-size: 12.5px; font-weight: 600; color: var(--pos, #16a34a); }
+.ndf-btn {
+  padding: 8px 16px;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg, #fff);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ndf-btn--quiet { background: transparent; color: var(--ink); border-color: var(--line, rgba(128, 128, 128, 0.35)); }
+.ndf-btn:disabled { opacity: 0.5; cursor: default; }
+.ndf-reopen {
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ndf-reopen:hover { color: var(--ink); }
