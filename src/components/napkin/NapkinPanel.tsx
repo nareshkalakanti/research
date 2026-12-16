@@ -4,7 +4,6 @@ import { MmChart } from "@/components/MmChart";
 import { NapkinFold } from "@/components/napkin/NapkinFold";
 import { NapkinAnnouncements } from "@/components/napkin/NapkinAnnouncements";
 import { NapkinStageChart } from "@/components/napkin/NapkinStageChart";
-import { NapkinGrowthChecks } from "@/components/napkin/NapkinGrowthChecks";
 import { NapkinDinFill } from "@/components/napkin/NapkinDinFill";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { TickerSuggest, type TickerSuggestHit } from "@/components/TickerSuggest";
@@ -267,12 +266,6 @@ export function NapkinPanel() {
               roce={parseDisplayedPct(napkinMetric(data.overview, "roce"))}
               growth={data.growth}
             />
-
-            <NapkinFold id="growth-checks" title="Growth checks">
-              <div className="napkin-sheet-section">
-                <NapkinGrowthChecks growth={data.growth} panel={qtr.panel} />
-              </div>
-            </NapkinFold>
 
             <NapkinFold id="rev-earn" title="Revenue vs. Earnings">
               <div className="napkin-sheet-section napkin-earn-block">
