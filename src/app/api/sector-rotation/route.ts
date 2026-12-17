@@ -20,7 +20,10 @@ import {
   buildRotationList,
   buildRotationTopStocks,
   buildUpcycle,
+  ALL_CAPS,
+  businessGroupNamesByTicker,
   buildDivergence,
+  tickerInMcapBand,
   isDivergenceId,
   divergenceBasket,
   divergenceSubSectorIndex,
@@ -119,6 +122,10 @@ export async function GET(req: NextRequest) {
       const detail = await buildRotationDetail(sector, range, weight, band);
       return NextResponse.json({ ok: true, ...detail });
     }
+    // Ticker → business group names, for the Mono pages' group tags.
+    if (sp.get("groupsOf") === "1") {
+      return NextResponse.json({ ok: true, groups: businessGroupNamesByTicker() });
+    }
     // Every stock's Divergence sector and sub-sector (all sizes, both boards): for the basket spread line.
     if (sp.get("divergence") === "subs") {
       return NextResponse.json({ ok: true, subOf: Object.fromEntries(divergenceSubSectorIndex(parseDivergenceSource(sp.get("src"))).subOf) });
@@ -129,7 +136,20 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: true, ...(await buildSectorLeaders(weight, divBand, parseDivergenceBoard(sp.get("board")), minN, parseDivergenceSource(sp.get("src")))) });
     }
     if (sp.get("divergence") === "1") {
-      const d = await buildDivergence(weight, divBand, parseDivergenceBoard(sp.get("board")), parseDivergenceSource(sp.get("src")));
+      const src = parseDivergenceSource(sp.get("src"));
+      if (src === "groups") {
+        // Business groups: returns from all their companies; the market cap range keeps the groups with a company inside it.
+        const d = await buildDivergence(weight, ALL_CAPS, parseDivergenceBoard(sp.get("board")), src);
+        const metrics = loadMetricsMap();
+        const sectors = d.sectors
+          .map((s) => ({
+            ...s,
+            subs: s.subs.filter((b) => (d.subMembers.get(`${s.key}|${b.label}`) ?? []).some((m) => tickerInMcapBand(m.ticker, divBand, metrics))),
+          }))
+          .filter((s) => s.subs.length);
+        return NextResponse.json({ ok: true, as_of: d.as_of, sectors, filled: d.filled });
+      }
+      const d = await buildDivergence(weight, divBand, parseDivergenceBoard(sp.get("board")), src);
       return NextResponse.json({ ok: true, as_of: d.as_of, sectors: d.sectors, filled: d.filled });
     }
     if (sp.get("upcycle") === "1") {

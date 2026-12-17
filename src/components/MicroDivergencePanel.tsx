@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loading } from "@/components/Loading";
-import SectorLeaders from "@/components/SectorLeaders";
+import SectorLeaders, { BusinessGroupTags } from "@/components/SectorLeaders";
 import SectorDivergence, { rankSubs, RANGE_WORDS_SHORT, type Sector } from "@/components/SectorDivergence";
 import { ReviewPlusButton, subscribeReviewMembership } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
@@ -271,6 +271,19 @@ export function MicroDivergencePanel({ source = "screener" }: { source?: MonoSou
   const openSub = openId && openId.includes("|") ? openId.slice(4) : null;
   const openTail = openSub ? rankOf.get(openSub) : undefined;
 
+  // Business group of each stock (Governance map): shown as a tag in place of the ticker.
+  const [groupsOf, setGroupsOf] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/sector-rotation?groupsOf=1`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j: { ok?: boolean; groups?: Record<string, string[]> }) => live && j.ok && setGroupsOf(j.groups ?? {}))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+
   // Notes §4, "start from a diversified basket": how the Portfolio list (+) spreads across the broad sectors.
   const [bag, setBag] = useState<string[]>([]);
   useEffect(() => {
@@ -391,7 +404,7 @@ export function MicroDivergencePanel({ source = "screener" }: { source?: MonoSou
       <div className={openId ? "rot-shell is-drawer" : "rot-shell"}>
         <div className="rot-shell-main">
           {view === "leaders" ? (
-            <SectorLeaders weight={weight} minN={minN} capQs={capQs} filterWords={filterWords} source={source} />
+            <SectorLeaders weight={weight} minN={minN} capQs={capQs} filterWords={filterWords} source={source} groupsOf={groupsOf} />
           ) : null}
           {view === "divergence" && spread ? (
             <p className="div-spread" title={spread.title}>
@@ -482,7 +495,7 @@ export function MicroDivergencePanel({ source = "screener" }: { source?: MonoSou
                           {m.name}
                         </a>
                         <span className="rot-drawer-meta">
-                          <span className="rot-muted">{m.ticker}</span>
+                          <BusinessGroupTags names={groupsOf[m.ticker.toUpperCase()]} skip={grp && openSub ? openSub.split("|")[1] : undefined} />
                           {m.market && m.market !== "NSE" ? <span className="rot-muted">{m.market}</span> : null}
                           {(() => {
                             const v = vals?.by.get(m.ticker.toUpperCase());

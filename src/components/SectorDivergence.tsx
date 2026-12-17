@@ -231,7 +231,7 @@ export default function SectorDivergence({
       </h3>
       <p className="div-sub">
           <>
-            Companies {capLabel}. Each {ss ? "Stocks Scan" : "Screener"} sector&apos;s return, its best and worst {subs}
+            {grp ? `Business groups with a company ${capLabel}, returns from all their companies.` : `Companies ${capLabel}.`} Each {ss ? "Stocks Scan" : "Screener"} sector&apos;s return, its best and worst {subs}
             {filled ? (
               <span title="Stocks Screener has no sub-sector for, placed by their Stocks Scan industry: each industry goes to the Screener sub-sector most of its Screener-labelled stocks share (3+ shared stocks, 60%+ on one sub-sector)">
                 {`, ${filled} unlabelled stocks placed by their Stocks Scan industry`}

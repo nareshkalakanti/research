@@ -29867,3 +29867,14 @@ html .vx-table.bb-table thead th { white-space: normal; max-width: 7.5em; paddin
 .sl-stock-name:hover { text-decoration: underline; }
 .sl-stock td:nth-child(2) { padding-left: 20px; }
 .sl-acts { display: flex; gap: 6px; align-items: center; }
+
+/* Mono pages: business group tag in place of the ticker (shape of Signals' tags, neutral colours). */
+.result-tag.tag-bgroup {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 0.7rem;
+  padding: 0 7px;
+  margin-left: 4px;
+}

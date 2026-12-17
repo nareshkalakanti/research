@@ -59,19 +59,38 @@ function subTitle(s: Sub, r: Period, of: number): string {
   ].join("\n");
 }
 
+/** Business group tags (Governance map), as Signals tags a stock; `skip` leaves out the group the row is already under. */
+export function BusinessGroupTags({ names, skip }: { names?: string[]; skip?: string }) {
+  const list = (names ?? []).filter((n) => n !== skip);
+  if (!list.length) return null;
+  return (
+    <>
+      {list.map((n) => (
+        <span key={n} className="result-tag tag-bgroup" title={`Business group: ${n}`}>
+          {n}
+        </span>
+      ))}
+    </>
+  );
+}
+
 export default function SectorLeaders({
   weight,
   minN,
   capQs,
   filterWords,
   source = "screener",
+  groupsOf,
 }: {
   weight: string;
   minN: number;
   capQs: string;
   filterWords: string;
   source?: "screener" | "stockscans" | "groups";
+  /** Ticker → business group names, for the stock rows' group tags. */
+  groupsOf?: Record<string, string[]>;
 }) {
+  const grp = source === "groups";
   const sub = source === "stockscans" ? "industry" : source === "groups" ? "business group" : "sub-sector";
   const subs = source === "stockscans" ? "industries" : source === "groups" ? "business groups" : "sub-sectors";
   const [data, setData] = useState<Data | null>(null);
@@ -100,7 +119,9 @@ export default function SectorLeaders({
   if (!data || loadedKey !== key || !PERIODS.every((r) => data.periods?.[r])) return <Loading label={`Ranking ${subs}`} variant="block" />;
   const leaderIds = new Set(data.leaders.map((l) => l.id));
   const how = [
-    `${source === "stockscans" ? "Stocks Scan industries" : source === "groups" ? "Business groups (Governance map)" : "Screener sub-sectors"} ${filterWords}, with ${data.minN}+ stocks priced over all four periods (${data.eligible} ${subs}).`,
+    grp
+      ? `Business groups (Governance map) ranked on all their companies, with ${data.minN}+ stocks priced over all four periods (${data.eligible} groups). Stocks shown: ${filterWords}.`
+      : `${source === "stockscans" ? "Stocks Scan industries" : "Screener sub-sectors"} ${filterWords}, with ${data.minN}+ stocks priced over all four periods (${data.eligible} ${subs}).`,
     "Ranked on the median stock's return, so one runaway stock can't carry a small basket.",
     "Leaders also need their median stock up over 1Y.",
     `Leader score: percentile rank on each period, weighted ${(["6M", "3M", "1Y"] as const).map((r) => `${r} ${WEIGHTS[r]}%`).join(" · ")}; 1M not scored (100 = first on all three).`,
@@ -110,7 +131,7 @@ export default function SectorLeaders({
   return (
     <div className="sl">
       <p className="rot-muted sl-head" title={how}>
-        As of {data.as_of} · {data.eligible} {subs} with {data.minN}+ stocks · {filterWords} · ranked on median stock return
+        As of {data.as_of} · {data.eligible} {subs} with {data.minN}+ stocks{grp ? " (all market caps)" : ""} · {grp ? `stocks shown ${filterWords}` : filterWords} · ranked on median stock return
       </p>
 
       <div className="sl-periods">
@@ -135,6 +156,13 @@ export default function SectorLeaders({
       <h3 className="sl-sec" title={how}>
         Leaders across 6M, 3M and 1Y
       </h3>
+      {!data.leaders.length ? (
+        <p className="rot-muted">
+          {grp
+            ? `No leading business group has a company ${filterWords}. Widen the market cap range.`
+            : `No leader ${filterWords}: ${data.eligible ? `of the ${data.eligible} ${subs} with ${data.minN}+ stocks, none has its median stock up over 1Y` : `no ${sub} has ${data.minN}+ stocks`}. Widen the market cap range or the board.`}
+        </p>
+      ) : (
       <div className="vx-scroll">
         <table className="vx-table sl-table">
           <thead>
@@ -187,7 +215,7 @@ export default function SectorLeaders({
                         <a className="sl-stock-name" href={tradingviewUrl(s.t, s.market)} target="_blank" rel="noopener noreferrer" title={s.name}>
                           {s.name}
                         </a>{" "}
-                        <span className="sl-sector">{s.t}</span>
+                        <BusinessGroupTags names={groupsOf?.[s.t]} skip={grp ? l.label : undefined} />
                         {s.market && s.market !== "NSE" ? <span className="sl-sector"> {s.market}</span> : null}
                       </td>
                       {PERIODS.map((r) => (
@@ -226,6 +254,7 @@ export default function SectorLeaders({
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

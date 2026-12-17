@@ -9,7 +9,9 @@
  */
 import { loadMetricsMap } from "./metrics";
 import {
+  ALL_CAPS,
   buildDivergence,
+  tickerInMcapBand,
   type DivergenceBoard,
   type DivergenceSource,
   type McapBand,
@@ -110,7 +112,11 @@ export async function buildSectorLeaders(
   minN: number,
   source: DivergenceSource = "screener",
 ): Promise<SectorLeaders> {
-  const d = await buildDivergence(weight, band, board, source);
+  // Business groups are ranked on all their companies; the market cap range picks the stocks shown inside.
+  const groups = source === "groups";
+  const d = await buildDivergence(weight, groups ? ALL_CAPS : band, board, source);
+  const metrics = loadMetricsMap();
+  const shownCap = (t: string) => !groups || tickerInMcapBand(t, band, metrics);
   minN = Math.max(minN, LEADER_MIN_STOCKS);
   const subs: Omit<LeaderSub, "rank" | "score">[] = [];
   for (const s of d.sectors) {
@@ -145,10 +151,10 @@ export async function buildSectorLeaders(
     LEADER_PERIODS.map((r) => [r, [...scored].sort((a, b) => a.rank[r] - b.rank[r]).slice(0, TOP_PER_PERIOD)]),
   ) as Record<Period, LeaderSub[]>;
 
-  const metrics = loadMetricsMap();
   // A leader must be up over 12M (median stock): a strong 6M/3M inside a falling year is a bounce.
   const leaders = scored
     .filter((x) => (x.med["1Y"] ?? 0) > 0)
+    .filter((x) => !groups || (d.subMembers.get(x.id) ?? []).some((m) => shownCap(m.ticker)))
     .sort((a, b) => b.score - a.score || a.rank["1Y"] - b.rank["1Y"])
     .slice(0, LEADERS)
     .map((x) => {
@@ -158,7 +164,8 @@ export async function buildSectorLeaders(
       const legs = valueLegsForTickers(tickers, mcap);
       const ranked = rankValueSet(tickers.map((t) => ({ t, ...legs.get(t)! })));
       const byT = new Map(ms.map((m) => [m.ticker.toUpperCase(), m]));
-      const stocks: LeaderStock[] = ranked.slice(0, STOCKS_PER_LEADER).map((v) => {
+      // Ranks stay the rank inside the whole group; only the shown stocks follow the market cap range.
+      const stocks: LeaderStock[] = ranked.filter((v) => shownCap(v.t)).slice(0, STOCKS_PER_LEADER).map((v) => {
         const m = byT.get(v.t);
         const own = d.ret.get(v.t);
         return {

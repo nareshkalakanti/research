@@ -821,6 +821,18 @@ function inMcapBand(mcap: number | null | undefined, band: McapBand): boolean {
   return !(band.min && v < band.min) && !(band.max && v > band.max);
 }
 
+/** Is this stock's market cap inside the band (all when no band)? */
+export function tickerInMcapBand(
+  ticker: string,
+  band: McapBand,
+  metrics: ReturnType<typeof loadMetricsMap> = loadMetricsMap(),
+): boolean {
+  return inMcapBand(metrics.get(ticker.toUpperCase())?.market_cap_cr, band);
+}
+
+/** Every market cap (the divergence pages' "both boxes blank"). */
+export const ALL_CAPS: NonNullable<McapBand> = { min: 0, max: 0 };
+
 /** Members inside the band (all when no band): the stocks a card's return is built from. */
 function bandMembers(
   members: SectorMember[],
@@ -2062,6 +2074,16 @@ function companyGroupRows(): Array<{ t: string; key: string; name: string }> {
   }
   groupLinks = { at: Date.now(), rows };
   return rows;
+}
+
+/** Ticker → its business group names (Governance map), for the Mono pages' group tags. */
+export function businessGroupNamesByTicker(): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const r of companyGroupRows()) {
+    const list = (out[r.t] ??= []);
+    if (!list.includes(r.name)) list.push(r.name);
+  }
+  return out;
 }
 
 /**
