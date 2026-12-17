@@ -200,6 +200,21 @@ export function ingestShareholdingHtml(ticker: string, html: string): boolean {
   return false;
 }
 
+/** Latest promoter holding % from the saved shareholding (age ignored; no fetch), or null. */
+export function cachedPromoterPct(ticker: string): number | null {
+  try {
+    const cached = readCache(ticker, { allowExpired: true });
+    if (!cached || cached === "blocked") return null;
+    for (let i = cached.promoters.length - 1; i >= 0; i--) {
+      const v = cached.promoters[i];
+      if (v != null && Number.isFinite(v)) return v;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** True when a usable shareholding row is cached (age ignored). */
 export function hasUsableShareholdingCache(ticker: string): boolean {
   const cached = readCache(ticker, { allowExpired: true });

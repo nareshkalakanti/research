@@ -149,8 +149,13 @@ function yoyUnknownNote(
     return p[0] === mon && Number(p[1]) === year - 1;
   });
   if (priorIdx < 0) return `Missing ${metric} for ${need} (have ${latestLabel})`;
-  if (values[priorIdx] == null) {
+  const priorVal = values[priorIdx];
+  if (priorVal == null) {
     return `Missing ${metric} for ${labels[priorIdx]}`;
+  }
+  if (priorVal <= 0) {
+    const cr = (v: number) => `${v < 0 ? "−" : ""}₹${Math.abs(v).toLocaleString("en-IN")} Cr`;
+    return `${labels[priorIdx]} was a ${priorVal < 0 ? "loss" : "zero"} (${cr(priorVal)}), so YoY % isn't meaningful · ${latestLabel}: ${cr(latestVal)}`;
   }
   return `Cannot compute ${metric} YoY (${latestLabel})`;
 }

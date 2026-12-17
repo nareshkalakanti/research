@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { loadMetricsMap } from "@/lib/metrics";
 import { rankValueSet } from "@/lib/value-rank";
+import { buildSectorLeaders } from "@/lib/sector-leaders";
 import { valueLegsForTickers } from "@/lib/value-tools";
 import { bootstrapCompanyTicker } from "@/lib/company-ticker-bootstrap";
 import { invalidateCompanyCache } from "@/lib/db";
@@ -118,6 +119,11 @@ export async function GET(req: NextRequest) {
     // Every stock's Divergence sector and sub-sector (all sizes, both boards): for the basket spread line.
     if (sp.get("divergence") === "subs") {
       return NextResponse.json({ ok: true, subOf: Object.fromEntries(divergenceSubSectorIndex().subOf) });
+    }
+    // Sector leaders: top sub-sectors over 1Y / 6M / 3M / 1W, and the leaders' stocks by Value rank.
+    if (sp.get("leaders") === "1") {
+      const minN = Math.max(1, Math.min(50, Number(sp.get("minN")) || 3));
+      return NextResponse.json({ ok: true, ...(await buildSectorLeaders(weight, band, parseDivergenceBoard(sp.get("board")), minN)) });
     }
     if (sp.get("divergence") === "1") {
       const d = await buildDivergence(weight, band, parseDivergenceBoard(sp.get("board")));

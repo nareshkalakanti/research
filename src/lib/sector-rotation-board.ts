@@ -1805,6 +1805,10 @@ export type DivergenceBasket = {
   pct: Record<string, number | null>;
   /** Stocks the return is built from, by range chip (those priced across the period). */
   n: Record<string, number>;
+  /** Median stock's return, by range chip (one runaway stock can't move it). */
+  med?: Record<string, number | null>;
+  /** Stocks up over the period, by range chip (of `n`). */
+  up?: Record<string, number>;
 };
 
 export type DivergenceSector = DivergenceBasket & {
@@ -1819,6 +1823,10 @@ type DivergenceSnap = {
   sectors: DivergenceSector[];
   /** Screener view: stocks with no Screener label, placed through their Stocks Scan industry. */
   filled: number;
+  /** Each stock's own return by range chip (server only: Sector leaders' stock lists). */
+  ret: Map<string, Record<string, number | null>>;
+  /** `<sector key>|<sub-sector>` → its stocks inside the band and board (server only). */
+  subMembers: Map<string, SectorMember[]>;
 };
 const divergenceCache = new Map<string, DivergenceSnap>();
 const divergenceInflight = new Map<string, Promise<DivergenceSnap>>();
@@ -1865,6 +1873,7 @@ export async function buildDivergence(
       }
       return p;
     };
+    const ret = new Map<string, Record<string, number | null>>();
     const basket = async (label: string, members: SectorMember[]): Promise<DivergenceBasket> => {
       const packed = fitToEnd(
         await Promise.all(members.map(async (m): Promise<PackedMember> => ({ member: m, bars: await closes(m) }))),
@@ -1872,13 +1881,28 @@ export async function buildDivergence(
       );
       const pct: Record<string, number | null> = {};
       const n: Record<string, number> = {};
+      const med: Record<string, number | null> = {};
+      const up: Record<string, number> = {};
       for (const r of ROTATION_RANGES) {
         const start = rotationWindowStart(last, r);
         const use = packed.length ? coreMembers(packed).filter((p) => barsCoverWindow(p.bars, start, r)) : [];
         n[r] = use.length;
         pct[r] = use.length ? rangeSeriesReturnPct(sectorIndex(use, start, weight, metrics), r) : null;
+        const own = use
+          .map((p) => {
+            const t = p.member.ticker.toUpperCase();
+            let row = ret.get(t);
+            if (!row) ret.set(t, (row = {}));
+            if (!(r in row)) row[r] = windowReturnPct(p.bars.map((b) => ({ date: b.date, value: b.close })), start, r);
+            return row[r];
+          })
+          .filter((v): v is number => v != null && Number.isFinite(v))
+          .sort((a, b) => a - b);
+        const mid = own.length >> 1;
+        med[r] = own.length ? (own.length % 2 ? own[mid]! : (own[mid - 1]! + own[mid]!) / 2) : null;
+        up[r] = own.filter((v) => v > 0).length;
       }
-      return { label, pct, n };
+      return { label, pct, n, med, up };
     };
     const sectors = await runConcurrent([...DIVERGENCE_SECTORS], 2, async (d) => {
       const all = bySector.get(d.key) ?? [];
@@ -1897,7 +1921,9 @@ export async function buildDivergence(
         }),
       };
     });
-    return { at: Date.now(), as_of: last, sectors, filled };
+    const subMembers = new Map<string, SectorMember[]>();
+    for (const [key, subs] of bySub) for (const [sub, ms] of subs) subMembers.set(`${key}|${sub}`, ms);
+    return { at: Date.now(), as_of: last, sectors, filled, ret, subMembers };
   })()
     .then((snap) => {
       divergenceCache.set(key, snap);

@@ -46,6 +46,7 @@ export function PortfolioPanel() {
       <PortfolioReviewPanel
         bag={PORTFOLIO_BAG}
         universe={universe}
+        cashFilter
         onMembershipChange={() => {
           invalidateReviewMembership(PORTFOLIO_BAG);
           window.dispatchEvent(new CustomEvent("portfolio-review-changed"));

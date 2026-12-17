@@ -91,6 +91,8 @@ type ReviewRow = {
   total: number;
   total_max: number;
   rating: "Excellent" | "Good" | "Average" | "Poor" | "Incomplete" | "No data";
+  /** Latest promoter holding % (for the Cash rich filter). */
+  promoter?: number | null;
 };
 type DrawerKind = "fundamental" | "management" | "quality" | "valuation";
 /** Score filter: "" all · ">=k" at least k · "<0" below zero. A "—" (no data) score never passes a set filter. */
@@ -125,9 +127,21 @@ const TOTAL_OPTS: PickOpt[] = [
   { v: ">=5", label: "5+" },
   { v: "<5", label: "Below 5" },
 ];
-type SavedFilters = { f: string; m: string; v: string; t: string; grouped: boolean };
+type SavedFilters = { f: string; m: string; v: string; t: string; grouped: boolean; cash: boolean };
+
+/**
+ * Cash rich (value arbitrage): promoter holding > 45% AND cash − debt > market cap AND
+ * promoter pledge 0%. Uses the review's own Cash rich check (+2 when cash − debt > market cap)
+ * and Pledge check (+1 at 0%).
+ */
+const CASH_RICH_PROMOTER_MIN = 45;
+function cashRich(r: ReviewRow): boolean {
+  const cash = r.v_checks.find((c) => c.id === "cash")?.points;
+  const pledge = r.m_checks.find((c) => c.id === "pledge")?.points;
+  return r.promoter != null && r.promoter > CASH_RICH_PROMOTER_MIN && cash === 2 && pledge === 1;
+}
 function readSavedFilters(bag: string): SavedFilters {
-  const none: SavedFilters = { f: "", m: "", v: "", t: "", grouped: true };
+  const none: SavedFilters = { f: "", m: "", v: "", t: "", grouped: true, cash: false };
   try {
     const j = JSON.parse(window.localStorage.getItem(`review-filters:${bag}`) || "null") as Partial<SavedFilters> | null;
     if (!j) return none;
@@ -138,6 +152,7 @@ function readSavedFilters(bag: string): SavedFilters {
       v: ok(j.v, VALUATION_OPTS),
       t: ok(j.t, TOTAL_OPTS),
       grouped: j.grouped !== false,
+      cash: j.cash === true,
     };
   } catch {
     return none;
@@ -178,6 +193,7 @@ export function PortfolioReviewPanel({
   bag = PORTFOLIO_BAG,
   onMembershipChange,
   scoreFilters = false,
+  cashFilter = false,
   groupByIndustry = false,
   actions,
   groupInfo = null,
@@ -188,6 +204,8 @@ export function PortfolioReviewPanel({
   onMembershipChange?: () => void;
   /** Fundamental / Management / Valuation filters and a find box above the table. */
   scoreFilters?: boolean;
+  /** Only the Cash rich filter (promoter > 45% · cash − debt > market cap · no pledge). */
+  cashFilter?: boolean;
   /** Rows grouped under their industry, with each group's average score. */
   groupByIndustry?: boolean;
   /** Page controls shown in the filter row (e.g. Trend's Add Top 20). */
@@ -217,18 +235,20 @@ export function PortfolioReviewPanel({
   const [fM, setFM] = useState(saved.m);
   const [fV, setFV] = useState(saved.v);
   const [fT, setFT] = useState(saved.t);
+  /** Cash rich: promoter > 45%, cash − debt > market cap, no pledge. */
+  const [fCash, setFCash] = useState(saved.cash);
   const [find, setFind] = useState("");
   const [closed, setClosed] = useState<Set<string>>(() => new Set());
   /** Grouped by industry, or one list ranked by total. */
   const [grouped, setGrouped] = useState(saved.grouped);
   useEffect(() => {
-    if (!scoreFilters) return;
+    if (!scoreFilters && !cashFilter) return;
     try {
-      window.localStorage.setItem(`review-filters:${bag}`, JSON.stringify({ f: fF, m: fM, v: fV, t: fT, grouped }));
+      window.localStorage.setItem(`review-filters:${bag}`, JSON.stringify({ f: fF, m: fM, v: fV, t: fT, grouped, cash: fCash }));
     } catch {
       /* private mode: keep for this visit */
     }
-  }, [scoreFilters, bag, fF, fM, fV, fT, grouped]);
+  }, [scoreFilters, cashFilter, bag, fF, fM, fV, fT, grouped, fCash]);
   /** Set while a Refresh runs, so its end can be announced. */
   const refreshing = useRef(false);
 
@@ -542,7 +562,7 @@ export function PortfolioReviewPanel({
   const MGMT_MAX = 5;
   const QUALITY_MAX = 11;
 
-  const filtering = !!(fF || fM || fV || fT || find.trim() || onlyIndustries);
+  const filtering = !!(fF || fM || fV || fT || fCash || find.trim() || onlyIndustries);
   const shown = useMemo(() => {
     if (!rows) return null;
     const needle = find.trim().toLowerCase();
@@ -550,6 +570,7 @@ export function PortfolioReviewPanel({
       if (onlyIndustries && !onlyIndustries.has(r.sector?.industry || r.industry || "Other")) return false;
       if (needle && ![r.t, r.name, r.industry ?? "", r.sector?.sector ?? "", r.sector?.industry ?? ""].some((x) => x.toLowerCase().includes(needle))) return false;
       if ((fF || fM || fV || fT) && r.scored < 0) return false;
+      if (fCash && !cashRich(r)) return false;
       return (
         scorePass(fF, r.fundamental, r.scored > 0) &&
         scorePass(fM, r.management, r.m_scored > 0) &&
@@ -557,7 +578,7 @@ export function PortfolioReviewPanel({
         totalPass(fT, r.total)
       );
     });
-  }, [rows, fF, fM, fV, fT, find, onlyIndustries]);
+  }, [rows, fF, fM, fV, fT, fCash, find, onlyIndustries]);
   /** Industry groups, best average total first; inside, best total first (not yet scored last). */
   const groups = useMemo(() => {
     if (!shown || !groupByIndustry || !grouped) return null;
@@ -857,8 +878,28 @@ export function PortfolioReviewPanel({
             “No data” are scored after that (or use Refresh).
           </p>
         ) : null}
-        {scoreFilters || actions ? (
+        {scoreFilters || cashFilter || actions ? (
           <div className="an-filters">
+            {cashFilter && !scoreFilters ? (
+              <>
+                <div className="an-view" role="group" aria-label="Cash rich filter">
+                  <button
+                    type="button"
+                    className={fCash ? "on" : ""}
+                    aria-pressed={fCash}
+                    onClick={() => setFCash((x) => !x)}
+                    title={`Cash rich (value arbitrage): promoter holding > ${CASH_RICH_PROMOTER_MIN}% · cash − debt > market cap · promoter pledge 0%`}
+                  >
+                    Cash rich
+                  </button>
+                </div>
+                {fCash ? (
+                  <span className="vx-hint">
+                    {shown?.length ?? 0} of {rows?.length ?? 0}
+                  </span>
+                ) : null}
+              </>
+            ) : null}
             {scoreFilters ? (
               <>
                 <span className="an-filters-k">
@@ -901,6 +942,7 @@ export function PortfolioReviewPanel({
                         setFM("");
                         setFV("");
                         setFT("");
+                        setFCash(false);
                         setFind("");
                       }}
                     >

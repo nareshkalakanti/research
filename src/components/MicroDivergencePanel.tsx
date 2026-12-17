@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loading } from "@/components/Loading";
+import SectorLeaders from "@/components/SectorLeaders";
 import SectorDivergence, { rankSubs, RANGE_WORDS_SHORT, type Sector } from "@/components/SectorDivergence";
 import { ReviewPlusButton, subscribeReviewMembership } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
@@ -48,6 +49,8 @@ function valueTitle(v: ValueRow, of: number): string {
 const MIN_N_OPTS = [1, 2, 3, 5, 10] as const;
 const CAP_KEY = "micro-monopolies:cap";
 const BOARD_KEY = "micro-monopolies:board";
+const VIEW_KEY = "micro-monopolies:view";
+type View = "divergence" | "leaders";
 type Board = "all" | "main" | "sme";
 const BOARDS: Array<{ id: Board; label: string; title: string }> = [
   { id: "all", label: "All", title: "Main board and SME" },
@@ -131,11 +134,21 @@ export function MicroDivergencePanel() {
     }, 700);
     return () => clearTimeout(t);
   }, [cap]);
+  const [view, setViewState] = useState<View>("divergence");
+  const setView = (v: View) => {
+    setViewState(v);
+    try {
+      window.localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* ignore */
+    }
+  };
   const [board, setBoardState] = useState<Board>("all");
   useEffect(() => {
     try {
       const b = window.localStorage.getItem(BOARD_KEY);
       if (b === "main" || b === "sme") setBoardState(b);
+      if (window.localStorage.getItem(VIEW_KEY) === "leaders") setViewState("leaders");
     } catch {
       /* default */
     }
@@ -290,13 +303,32 @@ export function MicroDivergencePanel() {
     <section className="rot-dash">
       <div className="rot-bar">
         <div className="rot-bar-row rot-bar-row--period">
-          <div className="rot-seg rot-seg--quiet rot-seg--period" role="group" aria-label="Period">
-            {ROTATION_RANGES.map((r) => (
-              <button key={r} type="button" className={range === r ? "on" : ""} aria-pressed={range === r} onClick={() => setRange(r)}>
-                {r}
-              </button>
-            ))}
+          <div className="rot-seg rot-seg--quiet" role="group" aria-label="View">
+            <button type="button" className={view === "divergence" ? "on" : ""} aria-pressed={view === "divergence"} onClick={() => setView("divergence")} title="Each sector next to its best and worst sub-sectors">
+              Divergence
+            </button>
+            <button
+              type="button"
+              className={view === "leaders" ? "on" : ""}
+              aria-pressed={view === "leaders"}
+              onClick={() => {
+                close();
+                setView("leaders");
+              }}
+              title="Top sub-sectors over 1Y, 6M, 3M and 1W, and the leaders' stocks by Value rank"
+            >
+              Leaders
+            </button>
           </div>
+          {view === "divergence" ? (
+            <div className="rot-seg rot-seg--quiet rot-seg--period" role="group" aria-label="Period">
+              {ROTATION_RANGES.map((r) => (
+                <button key={r} type="button" className={range === r ? "on" : ""} aria-pressed={range === r} onClick={() => setRange(r)}>
+                  {r}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <span className="rot-bar-spacer" />
           <div className="rot-seg rot-seg--quiet" role="group" aria-label="Index type">
             <button type="button" className={weight === "equal" ? "on" : ""} aria-pressed={weight === "equal"} onClick={() => setWeight("equal")} title="Every stock counts the same">
@@ -342,13 +374,17 @@ export function MicroDivergencePanel() {
 
       <div className={openId ? "rot-shell is-drawer" : "rot-shell"}>
         <div className="rot-shell-main">
-          {spread ? (
+          {view === "leaders" ? (
+            <SectorLeaders weight={weight} minN={minN} capQs={capQs} filterWords={filterWords} />
+          ) : null}
+          {view === "divergence" && spread ? (
             <p className="div-spread" title={spread.title}>
               Portfolio list: {spread.n} stock{spread.n === 1 ? "" : "s"} across {spread.sectors} sector{spread.sectors === 1 ? "" : "s"}
               {spread.top ? ` · most in ${spread.top.label} (${spread.top.n})` : ""}
               {spread.heavy ? <strong> · over half in one sector</strong> : null}
             </p>
           ) : null}
+          {view === "divergence" ? (
           <SectorDivergence
             onSectors={setDivSectors}
             range={range}
@@ -364,6 +400,7 @@ export function MicroDivergencePanel() {
               setOpenId(id);
             }}
           />
+          ) : null}
         </div>
 
         {openId ? (

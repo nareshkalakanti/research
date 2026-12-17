@@ -22,6 +22,7 @@ import {
 } from "./screener-quarters";
 import { invalidateQuarterMetricsCache } from "./quarter-metrics-cache";
 import {
+  cachedPromoterPct,
   fetchScreenerShareholding,
   ingestShareholdingHtml,
   shareholdingFetchedWithin,
@@ -110,6 +111,8 @@ export type ReviewRow = {
   v_checks: FundCheck[];
   /** Quality + valuation, out of 18. */
   total: number;
+  /** Latest promoter holding % (saved shareholding), for the Cash rich filter. */
+  promoter: number | null;
   total_max: number;
   rating: "Excellent" | "Good" | "Average" | "Poor" | "Incomplete" | "No data";
 };
@@ -1401,6 +1404,7 @@ export function rowFromScores(
     total,
     total_max: 18,
     rating,
+    promoter: cachedPromoterPct(ticker),
   };
 }
 
@@ -1433,6 +1437,7 @@ function pendingRow(
     total: 0,
     total_max: 0,
     rating: "No data",
+    promoter: cachedPromoterPct(ticker),
   };
 }
 

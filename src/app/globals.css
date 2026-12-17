@@ -29788,6 +29788,16 @@ html[data-theme="light"] .vx-pcd .vx-filters .vx-field--pick .fb-multi-btn {
 .bb-add { display: flex; gap: 8px; align-items: center; margin: 4px 0 12px; }
 .bb-add button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; }
 .bb-add button:disabled { opacity: 0.5; cursor: default; }
+/* Demergers */
+.dm-table td, .dm-table th { white-space: nowrap; vertical-align: middle; }
+.dm-n { color: var(--muted); width: 3em; }
+.dm-table tr.dm-group th { padding-bottom: 0; font-size: 0.7rem; color: var(--muted); text-align: center; border-bottom: 0; }
+.dm-table tr.dm-group th:not(:empty) { border-bottom: 1px solid var(--line); }
+.dm-co { color: var(--ink); text-decoration: none; font-weight: 500; }
+.dm-co:hover { text-decoration: underline; }
+.dm-yes { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; font-variant-numeric: tabular-nums; }
+.dm-yes span { color: var(--mcs-up, #0f766e); font-weight: 700; }
+.dm-no { color: var(--mcs-down, #b91c1c); font-weight: 700; }
 .bb-note { font-size: 13px; color: var(--muted); }
 .bb-error { color: var(--vx-red, #d6455d); font-size: 13px; }
 .bb-table td, .bb-table th { white-space: nowrap; vertical-align: middle; padding: 3px 6px; }
@@ -29831,3 +29841,29 @@ html .vx-table.bb-table thead th { white-space: normal; max-width: 7.5em; paddin
 .bb-act button:hover { color: var(--ink); }
 .bb-act .bb-del:hover { color: var(--vx-red, #d6455d); }
 .bb-steps { margin: 0 0 8px; padding-left: 1.2em; }
+/* Micro Monopolies › Leaders */
+.sl-head { margin: 4px 0 12px; }
+.sl-periods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
+@media (max-width: 1000px) { .sl-periods { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.sl-col { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.sl-col-h { margin: 0 0 6px; font: 700 0.8rem/1.2 var(--font-ui); letter-spacing: 0.04em; color: var(--muted); }
+.sl-list { margin: 0; padding: 0; list-style: none; counter-reset: sl; }
+.sl-list li { counter-increment: sl; display: grid; grid-template-columns: 1.4em minmax(0, 1fr) auto 3.2em; gap: 6px; align-items: baseline; padding: 3px 0; font-size: 0.82rem; border-top: 1px solid var(--line); }
+.sl-list li:first-child { border-top: 0; }
+.sl-list li::before { content: counter(sl); color: var(--muted); font-size: 0.72rem; }
+.sl-list li.is-leader .sl-name { font-weight: 700; }
+.sl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.sl-pct, .sl-up { font-variant-numeric: tabular-nums; text-align: right; }
+.sl-up { color: var(--muted); font-size: 0.72rem; }
+.sl .pos { color: var(--mcs-up, #0f766e); }
+.sl .neg { color: var(--mcs-down, #b91c1c); }
+.sl-sec { margin: 0 0 8px; font: 700 0.85rem/1.2 var(--font-ui); text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.sl-table td, .sl-table th { white-space: nowrap; vertical-align: middle; padding: 4px 8px; }
+.sl-table tr.sl-lead td { padding-top: 14px; border-top: 1px solid var(--line); }
+.sl-table tr.sl-lead:first-child td { border-top: 0; }
+.sl-sector { color: var(--muted); font-size: 0.75rem; }
+.sl-rk { margin-left: 4px; color: var(--muted); font-size: 0.68rem; font-weight: 400; }
+.sl-stock-name { color: var(--ink); text-decoration: none; }
+.sl-stock-name:hover { text-decoration: underline; }
+.sl-stock td:nth-child(2) { padding-left: 20px; }
+.sl-acts { display: flex; gap: 6px; align-items: center; }
