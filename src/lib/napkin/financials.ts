@@ -469,9 +469,22 @@ async function fillFiveYearFromAltSources(
   return empty;
 }
 
+/** Milliseconds per step of the last getStockData run, by its result (the route sends them as Server-Timing). */
+const stepTimes = new WeakMap<object, Record<string, number>>();
+export function stockDataTimings(row: object): Record<string, number> | undefined {
+  return stepTimes.get(row);
+}
+
 export async function getStockData(ticker: string): Promise<NapkinStockJson> {
+  const tm: Record<string, number> = {};
+  const timed = <T,>(k: string, p: Promise<T>): Promise<T> => {
+    const s0 = Date.now();
+    return p.finally(() => {
+      tm[k] = Date.now() - s0;
+    });
+  };
   const { symbol, qs, bare, yahooLimited, yahooMissing } =
-    await quoteSummaryForTicker(ticker);
+    await timed("quote", quoteSummaryForTicker(ticker));
   const warnings: string[] = [];
   if (yahooMissing) {
     warnings.push(
@@ -525,21 +538,21 @@ export async function getStockData(ticker: string): Promise<NapkinStockJson> {
   const emptyAnnual: Array<Record<string, unknown>> = [];
   const marketForYahoo = resolveListingMarket(bare);
   const [income, cashflow, balance, screenerPl, screenerBs, quarters, cashDebt] = await Promise.all([
-    yahooLimited
+    timed("income", Promise.resolve(yahooLimited
       ? Promise.resolve(emptyAnnual)
-      : annualModule(symbol, "financials"),
-    yahooLimited
+      : annualModule(symbol, "financials"))),
+    timed("cashflow", Promise.resolve(yahooLimited
       ? Promise.resolve(emptyAnnual)
-      : annualModule(symbol, "cash-flow"),
-    yahooLimited
+      : annualModule(symbol, "cash-flow"))),
+    timed("balance", Promise.resolve(yahooLimited
       ? Promise.resolve(emptyAnnual)
-      : annualModule(symbol, "balance-sheet"),
-    fetchScreenerAnnualPl(bare).catch(() => null),
-    fetchScreenerAnnualBs(bare).catch(() => null),
-    fetchScreenerQuarterlyFundamentals(bare).catch(() => []),
-    yahooLimited || yahooMissing
+      : annualModule(symbol, "balance-sheet"))),
+    timed("screenerPl", Promise.resolve(fetchScreenerAnnualPl(bare).catch(() => null))),
+    timed("screenerBs", Promise.resolve(fetchScreenerAnnualBs(bare).catch(() => null))),
+    timed("quarters", Promise.resolve(fetchScreenerQuarterlyFundamentals(bare).catch(() => []))),
+    timed("cashDebt", Promise.resolve(yahooLimited || yahooMissing
       ? Promise.resolve({ cash_cr: null, debt_cr: null, symbol: null })
-      : fetchCashDebt(bare, marketForYahoo).catch(() => ({ cash_cr: null, debt_cr: null, symbol: null })),
+      : fetchCashDebt(bare, marketForYahoo).catch(() => ({ cash_cr: null, debt_cr: null, symbol: null })))),
   ]);
 
   const revenueS = fxS(series(income, REV));
@@ -960,7 +973,7 @@ export async function getStockData(ticker: string): Promise<NapkinStockJson> {
 
   const listingMarket = resolveListingMarket(bare);
 
-  return {
+  const out: NapkinStockJson = {
     ok: true,
     error: null,
     error_code: null,
@@ -998,4 +1011,6 @@ export async function getStockData(ticker: string): Promise<NapkinStockJson> {
     data_quality,
     warnings: [...new Set(warnings)],
   };
+  stepTimes.set(out, tm);
+  return out;
 }

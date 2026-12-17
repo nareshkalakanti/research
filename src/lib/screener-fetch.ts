@@ -332,7 +332,8 @@ export function fetchScreenerCompanyHtml(
   ticker: string,
   opts?: { consolidated?: boolean },
 ): Promise<string> {
-  const key = `${ticker.trim().toUpperCase()}|${opts?.consolidated === false ? "s" : opts?.consolidated ? "c" : "d"}`;
+  // No preference loads the standalone URL, so it shares the standalone entry.
+  const key = `${ticker.trim().toUpperCase()}|${opts?.consolidated ? "c" : "s"}`;
   const now = Date.now();
   const hit = pageCache.get(key);
   if (hit && now - hit.at < PAGE_TTL_MS) return hit.html;

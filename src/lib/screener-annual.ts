@@ -514,6 +514,19 @@ function recentRunCount(dates: string[], has: (i: number) => boolean): number {
   return n;
 }
 
+/**
+ * The consolidated page already gives a full, current history (10+ years, latest
+ * year end within 15 months): the standalone page cannot win the richer pick, so
+ * it is not downloaded. Saves one paced Screener request (~2.5 s) per cold Napkin load.
+ */
+const FULL_HISTORY_YEARS = 10;
+const CURRENT_YEAR_END_MS = 15 * 30 * 86_400_000;
+function consolidatedEnough(dates: string[], years: number, usable: boolean): boolean {
+  if (!usable || years < FULL_HISTORY_YEARS) return false;
+  const last = [...dates].sort().at(-1);
+  return !!last && Date.now() - Date.parse(`${last.slice(0, 10)}T00:00:00Z`) <= CURRENT_YEAR_END_MS;
+}
+
 function plYearCount(pl: ScreenerAnnualPl): number {
   return recentRunCount(pl.dates, (i) => pl.revenue[i] != null || pl.eps[i] != null || pl.pat[i] != null);
 }
@@ -682,7 +695,7 @@ export async function fetchScreenerAnnualPl(
       consolidated: opts?.consolidated !== false,
     });
     let series = parseScreenerAnnualPlHtml(html);
-    if (opts?.consolidated !== false) {
+    if (opts?.consolidated !== false && !consolidatedEnough(series.dates, plYearCount(series), plUsable(series))) {
       try {
         const standHtml = await fetchScreenerCompanyHtml(key, {
           consolidated: false,
@@ -745,7 +758,10 @@ export async function fetchScreenerAnnual(
     });
     let series = parseScreenerAnnualHtml(html);
     // Standalone often has a longer annual axis than consolidated (and vice versa).
-    if (opts?.consolidated !== false) {
+    if (
+      opts?.consolidated !== false &&
+      !consolidatedEnough(series.dates, seriesYearCount(series), series.sales.some((v) => v != null && v > 0))
+    ) {
       try {
         const standHtml = await fetchScreenerCompanyHtml(key, {
           consolidated: false,
@@ -956,7 +972,7 @@ export async function fetchScreenerAnnualBs(
       consolidated: opts?.consolidated !== false,
     });
     let series = parseScreenerAnnualBsHtml(html);
-    if (opts?.consolidated !== false) {
+    if (opts?.consolidated !== false && !consolidatedEnough(series.dates, bsYearCount(series), bsUsable(series))) {
       try {
         const standHtml = await fetchScreenerCompanyHtml(key, {
           consolidated: false,

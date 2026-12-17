@@ -179,9 +179,20 @@ const MCAP_SPLIT_GUARD = 2.5;
 const SCREENER_SHARES_MAX_AGE_MS = 120 * 86_400_000;
 const MCAP_REPAIR_EVERY_MS = 60 * 60 * 1000;
 
-type ScreenerShares = { shares: number; price: number; mcap: number };
+/**
+ * Screener's share count (market cap ÷ price at its read), plus the latest balance-sheet
+ * equity capital (₹ Cr) and face value (₹) when known: the tie-breaker when Yahoo and
+ * Screener disagree (MPFSL: Screener's ₹0.23 Cr used the share count from before a
+ * 16× issue; Yahoo's ₹9.4 Cr matched the new capital at ₹10 face value).
+ */
+type ScreenerShares = { shares: number; price: number; mcap: number; eqCap: number | null; fv: number | null };
+
+/** Face values companies use; an implied one far from all of these means the share count is wrong. */
+const STANDARD_FV = [1, 2, 5, 10, 100];
+const fvLooksReal = (fv: number) => STANDARD_FV.some((s) => Math.abs(fv / s - 1) <= 0.15);
 let screenerSharesCache: { at: number; map: Map<string, ScreenerShares> } | null = null;
-const mcapRepair = globalThis as unknown as { __mcapRepairAt?: number };
+// Versioned: a change to the check runs the repair again at once instead of an hour later.
+const mcapRepair = globalThis as unknown as { __mcapRepairAtV2?: number };
 
 function screenerSharesMap(db: Database.Database): Map<string, ScreenerShares> {
   const now = Date.now();
@@ -190,16 +201,33 @@ function screenerSharesMap(db: Database.Database): Map<string, ScreenerShares> {
   try {
     const rows = db
       .prepare(
-        `SELECT UPPER(ticker) AS t, json_extract(ratios_json, '$.market_cap_cr') AS mcap,
-                json_extract(ratios_json, '$.current_price') AS price, fetched_at
-         FROM screener_ratios_cache`,
+        `SELECT UPPER(r.ticker) AS t, json_extract(r.ratios_json, '$.market_cap_cr') AS mcap,
+                json_extract(r.ratios_json, '$.current_price') AS price,
+                json_extract(r.ratios_json, '$.face_value') AS fv, r.fetched_at,
+                json_extract(b.bs_json, '$.equity_capital') AS eq
+         FROM screener_ratios_cache r
+         LEFT JOIN screener_annual_bs_cache b ON UPPER(b.ticker) = UPPER(r.ticker)`,
       )
-      .all() as Array<{ t: string; mcap: number | null; price: number | null; fetched_at: string }>;
+      .all() as Array<{ t: string; mcap: number | null; price: number | null; fv: number | null; fetched_at: string; eq: string | null }>;
     for (const r of rows) {
       if (!(r.mcap != null && r.mcap > 0 && r.price != null && r.price > 0)) continue;
       const at = Date.parse(r.fetched_at);
       if (!Number.isFinite(at) || now - at > SCREENER_SHARES_MAX_AGE_MS) continue;
-      map.set(r.t, { shares: r.mcap / r.price, price: r.price, mcap: r.mcap });
+      let eqCap: number | null = null;
+      try {
+        const arr = r.eq ? (JSON.parse(r.eq) as Array<number | null>) : [];
+        for (let i = arr.length - 1; i >= 0; i--) {
+          const v = arr[i];
+          if (v != null && Number.isFinite(v) && v > 0) {
+            eqCap = v;
+            break;
+          }
+        }
+      } catch {
+        /* no balance sheet */
+      }
+      const fv = r.fv != null && Number.isFinite(r.fv) && r.fv > 0 ? r.fv : null;
+      map.set(r.t, { shares: r.mcap / r.price, price: r.price, mcap: r.mcap, eqCap, fv });
     }
   } catch {
     /* no Screener ratios table yet */
@@ -227,35 +255,63 @@ function checkedMcap(
   implied = Math.round(implied * 100) / 100;
   if (own == null) return implied;
   const off = own / implied;
-  return off > MCAP_OFF_FACTOR || off < 1 / MCAP_OFF_FACTOR ? implied : own;
+  if (off <= MCAP_OFF_FACTOR && off >= 1 / MCAP_OFF_FACTOR) return own;
+  // More than 3× apart: the balance sheet decides which share count is real.
+  if (sh.eqCap != null && price != null && price > 0) {
+    if (sh.fv != null) {
+      const bs = (price * sh.eqCap) / sh.fv;
+      return Math.abs(Math.log(own / bs)) <= Math.abs(Math.log(implied / bs)) ? own : implied;
+    }
+    const ownOk = fvLooksReal(sh.eqCap / (own / price));
+    const scrOk = fvLooksReal(sh.eqCap / (implied / price));
+    if (ownOk && !scrOk) return own;
+  }
+  return implied;
+}
+
+/** Stored market cap that no real face value explains: its Yahoo figure is worth re-reading. */
+function mcapNeedsRequote(sh: ScreenerShares | undefined, price: number | null, mcap: number | null): boolean {
+  if (!sh || sh.eqCap == null || price == null || !(price > 0) || mcap == null || !(mcap > 0)) return false;
+  if (sh.fv != null) return Math.abs(Math.log(((price * sh.eqCap) / sh.fv) / mcap)) > Math.log(MCAP_OFF_FACTOR);
+  return !fvLooksReal(sh.eqCap / (mcap / price));
 }
 
 /** Correct stored market caps against Screener (at most hourly; runs in the dev server). */
 function repairStoredMarketCaps(db: Database.Database): void {
   const now = Date.now();
-  if (mcapRepair.__mcapRepairAt && now - mcapRepair.__mcapRepairAt < MCAP_REPAIR_EVERY_MS) return;
-  mcapRepair.__mcapRepairAt = now;
+  if (mcapRepair.__mcapRepairAtV2 && now - mcapRepair.__mcapRepairAtV2 < MCAP_REPAIR_EVERY_MS) return;
+  mcapRepair.__mcapRepairAtV2 = now;
   try {
     const shares = screenerSharesMap(db);
-    const rows = db.prepare(`SELECT ticker, price, market_cap_cr FROM stock_metrics`).all() as Array<{
+    const rows = db.prepare(`SELECT ticker, market, price, market_cap_cr FROM stock_metrics`).all() as Array<{
       ticker: string;
+      market: string | null;
       price: number | null;
       market_cap_cr: number | null;
     }>;
+    const requote: Array<{ ticker: string; market: string | null }> = [];
     const upd = db.prepare(`UPDATE stock_metrics SET market_cap_cr = ? WHERE ticker = ?`);
     let n = 0;
     db.transaction(() => {
       for (const r of rows) {
         // Leave untraded / delisted rows (no price, no market cap) alone.
         if (r.price == null && r.market_cap_cr == null) continue;
-        const next = checkedMcap(shares.get(r.ticker.toUpperCase()), r.price, r.market_cap_cr);
+        const sh = shares.get(r.ticker.toUpperCase());
+        const next = checkedMcap(sh, r.price, r.market_cap_cr);
         if (next != null && next !== r.market_cap_cr) {
           upd.run(next, r.ticker);
           n++;
         }
+        // A figure no real face value explains (an earlier override from a stale Screener
+        // share count): Yahoo's own figure is read again and checked on save.
+        if (mcapNeedsRequote(sh, r.price, next ?? r.market_cap_cr)) requote.push({ ticker: r.ticker, market: r.market });
       }
     })();
     if (n) console.info(`[metrics] market cap corrected from Screener for ${n} stocks`);
+    if (requote.length) {
+      console.info(`[metrics] re-reading ${requote.length} market caps no face value explains`);
+      setTimeout(() => void refreshPagePrices(requote.slice(0, 200), { force: true, concurrency: 4 }), 0);
+    }
   } catch (err) {
     console.warn("[metrics] market cap repair failed:", err);
   }

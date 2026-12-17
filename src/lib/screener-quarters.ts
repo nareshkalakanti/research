@@ -282,8 +282,13 @@ export function quartersCacheTickerSet(): Set<string> {
   }
 }
 
+/**
+ * "Sep 2026", or "Sep 2026 (S)": Screener's consolidated page marks standalone
+ * figures it shows where a company has no consolidated results (SHANTIGEAR).
+ * Reading them saves downloading the standalone page as well.
+ */
 function parsePeriodLabel(label: string): string | null {
-  const m = label.trim().match(/^([A-Za-z]{3})\s+(\d{4})$/);
+  const m = label.trim().match(/^([A-Za-z]{3})\s+(\d{4})(?:\s*\([A-Za-z]\))?$/);
   if (!m) return null;
   const mon = m[1]!.toUpperCase();
   const month = MONTH_NUM[mon];

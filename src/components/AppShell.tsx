@@ -1,5 +1,7 @@
 "use client";
 
+// Share identical in-flight API GETs across sections (see the module).
+import "@/lib/fetch-dedupe";
 import { Loading } from "@/components/Loading";
 import { memo, useEffect, useState, type ComponentType } from "react";
 import dynamic from "next/dynamic";

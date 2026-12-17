@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { napkinLog } from "@/lib/napkin/log";
-import { getStockData, StockDataError } from "@/lib/napkin/financials";
+import { getStockData, StockDataError, stockDataTimings } from "@/lib/napkin/financials";
 import { researchFromYahoo } from "@/lib/napkin/map";
 import { napkinSimpleFromStock } from "@/lib/napkin/simple";
 
@@ -34,6 +34,9 @@ export async function GET(req: NextRequest) {
     });
     const simple = napkinSimpleFromStock(row);
     const research = researchFromYahoo(row, []);
+    // Step times (quote, Yahoo statements, Screener pages) for the browser's network panel.
+    const steps = stockDataTimings(row) ?? {};
+    const serverTiming = [`total;dur=${Date.now() - t0}`, ...Object.entries(steps).map(([k, v]) => `${k};dur=${v}`)].join(", ");
     return NextResponse.json({
       ok: true,
       ...simple,
@@ -44,7 +47,7 @@ export async function GET(req: NextRequest) {
         source: "yahoo-finance2",
         filings: "deferred",
       },
-    });
+    }, { headers: { "Server-Timing": serverTiming } });
   } catch (e) {
     const yahoo_ms = Date.now() - t0;
     const code = e instanceof StockDataError ? e.code : "yahoo_unavailable";

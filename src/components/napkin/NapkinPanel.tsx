@@ -29,6 +29,7 @@ import { NapkinPeriodChart } from "@/components/napkin/NapkinPeriodChart";
 import { parseDisplayedMoney } from "@/lib/napkin/format";
 import { StockNetworkSearch } from "@/components/StockNetworkSearch";
 import { governancePersonUrl } from "@/lib/links";
+import { prefetchApi } from "@/lib/fetch-dedupe";
 
 
 function fmtUpdated(iso: string | null | undefined): string {
@@ -45,6 +46,35 @@ function fmtUpdated(iso: string | null | undefined): string {
 
 /** The valuation section is hidden for now (not deleted): set true to show it again. */
 const SHOW_VALUATION = false;
+/**
+ * Napkin's section requests, spelled exactly as each section builds them, so the
+ * prefetched responses are the ones they get (fetch-dedupe matches on the URL).
+ */
+function prefetchNapkinSections(ticker: string, market: string | null): void {
+  const t = ticker.trim().toUpperCase();
+  if (!t) return;
+  const e = encodeURIComponent(t);
+  const urls = [
+    `/api/napkin/cycle?ticker=${e}`,
+    `/api/fund-holders?ticker=${e}`,
+    `/api/portfolio-review?score=${e}`,
+    `/api/napkin/about?ticker=${e}&cached=1`,
+    `/api/napkin/sector?ticker=${e}`,
+    `/api/governance-map?view=network&ticker=${e}`,
+  ];
+  const m = (market || "").trim();
+  if (m) {
+    const qs = (o: Record<string, string>) => new URLSearchParams(o).toString();
+    urls.push(
+      `/api/quote-tape?${qs({ ticker: t, market: m })}`,
+      `/api/quote-tape?${qs({ ticker: t, series: "1", market: m })}`,
+      `/api/momentum-money?${qs({ ticker: t, market: m })}`,
+      `/api/napkin/intrinsic?${qs({ ticker: t, exchange: m })}`,
+    );
+  }
+  prefetchApi(urls);
+}
+
 export function NapkinPanel() {
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(false);
@@ -55,7 +85,11 @@ export function NapkinPanel() {
   const tickRef = useRef<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
+  /** Listing market of the stock the lookup matched (for prefetching market-specific sections). */
+  const marketRef = useRef<string | null>(null);
+
   const resolveTicker = async (raw: string): Promise<string> => {
+    marketRef.current = null;
     const typed = raw.trim();
     if (!typed) return "";
     const compact = typed
@@ -72,14 +106,21 @@ export function NapkinPanel() {
       const exact = hits.find(
         (h) => h.ticker.trim().toUpperCase() === compact,
       );
-      if (exact) return exact.ticker.trim().toUpperCase();
+      if (exact) {
+        marketRef.current = exact.market || null;
+        return exact.ticker.trim().toUpperCase();
+      }
       const unique = pickUniqueListing(typed, hits);
-      if (unique?.ticker) return unique.ticker.trim().toUpperCase();
+      if (unique?.ticker) {
+        marketRef.current = unique.market || null;
+        return unique.ticker.trim().toUpperCase();
+      }
       const top = hits[0];
       if (
         top?.ticker &&
         rankListingQuery(typed, top.ticker, top.name) <= 3
       ) {
+        marketRef.current = top.market || null;
         return top.ticker.trim().toUpperCase();
       }
       return null;
@@ -118,6 +159,9 @@ export function NapkinPanel() {
       url.searchParams.set("ticker", ticker);
       window.history.replaceState(window.history.state, "", url);
     }
+    // Sections that need only the ticker (and market) start now, beside the main load,
+    // instead of after it; they pick up these responses when they mount.
+    prefetchNapkinSections(ticker, marketRef.current);
     try {
       const { research } = await loadNapkinResearch(ticker);
       setData(research);
