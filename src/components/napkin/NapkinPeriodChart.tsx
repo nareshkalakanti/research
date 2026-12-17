@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   rotationRangeDays,
   rotationWindowStart,
@@ -202,6 +202,49 @@ function weeklyRs(
     out.set(k, { rs: v, ma });
   });
   return out;
+}
+
+/**
+ * Where the CWA Dashboard table sits: the top corner of the price pane with the fewest candles
+ * under it (top-left starts below the OHLC readout); a bottom corner only when both tops are busy.
+ * Box size is in chart units (~150 × 105 px at the usual width).
+ */
+function cwaDashSpot(chart: {
+  w: number;
+  h: number;
+  padL: number;
+  padR: number;
+  priceTop: number;
+  priceBot: number;
+  bars: Array<{ x: number; yHigh: number; yLow: number }>;
+}): CSSProperties {
+  const bw = chart.w * 0.16;
+  const bh = 64;
+  const readout = 44;
+  const left = chart.padL + 2;
+  const right = chart.w - chart.padR - 2 - bw;
+  const spots = [
+    { x: left, y: chart.priceTop + readout, side: "left" },
+    { x: right, y: chart.priceTop + 2, side: "right" },
+    { x: left, y: chart.priceBot - bh, side: "left" },
+    { x: right, y: chart.priceBot - bh, side: "right" },
+  ] as const;
+  const hits = (sp: (typeof spots)[number]) =>
+    chart.bars.filter((b) => b.x >= sp.x && b.x <= sp.x + bw && b.yLow >= sp.y && b.yHigh <= sp.y + bh).length;
+  let best: (typeof spots)[number] = spots[0];
+  let bestHits = hits(best);
+  for (const sp of spots.slice(1)) {
+    const n = hits(sp);
+    // Bottom corners only when they are clearly emptier than both tops.
+    if (n < bestHits && (sp.y < chart.priceBot - bh || n + 2 < bestHits)) {
+      best = sp;
+      bestHits = n;
+    }
+  }
+  const top = `${(best.y / chart.h) * 100}%`;
+  return best.side === "left"
+    ? { top, left: `${(best.x / chart.w) * 100}%` }
+    : { top, left: "auto", right: `${((chart.padR + 2) / chart.w) * 100}%` };
 }
 
 /** Monday-keyed weekly candles: first open, highest high, lowest low, last close (dated on the last day). */
@@ -638,7 +681,7 @@ export function NapkinPeriodChart({
           return (
             <table
               className="napkin-cwa-dash"
-              style={{ top: `${((chart.priceTop + (chart.priceBot - chart.priceTop) * 0.55) / chart.h) * 100}%` }}
+              style={cwaDashSpot(chart)}
               aria-label="CWA 2 Sigma open trade"
             >
               <caption>CWA 2 Sigma</caption>
