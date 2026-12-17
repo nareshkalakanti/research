@@ -7,12 +7,12 @@ import { napkinUrl, tradingviewUrl } from "@/lib/links";
 
 /**
  * Micro Monopolies › Leaders: the top sub-sectors over 1Y, 6M, 3M and 1M, the
- * ones that rank high across all four, and their stocks by Value › Ranking.
+ * ones that rank high on 6M, 3M and 1Y, and their stocks by Value › Ranking.
  */
 
 const PERIODS = ["1Y", "6M", "3M", "1M"] as const;
 type Period = (typeof PERIODS)[number];
-const WEIGHTS: Record<Period, number> = { "1Y": 4, "6M": 3, "3M": 2, "1M": 1 };
+const WEIGHTS: Record<Period, number> = { "1Y": 20, "6M": 50, "3M": 30, "1M": 0 };
 
 type Sub = {
   id: string;
@@ -102,7 +102,8 @@ export default function SectorLeaders({
   const how = [
     `${source === "stockscans" ? "Stocks Scan industries" : "Screener sub-sectors"} ${filterWords}, with ${data.minN}+ stocks priced over all four periods (${data.eligible} ${subs}).`,
     "Ranked on the median stock's return, so one runaway stock can't carry a small basket.",
-    `Leader score: percentile rank on each period, weighted 1Y ${WEIGHTS["1Y"]} · 6M ${WEIGHTS["6M"]} · 3M ${WEIGHTS["3M"]} · 1M ${WEIGHTS["1M"]} (100 = first on all four).`,
+    "Leaders also need their median stock up over 1Y.",
+    `Leader score: percentile rank on each period, weighted ${(["6M", "3M", "1Y"] as const).map((r) => `${r} ${WEIGHTS[r]}%`).join(" · ")}; 1M not scored (100 = first on all three).`,
     `Stocks: Value › Ranking inside the ${sub} (Sales 3Y, ROCE 3Y and P/B ranked, the three ranks added; lower is better).`,
   ].join("\n");
 
@@ -132,7 +133,7 @@ export default function SectorLeaders({
       </div>
 
       <h3 className="sl-sec" title={how}>
-        Leaders across all four periods
+        Leaders across 6M, 3M and 1Y
       </h3>
       <div className="vx-scroll">
         <table className="vx-table sl-table">

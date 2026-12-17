@@ -23,11 +23,14 @@ type Period = (typeof LEADER_PERIODS)[number];
 /** Sub-sectors listed under each period, and leaders shown. */
 const TOP_PER_PERIOD = 10;
 const LEADERS = 10;
+/** Fewest priced stocks a sub-sector needs for Leaders: below this one stock carries the median. */
+export const LEADER_MIN_STOCKS = 5;
 /**
- * Weight of each period in the leader score: the longer trend counts most,
- * 1M only confirms (a month's move alone is mostly noise).
+ * Weight of each period in the leader score (%): 6M is the leadership itself,
+ * 3M says it is still going on now, 12M says it is a lasting trend rather than
+ * a bounce. 1M is listed but not scored (a month's move alone is mostly noise).
  */
-export const LEADER_WEIGHTS: Record<Period, number> = { "1Y": 4, "6M": 3, "3M": 2, "1M": 1 };
+export const LEADER_WEIGHTS: Record<Period, number> = { "1Y": 20, "6M": 50, "3M": 30, "1M": 0 };
 const WEIGHT_SUM = LEADER_PERIODS.reduce((a, r) => a + LEADER_WEIGHTS[r], 0);
 /** Value-ranked stocks shown under each leader. */
 const STOCKS_PER_LEADER = 5;
@@ -44,7 +47,7 @@ export type LeaderSub = {
   up: Record<Period, number>;
   /** Rank among eligible sub-sectors, by period (1 = best). */
   rank: Record<Period, number>;
-  /** Weighted percentile over the four periods (LEADER_WEIGHTS; 100 = first on all four). */
+  /** Weighted percentile over the scored periods (LEADER_WEIGHTS; 100 = first on all of them). */
   score: number;
 };
 
@@ -70,6 +73,36 @@ export type SectorLeaders = {
   leaders: Array<LeaderSub & { stocks: LeaderStock[]; ranked: number; members: number }>;
 };
 
+/** Company name without punctuation and "Ltd"/"Limited", to catch one company listed under two codes. */
+function nameKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/\b(limited|ltd|the|co|company|india)\b/g, "")
+    .replace(/[^a-z0-9]/g, "");
+}
+
+/**
+ * Members worth ranking: priced (a market cap or a return), one row per company.
+ * Old exchange codes (e.g. GORANI beside GORANIN) carry no price and would list the company twice.
+ */
+function tradedOnce(
+  ms: Array<{ ticker: string; name?: string | null }>,
+  mcap: Map<string, number | null>,
+  ret: Map<string, Partial<Record<Period, number | null>>>,
+): string[] {
+  const best = new Map<string, string>();
+  for (const m of ms) {
+    const t = m.ticker.toUpperCase();
+    const r = ret.get(t);
+    const priced = mcap.get(t) != null || LEADER_PERIODS.some((p) => r?.[p] != null);
+    if (!priced) continue;
+    const k = nameKey(m.name || t) || t;
+    const had = best.get(k);
+    if (!had || (mcap.get(had) ?? 0) < (mcap.get(t) ?? 0)) best.set(k, t);
+  }
+  return [...best.values()];
+}
+
 export async function buildSectorLeaders(
   weight: RotationWeight,
   band: McapBand,
@@ -78,6 +111,7 @@ export async function buildSectorLeaders(
   source: DivergenceSource = "screener",
 ): Promise<SectorLeaders> {
   const d = await buildDivergence(weight, band, board, source);
+  minN = Math.max(minN, LEADER_MIN_STOCKS);
   const subs: Omit<LeaderSub, "rank" | "score">[] = [];
   for (const s of d.sectors) {
     for (const b of s.subs) {
@@ -112,13 +146,15 @@ export async function buildSectorLeaders(
   ) as Record<Period, LeaderSub[]>;
 
   const metrics = loadMetricsMap();
-  const leaders = [...scored]
+  // A leader must be up over 12M (median stock): a strong 6M/3M inside a falling year is a bounce.
+  const leaders = scored
+    .filter((x) => (x.med["1Y"] ?? 0) > 0)
     .sort((a, b) => b.score - a.score || a.rank["1Y"] - b.rank["1Y"])
     .slice(0, LEADERS)
     .map((x) => {
       const ms = d.subMembers.get(x.id) ?? [];
-      const tickers = ms.map((m) => m.ticker.toUpperCase());
-      const mcap = new Map(tickers.map((t) => [t, metrics.get(t)?.market_cap_cr ?? null]));
+      const mcap = new Map(ms.map((m) => [m.ticker.toUpperCase(), metrics.get(m.ticker.toUpperCase())?.market_cap_cr ?? null]));
+      const tickers = tradedOnce(ms, mcap, d.ret);
       const legs = valueLegsForTickers(tickers, mcap);
       const ranked = rankValueSet(tickers.map((t) => ({ t, ...legs.get(t)! })));
       const byT = new Map(ms.map((m) => [m.ticker.toUpperCase(), m]));
