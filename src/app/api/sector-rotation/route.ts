@@ -40,6 +40,16 @@ import {
 } from "@/lib/sector-rotation-board";
 
 import { syncRotationFromMaster } from "@/lib/stock-master";
+import {
+  addThemeMember,
+  createTheme,
+  deleteTheme,
+  getTheme,
+  isThemeId,
+  removeThemeMember,
+  renameTheme,
+  setThemeStarred,
+} from "@/lib/rotation-themes";
 import { screenerPausedUntil } from "@/lib/screener-fetch";
 
 export const runtime = "nodejs";
@@ -144,6 +154,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   let body: {
     create?: boolean;
+    /** With create: make a theme (hand-built basket) instead of an industry. */
+    theme?: boolean;
     label?: string;
     id?: string;
     rename?: boolean;
@@ -208,6 +220,11 @@ export async function POST(req: NextRequest) {
       const fromBars = syncMetricsFromBars();
       return NextResponse.json({ ok: true, saved, from_bars: fromBars });
     }
+    if (body.create && body.theme) {
+      const sector = createTheme(body.label || "");
+      invalidateRotationRank();
+      return NextResponse.json({ ok: true, sector });
+    }
     if (body.create) {
       const sector = createRotationSector(body.label || "");
       return NextResponse.json({ ok: true, sector });
@@ -222,6 +239,35 @@ export async function POST(req: NextRequest) {
         { ok: false, error: "This basket is built automatically and is read-only" },
         { status: 400 },
       );
+    }
+    // Themes: same actions, their own store (a stock can be in many themes).
+    if (isThemeId(id)) {
+      if (body.rename) {
+        renameTheme(id, body.label || "");
+        return NextResponse.json({ ok: true, sector: getTheme(id) });
+      }
+      if (body.star) {
+        setThemeStarred(id, Boolean(body.starred));
+        return NextResponse.json({ ok: true, sector: getTheme(id) });
+      }
+      if (body.deleteSector) {
+        deleteTheme(id);
+        return NextResponse.json({ ok: true });
+      }
+      if (body.add) {
+        const ticker = (body.ticker || "").trim().toUpperCase();
+        if (!ticker) return NextResponse.json({ ok: false, error: "ticker required" }, { status: 400 });
+        addThemeMember(id, { ticker, name: body.name || ticker, market: body.market || "NSE" });
+        void bootstrapCompanyTicker(ticker, { name: body.name || ticker, market: body.market || null })
+          .then(() => invalidateCompanyCache())
+          .catch(() => undefined);
+        return NextResponse.json({ ok: true, sector: getTheme(id) });
+      }
+      if (body.remove) {
+        removeThemeMember(id, body.ticker || "");
+        return NextResponse.json({ ok: true, sector: getTheme(id) });
+      }
+      return NextResponse.json({ ok: false, error: "unknown action" }, { status: 400 });
     }
     if (body.rename) {
       const keptId = renameRotationSector(id, body.label || "");

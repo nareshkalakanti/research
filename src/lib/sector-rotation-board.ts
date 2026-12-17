@@ -1,3 +1,4 @@
+import { getTheme, isThemeId, listThemes } from "@/lib/rotation-themes";
 import fs from "fs";
 import path from "path";
 import { loadAllCompanies } from "./db";
@@ -576,6 +577,7 @@ export function resolveRotationSector(id: string): RotationSector | null {
     };
   }
   if (isDivergenceId(want)) return divergenceBasket(want);
+  if (isThemeId(want)) return getTheme(want);
   return getRotationSector(want);
 }
 
@@ -923,10 +925,13 @@ async function cardWithSeries(
 /** Metrics-only board — no OHLC. Fast first paint. */
 export function buildRotationLiteBoard(): {
   sectors: RotationSectorCard[];
+  themes: RotationSectorCard[];
 } {
   const metrics = loadMetricsMap();
   return {
     sectors: listRotationSectors().map((s) => liteCard(s, metrics)),
+    // Themes (hand-built baskets) ride along; the page tells them apart by their `theme:` id.
+    themes: listThemes().map((s) => liteCard(s, metrics)),
   };
 }
 
@@ -1069,7 +1074,8 @@ async function buildRankSnapshot(
   weight: RotationWeight,
   prev: RankSnapshot | null,
 ): Promise<RankSnapshot> {
-  const sectors = listRotationSectors();
+  // Industries and themes rank the same way (sectors are rolled up below).
+  const sectors = [...listRotationSectors(), ...listThemes()];
   const years = rotationFetchYears();
   const metrics = loadMetricsMap();
   const nifty = await niftyBarsOrThrow(years);
@@ -1145,6 +1151,7 @@ async function rankSnapshot(weight: RotationWeight): Promise<RankSnapshot> {
     // Cheap when membership is unchanged: only edited sectors recompute.
     const sectors = [
       ...listRotationSectors(),
+      ...listThemes(),
       ...stockscansSectorLabels()
         .map((label) => resolveRotationSector(`${ROLLUP_ID_PREFIX}${label}`))
         .filter((s): s is RotationSector => Boolean(s)),
@@ -1255,6 +1262,29 @@ const bandRankInflight = new Map<string, Promise<RankSnapshot>>();
  * had them (Auto Wheels +29% on all 4 stocks; its 2 in range −14%).
  * Same method as rankSnapshot; kept per weight + range for RANK_TTL_MS.
  */
+/** One basket's return by range chip, built from its members inside the cap range. */
+async function bandBasketPct(
+  sec: RotationSector,
+  weight: RotationWeight,
+  band: NonNullable<McapBand>,
+  metrics: ReturnType<typeof loadMetricsMap>,
+  last: string,
+  closes: (m: SectorMember) => Promise<Array<{ date: string; close: number }>>,
+): Promise<RankEntry> {
+  const members = bandMembers(sec.members, metrics, band);
+  const packed = fitToEnd(
+    await Promise.all(members.map(async (m): Promise<PackedMember> => ({ member: m, bars: await closes(m) }))),
+    last,
+  );
+  const pct: Record<string, number | null> = {};
+  for (const r of ROTATION_RANGES) {
+    const start = rotationWindowStart(last, r);
+    const use = packed.length ? coreMembers(packed).filter((p) => barsCoverWindow(p.bars, start, r)) : [];
+    pct[r] = use.length ? rangeSeriesReturnPct(sectorIndex(use, start, weight, metrics), r) : null;
+  }
+  return { sig: sectorSig(sec), pct };
+}
+
 async function bandRankSnapshot(weight: RotationWeight, band: NonNullable<McapBand>): Promise<RankSnapshot> {
   const years = rotationFetchYears();
   const nifty = await niftyBarsOrThrow(years);
@@ -1262,7 +1292,21 @@ async function bandRankSnapshot(weight: RotationWeight, band: NonNullable<McapBa
   // A new session is a new snapshot, whatever the TTL.
   const key = `${weight}|${band.min}|${band.max}|${last}`;
   const hit = bandRankCache.get(key);
-  if (hit && Date.now() - hit.at < RANK_TTL_MS) return hit;
+  if (hit && Date.now() - hit.at < RANK_TTL_MS) {
+    // Themes are edited by hand: recompute only a theme whose stocks changed (or drop a deleted one).
+    const themes = listThemes();
+    const live = new Set(themes.map((t) => t.id));
+    for (const id of [...hit.bySector.keys()]) if (isThemeId(id) && !live.has(id)) hit.bySector.delete(id);
+    const changed = themes.filter((t) => hit.bySector.get(t.id)?.sig !== sectorSig(t));
+    if (changed.length) {
+      const metrics = loadMetricsMap();
+      const closes = (m: SectorMember) => rotationCloses(m.ticker, m.market, years).catch(() => []);
+      await runConcurrent(changed, 4, async (t) => {
+        hit.bySector.set(t.id, await bandBasketPct(t, weight, band, metrics, last, closes));
+      });
+    }
+    return hit;
+  }
   const running = bandRankInflight.get(key);
   if (running) return running;
   const job = (async (): Promise<RankSnapshot> => {
@@ -1270,6 +1314,7 @@ async function bandRankSnapshot(weight: RotationWeight, band: NonNullable<McapBa
     const benchLong = rebaseCloses(nifty, rotationMaxLookbackStart(last));
     const sectors = [
       ...listRotationSectors(),
+      ...listThemes(),
       ...stockscansSectorLabels()
         .map((label) => resolveRotationSector(`${ROLLUP_ID_PREFIX}${label}`))
         .filter((s): s is RotationSector => Boolean(s)),
@@ -1287,18 +1332,7 @@ async function bandRankSnapshot(weight: RotationWeight, band: NonNullable<McapBa
     };
     const bySector = new Map<string, RankEntry>();
     await runConcurrent(sectors, 8, async (sec) => {
-      const members = bandMembers(sec.members, metrics, band);
-      const packed = fitToEnd(
-        await Promise.all(members.map(async (m): Promise<PackedMember> => ({ member: m, bars: await closes(m) }))),
-        last,
-      );
-      const pct: Record<string, number | null> = {};
-      for (const r of ROTATION_RANGES) {
-        const start = rotationWindowStart(last, r);
-        const use = packed.length ? coreMembers(packed).filter((p) => barsCoverWindow(p.bars, start, r)) : [];
-        pct[r] = use.length ? rangeSeriesReturnPct(sectorIndex(use, start, weight, metrics), r) : null;
-      }
-      bySector.set(sec.id, { sig: sectorSig(sec), pct });
+      bySector.set(sec.id, await bandBasketPct(sec, weight, band, metrics, last, closes));
     });
     return { at: Date.now(), last, bench: pctByRange(benchLong, last), bySector };
   })()

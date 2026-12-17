@@ -17,9 +17,9 @@ assert.equal(normalizeRoceRoePct(14), 14);
 
 assert.equal(sevenRuleRatingFromPassed(7).ratingLabel, "Strong Buy");
 assert.equal(sevenRuleRatingFromPassed(6).ratingLabel, "Buy");
-assert.equal(sevenRuleRatingFromPassed(5).ratingLabel, "Needs review");
-assert.equal(sevenRuleRatingFromPassed(4).ratingLabel, "No");
-assert.equal(sevenRuleRatingFromPassed(0).ratingLabel, "No");
+assert.equal(sevenRuleRatingFromPassed(5).ratingLabel, "Deep Dive");
+assert.equal(sevenRuleRatingFromPassed(4).ratingLabel, "NO");
+assert.equal(sevenRuleRatingFromPassed(0).ratingLabel, "NO");
 assert.equal(sevenRuleRatingFromPassed(4).rating, "no");
 assert.equal(roundCheck(4), 5.71);
 assert.equal(roundCheck(5), 7.14);
@@ -71,7 +71,7 @@ const fivePass = sevenRuleScore({
 assert.equal(fivePass.passed, 5);
 assert.equal(fivePass.score, 7.14);
 assert.equal(fivePass.rating, "deep_dive");
-assert.equal(fivePass.ratingLabel, "Needs review");
+assert.equal(fivePass.ratingLabel, "Deep Dive");
 
 const fourPass = sevenRuleScore({
   roce: 0.1, // fail
@@ -85,7 +85,7 @@ const fourPass = sevenRuleScore({
 assert.equal(fourPass.passed, 4);
 assert.equal(fourPass.score, 5.71);
 assert.equal(fourPass.rating, "no");
-assert.equal(fourPass.ratingLabel, "No");
+assert.equal(fourPass.ratingLabel, "NO");
 
 const unknownGrowth = sevenRuleScore({
   roce: 0.2,
@@ -183,5 +183,44 @@ const failPct = sevenRuleScore({
 assert.equal(failPct.rules.find((r) => r.id === "roce")?.verdict, "fail");
 assert.equal(failPct.rules.find((r) => r.id === "roe")?.verdict, "fail");
 assert.equal(failPct.passed, 5);
+
+// The user's sheet example: ROCE 9.90, ROE 7.00, QoQ sales 1.56, QoQ profit −18.9,
+// Qtr sales var 24.0, Qtr profit var 163, OPM 9.47 vs 9.93 → 3 of 7 → NO.
+const sheet = sevenRuleScore({
+  roce: 9.9,
+  roe: 7,
+  sales: [100, 122.1, 124],
+  profit: [10, 32.43, 26.3],
+  opm: [9, 9.93, 9.47],
+  labels: ["Mar 2023", "Dec 2023", "Mar 2024"],
+  order: "newest-last",
+});
+const v = (id: string) => sheet.rules.find((r) => r.id === id)?.verdict;
+assert.equal(v("roce"), "fail");
+assert.equal(v("roe"), "fail");
+assert.equal(v("sales_qoq"), "fail");
+assert.equal(v("profit_qoq"), "fail");
+assert.equal(v("sales_yoy"), "pass");
+assert.equal(v("profit_yoy"), "pass");
+assert.equal(v("opm_trend"), "pass"); // −0.46 pts dip is inside −1.5
+assert.equal(sheet.passed, 3);
+assert.equal(sheet.ratingLabel, "NO");
+
+// Sheet edges: exactly 15 ROCE/ROE passes; QoQ 5% passes; OPM −1.5 pts fails.
+const edges = sevenRuleScore({
+  roce: 15,
+  roe: 15,
+  sales: [100, 100, 105],
+  profit: [10, 10, 10.5],
+  opm: [10, 11.5, 10],
+  labels: ["Mar 2023", "Dec 2023", "Mar 2024"],
+  order: "newest-last",
+});
+const e = (id: string) => edges.rules.find((r) => r.id === id)?.verdict;
+assert.equal(e("roce"), "pass");
+assert.equal(e("roe"), "pass");
+assert.equal(e("sales_qoq"), "pass");
+assert.equal(e("profit_qoq"), "pass");
+assert.equal(e("opm_trend"), "fail");
 
 console.log("seven-rule-score.test.ts: ok");

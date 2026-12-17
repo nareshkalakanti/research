@@ -59,13 +59,18 @@ export type SevenRuleInput = {
   dates?: string[] | null;
 };
 
-/** Thresholds in percent points (ROCE/ROE > 15%). */
+/**
+ * Thresholds in percent points — the user's 7-rule sheet: each rule passes at
+ * or above its mark (ROCE/ROE ≥ 15, QoQ sales/profit ≥ 5, YoY quarter sales/profit ≥ 10).
+ */
 const ROCE_MIN_PCT = 15;
 const ROE_MIN_PCT = 15;
-const SALES_QOQ_MIN = 10;
-const PROFIT_QOQ_MIN = 10;
+const SALES_QOQ_MIN = 5;
+const PROFIT_QOQ_MIN = 5;
 const SALES_YOY_MIN = 10;
-const PROFIT_YOY_MIN = 15;
+const PROFIT_YOY_MIN = 10;
+/** OPM rule: latest − prior quarter must be above this (a dip under 1.5 pts still passes). */
+const OPM_MAX_DIP_PTS = -1.5;
 const RULE_COUNT = 7;
 
 function finite(v: number | null | undefined): v is number {
@@ -178,7 +183,7 @@ function verdictFromThreshold(
   min: number,
 ): RuleVerdict {
   if (value == null) return "unknown";
-  if (value > min) return "pass";
+  if (value >= min) return "pass";
   return "fail";
 }
 
@@ -188,8 +193,8 @@ export function sevenRuleRatingFromPassed(passed: number): {
 } {
   if (passed >= 7) return { rating: "strong_buy", ratingLabel: "Strong Buy" };
   if (passed === 6) return { rating: "buy", ratingLabel: "Buy" };
-  if (passed === 5) return { rating: "deep_dive", ratingLabel: "Needs review" };
-  return { rating: "no", ratingLabel: "No" };
+  if (passed === 5) return { rating: "deep_dive", ratingLabel: "Deep Dive" };
+  return { rating: "no", ratingLabel: "NO" };
 }
 
 /** Profit QoQ/YoY — UNKNOWN when prior ≤ 0 (avoid misleading % on zero/loss base). */
@@ -228,60 +233,60 @@ export function sevenRuleScore(input: SevenRuleInput): SevenRuleResult {
   const [opmLatest, opmPrev] = pairLatestPrev(opm);
   let opmVerdict: RuleVerdict = "unknown";
   if (opmLatest != null && opmPrev != null) {
-    opmVerdict = opmLatest > opmPrev ? "pass" : "fail";
+    opmVerdict = opmLatest - opmPrev > OPM_MAX_DIP_PTS ? "pass" : "fail";
   }
 
   const rules: SevenRuleRule[] = [
     {
       id: "roce",
-      label: "ROCE > 15%",
+      label: "ROCE ≥ 15%",
       verdict:
-        rocePct != null ? (rocePct > ROCE_MIN_PCT ? "pass" : "fail") : "unknown",
+        rocePct != null ? (rocePct >= ROCE_MIN_PCT ? "pass" : "fail") : "unknown",
       value: fmtPctPts(rocePct),
-      threshold: "> 15%",
+      threshold: "≥ 15%",
     },
     {
       id: "roe",
-      label: "ROE > 15%",
-      verdict: roePct != null ? (roePct > ROE_MIN_PCT ? "pass" : "fail") : "unknown",
+      label: "ROE ≥ 15%",
+      verdict: roePct != null ? (roePct >= ROE_MIN_PCT ? "pass" : "fail") : "unknown",
       value: fmtPctPts(roePct),
-      threshold: "> 15%",
+      threshold: "≥ 15%",
     },
     {
       id: "sales_qoq",
-      label: "QoQ sales growth > 10%",
+      label: "QoQ sales growth ≥ 5%",
       verdict: verdictFromThreshold(salesQoq, SALES_QOQ_MIN),
       value: fmtPctPts(salesQoq),
-      threshold: "> 10%",
+      threshold: "≥ 5%",
     },
     {
       id: "profit_qoq",
-      label: "QoQ profit growth > 10%",
+      label: "QoQ profit growth ≥ 5%",
       verdict: verdictFromThreshold(profitQoq, PROFIT_QOQ_MIN),
       value: fmtPctPts(profitQoq),
-      threshold: "> 10%",
+      threshold: "≥ 5%",
     },
     {
       id: "sales_yoy",
-      label: "YoY quarterly sales > 10%",
+      label: "YoY quarterly sales ≥ 10%",
       verdict: verdictFromThreshold(salesYoy, SALES_YOY_MIN),
       value:
         fmtPctPts(salesYoy) ??
         yoyUnknownNote(sales, labels, "sales"),
-      threshold: "> 10%",
+      threshold: "≥ 10%",
     },
     {
       id: "profit_yoy",
-      label: "YoY quarterly profit > 15%",
+      label: "YoY quarterly profit ≥ 10%",
       verdict: verdictFromThreshold(profitYoy, PROFIT_YOY_MIN),
       value:
         fmtPctPts(profitYoy) ??
         yoyUnknownNote(profit, labels, "profit"),
-      threshold: "> 15%",
+      threshold: "≥ 10%",
     },
     {
       id: "opm_trend",
-      label: "Latest OPM > prior quarter",
+      label: "Latest OPM not down 1.5 pts+ vs prior quarter",
       verdict: opmVerdict,
       value:
         opmLatest != null && opmPrev != null
@@ -289,7 +294,7 @@ export function sevenRuleScore(input: SevenRuleInput): SevenRuleResult {
           : opmLatest != null
             ? fmtPctPts(opmLatest)
             : null,
-      threshold: "↑ vs prior Q",
+      threshold: "> −1.5 pts vs prior Q",
     },
   ];
 

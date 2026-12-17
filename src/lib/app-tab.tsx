@@ -30,6 +30,7 @@ export type AppTab =
   | "micro-sectors"
   | "micro-highlow"
   | "sme-discovery"
+  | "buybacks"
   | "momentum-money"
   | "ipo2"
   | "picks"
@@ -57,6 +58,7 @@ export const APP_TABS: { id: AppTab; label: string; short: string }[] = [
   { id: "picks", label: "Picks tracker", short: "Picks" },
   { id: "portfolio", label: "Portfolio", short: "Port" },
   { id: "concall-drift", label: "Concall Drift", short: "Drift" },
+  { id: "buybacks", label: "Buybacks", short: "Buyback" },
   { id: "scan", label: "Strategy", short: "Strategy" },
   { id: "watchlist", label: "Watchlist", short: "Watch" },
   { id: "scanner", label: "Stocks scan", short: "Scan" },
@@ -136,6 +138,7 @@ export const APP_GROUPS: AppGroup[] = [
       { id: "ipo2", label: "LLM Strategy", view: { param: "v", value: "llm" } },
       { id: "micro-sectors", label: "Micro Monopolies" },
       { id: "sme-discovery", label: "SME Discovery" },
+      { id: "buybacks", label: "Buybacks" },
       { id: "price-action", label: "Price Action" },
       { id: "breakouts", label: "Breakouts" },
       { id: "momentum-money", label: "Money & Momentum" },

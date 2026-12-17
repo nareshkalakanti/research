@@ -359,6 +359,22 @@ function barsAreFresh(bars: Bar[], maxAgeDays = 12): boolean {
 }
 
 /**
+ * Prepend `older` bars dated before `newer` starts — only when both boards
+ * trade at the same price where they meet (same share, not a ghost symbol).
+ */
+function stitchOlderBars(older: Bar[], newer: Bar[]): Bar[] {
+  const start = newer[0]!.date;
+  const head = older.filter((b) => b.date < start);
+  if (!head.length) return newer;
+  const atJoin = older.find((b) => b.date >= start);
+  const ref = atJoin ?? head[head.length - 1]!;
+  const tip = newer[0]!;
+  if (!(ref.close > 0) || !(tip.close > 0)) return newer;
+  if (Math.abs(ref.close / tip.close - 1) > 0.08) return newer;
+  return [...head, ...newer];
+}
+
+/**
  * Try NSE / SME / BSE Yahoo aliases; keep the series with the most bars.
  * Prefer the primary board when it has enough history; otherwise fall through
  * to aliases (SME often needs `.BO` when `-SM.NS` is a stub / missing).
@@ -378,6 +394,18 @@ async function fetchBarsWithCandidates(
 
   let best: Bar[] = [];
   let primaryBars: Bar[] = [];
+  // Older history from another board (e.g. a BSE veteran that only listed on
+  // NSE recently): Yahoo's .NS series starts at the NSE listing date.
+  let olderAlias: Bar[] = [];
+  const startsLate = (bars: Bar[]) => {
+    const first = bars[0]?.date;
+    if (!first) return false;
+    const gapDays =
+      (Date.parse(`${first.slice(0, 10)}T12:00:00Z`) -
+        Date.parse(`${period1}T12:00:00Z`)) /
+      86_400_000;
+    return gapDays > 120;
+  };
 
   // Try primary board first, then NSE/SME/BSE aliases. Cap keeps latency
   // bounded but must include `.BO` — many BSE-only names are tagged NSE in
@@ -401,10 +429,23 @@ async function fetchBarsWithCandidates(
             : bars;
       if (symbol === primary) {
         primaryBars = cleaned;
-        // Enough + fresh tip on primary board — stop (avoid ghost alias thrash).
-        if (cleaned.length >= enough && barsAreFresh(cleaned)) {
+        // Enough + fresh tip on primary board — stop (avoid ghost alias thrash),
+        // unless it starts long after the requested window (recent listing on
+        // this board; another board may hold the earlier years).
+        if (
+          cleaned.length >= enough &&
+          barsAreFresh(cleaned) &&
+          !startsLate(cleaned)
+        ) {
           return primaryBars;
         }
+      } else if (
+        primaryBars.length &&
+        cleaned.length &&
+        cleaned[0]!.date < primaryBars[0]!.date &&
+        (!olderAlias.length || cleaned[0]!.date < olderAlias[0]!.date)
+      ) {
+        olderAlias = cleaned;
       }
       if (cleaned.length > best.length) best = cleaned;
     } catch {
@@ -422,6 +463,15 @@ async function fetchBarsWithCandidates(
           : best.length >= primaryBars.length
             ? best
             : primaryBars;
+
+  if (
+    out === primaryBars &&
+    olderAlias.length &&
+    primaryBars.length &&
+    startsLate(primaryBars)
+  ) {
+    out = stitchOlderBars(olderAlias, primaryBars);
+  }
 
   // App-wide: Yahoo stub / missing SME history → Groww daily candles.
   if (interval === "1d" && (out.length < enough || !barsAreFresh(out))) {

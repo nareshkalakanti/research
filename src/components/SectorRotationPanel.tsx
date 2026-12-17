@@ -591,6 +591,9 @@ function MiniSpark({ pts }: { pts: Point[] }) {
   );
 }
 
+/** Themes are hand-built baskets (a stock can be in several); their ids start with `theme:`. */
+const isThemeCard = (id: string) => id.startsWith("theme:");
+
 /**
  * Roll industry baskets up to StockScans sector cards.
  * Each ticker joins only its true StockScans sector — not the whole industry
@@ -767,8 +770,8 @@ export function SectorRotationPanel() {
   const crossRank = boardFilter === "picking" || boardFilter === "fading";
   /** Watchlist only (starred baskets). */
   const [watchOnly, setWatchOnly] = useState(false);
-  /** Sectors (default) / Industries / All. */
-  const [typeFilter, setTypeFilter] = useState<"all" | "sector" | "industry">(
+  /** Sectors / Industries (default) / Themes / All. All is sectors + industries (themes overlap them). */
+  const [typeFilter, setTypeFilter] = useState<"all" | "sector" | "industry" | "theme">(
     "industry",
   );
   /** Side drawer: show every member vs top 10. */
@@ -802,6 +805,8 @@ export function SectorRotationPanel() {
     byId: Record<string, Record<string, number | null>>;
   } | null>(null);
   const [editLabel, setEditLabel] = useState("");
+  /** Theme drawer: add / remove stocks, rename, delete. */
+  const [themeEdit, setThemeEdit] = useState(false);
   const [shotBusy, setShotBusy] = useState(false);
   const [shotQueued, setShotQueued] = useState(0);
   const [shotPreview, setShotPreview] = useState<string | null>(null);
@@ -835,11 +840,13 @@ export function SectorRotationPanel() {
         ok?: boolean;
         error?: string;
         sectors?: Card[];
+        themes?: Card[];
       };
       if (!res.ok || json.ok === false) {
         throw new Error(json.error || `HTTP ${res.status}`);
       }
-      const next = json.sectors ?? [];
+      // Industries and themes share one list (drawer, charts, stars); the Type filter splits them.
+      const next = [...(json.sectors ?? []), ...(json.themes ?? [])];
       // Keep period returns + sparklines so filter / star / silent reloads do not
       // wipe charts or force a full re-rank.
       setCards((prev) => {
@@ -1130,7 +1137,7 @@ export function SectorRotationPanel() {
       const res = await fetch("/api/sector-rotation", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ create: true, label }),
+        body: JSON.stringify({ create: true, label, ...(typeFilter === "theme" ? { theme: true } : {}) }),
       });
       const json = (await res.json()) as {
         ok?: boolean;
@@ -1167,7 +1174,7 @@ export function SectorRotationPanel() {
       await loadBoard();
       await loadDetail(json.sector.id);
       if (failed.length) {
-        setError(`Sector created, but could not add: ${failed.join(", ")}`);
+        setError(`${typeFilter === "theme" ? "Theme" : "Sector"} created, but could not add: ${failed.join(", ")}`);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -1437,6 +1444,13 @@ export function SectorRotationPanel() {
     setAddQ("");
     await loadDetail(openId);
     void loadBoard({ silent: true });
+    if (isThemeCard(openId)) restaleTheme(openId);
+  };
+
+  /** A theme's stocks changed: pull the ranks again and redraw its card's line. */
+  const restaleTheme = (id: string) => {
+    setRankTable(null);
+    setCards((prev) => prev.map((c) => (c.id === id ? { ...c, window_range: undefined } : c)));
   };
 
   const removeTicker = async (ticker: string) => {
@@ -1455,6 +1469,7 @@ export function SectorRotationPanel() {
       return;
     }
     await Promise.all([loadBoard({ silent: true }), loadDetail(openId)]);
+    if (isThemeCard(openId)) restaleTheme(openId);
   };
 
   const openCard = detail?.card;
@@ -1485,7 +1500,8 @@ export function SectorRotationPanel() {
     };
 
     const matchesFilters = (c: Card) => {
-      if ((c.n ?? 0) < minN) return false;
+      // Themes are hand-picked: show them whatever their size.
+      if (!isThemeCard(c.id) && (c.n ?? 0) < minN) return false;
       if (needle && !c.label.toLowerCase().includes(needle)) return false;
       if (pickedSec.length && !pickedSec.includes(c.label)) return false;
       if (
@@ -1506,11 +1522,13 @@ export function SectorRotationPanel() {
     // Industry baskets with mcap/index-adjusted headcounts; returns read from the
     // rank table once it is in (the cards get them an effect later).
     const rankKey = range.toUpperCase();
-    const industries = cards.map((c) => {
+    const withRank = (c: Card) => {
       const w = withCapN(c);
       const pct = rankedReady && rankTable ? rankTable.byId[c.id]?.[rankKey] : undefined;
       return pct === undefined || pct === w.sector_pct ? w : { ...w, sector_pct: pct };
-    });
+    };
+    const industries = cards.filter((c) => !isThemeCard(c.id)).map(withRank);
+    const themes = cards.filter((c) => isThemeCard(c.id)).map(withRank);
 
     let rows: Card[];
     /** All view: the sector cards, ranked apart from the industries (a sector is its industries rolled up). */
@@ -1544,6 +1562,8 @@ export function SectorRotationPanel() {
           ...indRows.filter((c) => !seen.has(c.label.toLowerCase())),
         ];
       }
+    } else if (typeFilter === "theme") {
+      rows = nonemptyFirst(themes.filter(matchesFilters));
     } else {
       // Industries: filter baskets as-is (same universe Top/Bottom ranks against).
       rows = nonemptyFirst(industries.filter(matchesFilters));
@@ -1864,7 +1884,7 @@ export function SectorRotationPanel() {
   const deleteOpenSector = async () => {
     if (!openId) return;
     const label = (editLabel || openCard?.label || "this sector").trim();
-    if (!window.confirm(`Delete sector “${label}”?`)) return;
+    if (!window.confirm(`Delete ${openId && isThemeCard(openId) ? "theme" : "sector"} “${label}”?`)) return;
     const res = await fetch("/api/sector-rotation", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1955,7 +1975,7 @@ export function SectorRotationPanel() {
             className="btn-ghost"
             onClick={() => setAdding((v) => !v)}
           >
-            {adding ? "Cancel" : "+ Add sector"}
+            {adding ? "Cancel" : typeFilter === "theme" ? "+ Add theme" : "+ Add sector"}
           </button>
         </div>
       </header>
@@ -1993,6 +2013,7 @@ export function SectorRotationPanel() {
               [
                 ["sector", "Sectors"],
                 ["industry", "Industries"],
+                ["theme", "Themes"],
                 ["all", "All"],
               ] as const
             ).map(([id, label]) => (
@@ -2123,17 +2144,17 @@ export function SectorRotationPanel() {
         <div className="rot-create-top">
         <input
           className="fam-dash-search"
-          placeholder="Sector name"
+          placeholder={typeFilter === "theme" ? "Theme name (e.g. Railways, EMS, Defence exports)" : "Sector name"}
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
-          aria-label="New sector name"
+          aria-label={typeFilter === "theme" ? "New theme name" : "New sector name"}
         />
         <button
           type="submit"
           className="btn-ghost"
           disabled={creating || newName.trim().length < 2}
         >
-          {creating ? "Saving…" : "Create sector"}
+          {creating ? "Saving…" : typeFilter === "theme" ? "Create theme" : "Create sector"}
         </button>
         </div>
         <div className="fam-dash-create-cos">
@@ -2164,6 +2185,8 @@ export function SectorRotationPanel() {
             submitLabel="add"
           />
         </div>
+        {/* Screenshots build industry baskets: not offered when making a theme. */}
+        {typeFilter !== "theme" ? (
         <div
           ref={shotWell}
           className={`din-paste-well rot-shot rot-shot-mini${shotDrag ? " is-drag" : ""}${shotBusy ? " is-busy" : ""}`}
@@ -2240,6 +2263,7 @@ export function SectorRotationPanel() {
             </p>
           ) : null}
         </div>
+        ) : null}
       </form>
       ) : null}
 
@@ -2269,7 +2293,7 @@ export function SectorRotationPanel() {
             <span>
               {sortedCards.length
                 ? showAll || shownCount >= sortedCards.length
-                  ? `${sortedCards.length} ${typeFilter === "industry" ? "industries" : typeFilter === "sector" ? "sectors" : "baskets"}`
+                  ? `${sortedCards.length} ${typeFilter === "industry" ? "industries" : typeFilter === "sector" ? "sectors" : typeFilter === "theme" ? (sortedCards.length === 1 ? "theme" : "themes") : "baskets"}`
                   : `Showing ${shownCount} of ${sortedCards.length}`
                 : rankingWait
                   ? "Ranking…"
@@ -2405,7 +2429,7 @@ export function SectorRotationPanel() {
               </div>
               <div className="rot-drawer-stats">
                 <span className={(openCard?.sector_pct ?? 0) >= 0 ? "pos" : "neg"}>
-                  Sector: {fmtPct(openCard?.sector_pct ?? null)}
+                  {openId && isThemeCard(openId) ? "Theme" : "Sector"}: {fmtPct(openCard?.sector_pct ?? null)}
                 </span>
                 <span className={(openCard?.bench_pct ?? 0) >= 0 ? "pos" : "neg"}>
                   {benchLabel}: {fmtPct(openCard?.bench_pct ?? null)}
@@ -2418,6 +2442,68 @@ export function SectorRotationPanel() {
                   ? ` · ${(openCard.up ?? 0)} stocks up, ${(openCard.down ?? 0)} down`
                   : ""}
               </p>
+              {openId && isThemeCard(openId) ? (
+                <div className="rot-theme-edit">
+                  <button
+                    type="button"
+                    className="rot-theme-edit-toggle"
+                    aria-expanded={themeEdit}
+                    onClick={() => setThemeEdit((v) => !v)}
+                  >
+                    {themeEdit ? "Done" : "Edit theme"}
+                  </button>
+                  {themeEdit ? (
+                    <div className="rot-theme-edit-body">
+                      <TickerSuggest
+                        value={addQ}
+                        onChange={setAddQ}
+                        onSelect={(h) => void addTicker(h)}
+                        clearOnSelect
+                        persistGroww={false}
+                        placeholder="Add a stock to this theme…"
+                        className="fam-dash-search"
+                        submitLabel="add"
+                      />
+                      {detail?.members?.length ? (
+                        <div className="fam-dash-create-cos">
+                          {detail.members.map((m) => (
+                            <span key={m.ticker} className="fam-dash-create-chip">
+                              <span className="mono">{m.ticker}</span>
+                              <button
+                                type="button"
+                                title={`Remove ${m.ticker} from this theme`}
+                                onClick={() => void removeTicker(m.ticker)}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                      <form
+                        className="rot-theme-edit-row"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void saveLabel();
+                        }}
+                      >
+                        <input
+                          className="fam-dash-search"
+                          value={editLabel}
+                          onChange={(e) => setEditLabel(e.target.value)}
+                          aria-label="Theme name"
+                        />
+                        <button type="submit" className="btn-ghost" disabled={editLabel.trim() === (openCard?.label ?? "")}>
+                          Rename
+                        </button>
+                        <button type="button" className="btn-ghost rot-theme-delete" onClick={() => void deleteOpenSector()}>
+                          Delete theme
+                        </button>
+                      </form>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               <div className="div-drawer-sort">
                 <div className="rot-seg rot-seg--quiet" role="group" aria-label="Sort stocks">
                   <button type="button" className={drawerSort === "return" ? "on" : ""} aria-pressed={drawerSort === "return"} onClick={() => setDrawerSort("return")}>

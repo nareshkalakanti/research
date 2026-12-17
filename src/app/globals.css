@@ -17838,7 +17838,7 @@ button.otrd-co-link {
 /* Napkin top card: market / industry / Sector Trend cycle row (NapkinCycle) */
 .napkin-cycle {
   display: grid;
-  grid-template-columns: minmax(150px, auto) minmax(220px, 1fr) minmax(260px, 1.3fr);
+  grid-template-columns: minmax(220px, 1fr) minmax(260px, 1.3fr);
   gap: 10px 24px;
   margin-top: 12px;
   padding-top: 12px;
@@ -18956,6 +18956,61 @@ html[data-theme="dark"] .napkin-eval-metric-cell b {
 .napkin-px-read .napkin-px-read-ema b {
   color: #60a5fa;
 }
+/* CWA 2 Sigma arrows (weekly): blue buy, magenta sell — as on the TradingView indicator. */
+.napkin-px-chart-plot .napkin-px-cwa {
+  color: #2962ff;
+  cursor: help;
+}
+.napkin-px-chart-plot .napkin-px-cwa--sell {
+  color: #d500f9;
+}
+.napkin-px-chart-plot .napkin-px-cwa line {
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+.napkin-px-chart-plot .napkin-px-cwa path {
+  fill: currentColor;
+}
+.napkin-px-read .napkin-px-read-cwa {
+  color: #2962ff;
+  font-weight: 700;
+}
+.napkin-px-read .napkin-px-read-cwa--sell {
+  color: #d500f9;
+}
+/* CWA 2 Sigma Dashboard (open trade), like the TradingView indicator's table. */
+.napkin-cwa-dash {
+  position: absolute;
+  left: 8px;
+  z-index: 1;
+  border-collapse: collapse;
+  font-family: var(--napkin-ui);
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.napkin-cwa-dash caption {
+  caption-side: top;
+  text-align: left;
+  padding: 2px 6px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+}
+.napkin-cwa-dash th,
+.napkin-cwa-dash td {
+  padding: 2px 8px;
+  border-top: 1px solid var(--line);
+}
+.napkin-cwa-dash th { text-align: left; font-weight: 500; color: var(--muted); }
+.napkin-cwa-dash td { text-align: right; font-weight: 700; }
+.napkin-cwa-dash--up td { color: var(--mcs-up, #0f766e); }
+.napkin-cwa-dash--down td { color: var(--mcs-down, #b91c1c); }
+
+
 /* Readout in the chart's top-left: OHLC + change of the hovered (or latest) bar, then the averages */
 .napkin-px-read {
   position: absolute;
@@ -24298,12 +24353,6 @@ html[data-theme="light"] .vx-bar-track {
   background: rgba(142, 157, 192, 0.12);
   color: var(--vx-muted);
 }
-/* Napkin Score: weak pills (below half, or red flags raised) get a red ring for caution. */
-.vx-score.vx-score--caution {
-  box-shadow:
-    0 0 0 2px var(--bg, #fff),
-    0 0 0 3.5px var(--vx-red, #d6455d);
-}
 /* Napkin Evaluation: same capsule style, sized to match other Score pills. */
 .nsc-cell .vx-score--val {
   margin-top: 2px;
@@ -29246,6 +29295,29 @@ html[data-theme] .topbar .btn-logout { height: 34px; padding: 0 12px; border-rad
 .div-col { background: var(--surface); }
 /* Micro Monopolies drawer: sort toggle and the per-stock checks count (breakdown in its hover) */
 .div-drawer-sort { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 0.78rem; }
+/* Trends › Themes: edit area in the theme drawer (add / remove stocks, rename, delete) */
+.rot-theme-edit { margin-top: 8px; font-size: 0.78rem; }
+.rot-theme-edit-toggle {
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 3px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.rot-theme-edit-toggle:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.rot-theme-edit-body {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.rot-theme-edit-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rot-theme-edit-row .fam-dash-search { flex: 1 1 160px; min-width: 0; }
+.rot-theme-delete { color: var(--danger, #b91c1c); }
 .div-tail {
   display: inline-flex;
   align-items: center;
@@ -29688,3 +29760,50 @@ html[data-theme="light"] .vx-pcd .vx-filters .vx-field--pick .fb-multi-btn {
   cursor: pointer;
 }
 .ndf-reopen:hover { color: var(--ink); }
+
+/* Buybacks page: the user's buyback sheet — inputs typed in the row, last four columns worked out. */
+.bb-add { display: flex; gap: 8px; align-items: center; margin: 4px 0 12px; }
+.bb-add button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; }
+.bb-add button:disabled { opacity: 0.5; cursor: default; }
+.bb-error { color: var(--vx-red, #d6455d); font-size: 13px; }
+.bb-table td, .bb-table th { white-space: nowrap; vertical-align: middle; padding: 3px 6px; }
+/* Headers wrap onto two or three lines so all twelve columns fit the screen. */
+html .vx-table.bb-table thead th { white-space: normal; max-width: 7.5em; padding-left: 12px; font-size: 0.7rem; line-height: 1.25; vertical-align: bottom; padding-bottom: 8px; }
+.bb-table tr.bb-sec th { padding-top: 14px; max-width: none; white-space: nowrap; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.bb-table tr.bb-sec small { margin-left: 6px; font-weight: 400; }
+.bb-empty { color: var(--muted); font-size: 13px; }
+.bb-in {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 3px 5px;
+  text-align: inherit;
+}
+.bb-in:hover { border-color: var(--line); }
+.bb-in:focus { outline: none; border-color: var(--muted); background: var(--bg); }
+.bb-in--stock { width: 11em; text-align: left; font-weight: 600; }
+.bb-add .bb-in--stock { border-color: var(--line); font-weight: 400; }
+.bb-cell { display: inline-flex; align-items: center; gap: 1px; }
+.bb-cell small { color: var(--muted); }
+.bb-table td.num .bb-in { text-align: right; }
+.bb-out { font-variant-numeric: tabular-nums; }
+.bb-out--key { font-weight: 700; }
+.bb-up { color: var(--mcs-up, #0f766e); }
+.bb-down { color: var(--mcs-down, #b91c1c); }
+.bb-apply {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--mcs-up, #0f766e);
+  border: 1px solid currentColor;
+}
+.bb-act { text-align: right; }
+.bb-act button { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; padding: 2px 6px; }
+.bb-act button:hover { color: var(--ink); }
+.bb-act .bb-del:hover { color: var(--vx-red, #d6455d); }
+.bb-steps { margin: 0 0 8px; padding-left: 1.2em; }

@@ -5,8 +5,6 @@ import { NapkinFundHolders } from "@/components/napkin/NapkinFundHolders";
 import { NapkinScorecard } from "@/components/napkin/NapkinScorecard";
 import { NapkinPortfolioEval } from "@/components/napkin/NapkinPortfolioEval";
 import { NapkinPeriodChart } from "@/components/napkin/NapkinPeriodChart";
-import { useQualityFlags } from "@/components/napkin/NapkinQualityFlags";
-import { quarterRankFromPanel } from "@/lib/quarter-rank";
 import { sevenRuleFromPanel } from "@/lib/seven-rule-score";
 import type { ExpandQuarterData } from "@/lib/use-expand-quarters";
 import type { NapkinResearch } from "@/lib/napkin/types";
@@ -14,7 +12,6 @@ import type { NapkinResearch } from "@/lib/napkin/types";
 export function NapkinCompanyContext({
   ticker,
   exchange,
-  price,
   roe,
   roce,
   qtr,
@@ -24,7 +21,6 @@ export function NapkinCompanyContext({
   qtr: ExpandQuarterData;
   ticker: string;
   exchange?: string | null;
-  price: number | null;
   roe?: number | null;
   roce?: number | null;
   /** Napkin growth checks, for the Evaluation row's Growth bubble. */
@@ -39,12 +35,6 @@ export function NapkinCompanyContext({
     [qtr.panel, roe, roce],
   );
 
-  const qrank = useMemo(
-    () => (qtr.panel?.labels?.length ? quarterRankFromPanel(qtr.panel, qtr.yoy) : null),
-    [qtr.panel, qtr.yoy],
-  );
-  const quality = useQualityFlags(ticker);
-
   return (
     <>
       <div className="napkin-sheet-section">
@@ -53,16 +43,7 @@ export function NapkinCompanyContext({
 
       <NapkinFundHolders ticker={ticker} />
 
-      <NapkinScorecard
-        sevenRule={sevenRule}
-        qrank={qrank}
-        qtr={qtr}
-        price={price}
-        quality={quality.q}
-        qualityReady={quality.ready}
-        ticker={ticker}
-        market={market}
-      />
+      <NapkinScorecard sevenRule={sevenRule} />
 
       <NapkinPortfolioEval
         ticker={ticker}

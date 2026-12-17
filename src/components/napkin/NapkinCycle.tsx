@@ -80,11 +80,10 @@ export function NapkinCycle({ ticker }: { ticker: string }) {
   }, [ticker]);
 
   const data = res?.t === ticker ? res.data : null;
-  if (!data) return <div className="napkin-cycle napkin-cycle--loading">Market and sector cycle…</div>;
+  if (!data) return <div className="napkin-cycle napkin-cycle--loading">Sector cycle…</div>;
   if (!data.ok) return <div className="napkin-cycle napkin-cycle--loading">Cycle not available: {data.error}</div>;
 
   const { wind } = data.rules;
-  const m = data.market ? signal(data.market, wind.favour, wind.minStocks) : null;
   const ind = data.industry ? signal(data.industry, wind.favour, wind.minStocks) : null;
   const t = data.trend;
 
@@ -105,18 +104,7 @@ export function NapkinCycle({ ticker }: { ticker: string }) {
   const num = (v: number | null) => <b className={`napkin-cyc-n napkin-cyc-n--${v == null ? "neu" : v >= 0 ? "up" : "down"}`}>{pct(v)}</b>;
 
   return (
-    <div className="napkin-cycle" role="group" aria-label="Market and sector cycle">
-      <div className="napkin-cycle-cell">
-        <em>Market</em>
-        {m && data.market ? (
-          <Tag tone={m.tone} title={breadthTitle("Full Market", data.market, wind.favour, wind.smaDays, data.as_of)}>
-            {m.label}
-          </Tag>
-        ) : (
-          <span className="vx-hint">—</span>
-        )}
-      </div>
-
+    <div className="napkin-cycle" role="group" aria-label="Sector cycle">
       <div className="napkin-cycle-cell">
         <em title={data.sector_name ? `${data.sector_name} › ${data.industry_name}` : undefined}>
           Industry · {data.industry_name ?? "not classified"}

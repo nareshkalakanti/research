@@ -235,6 +235,21 @@ function periodChangePct(full: Pt[], range: RangeKey): number | null {
 /**
  * Napkin price chart under the hero: period toggle, change %, line, MAs, return cards.
  */
+/** CWA 2 Sigma weekly trades from /api/quote-tape (Monday week keys). */
+type Cwa = {
+  buys: string[];
+  sells: Array<{ date: string; reason: "trail" | "stop" }>;
+  /** Trade still open: buy close, its week, and this week's stop. */
+  open: { date: string; entry: number; sl: number } | null;
+};
+
+const CWA_BUY_TIP =
+  "CWA 2 Sigma buy: weekly close broke above the upper Bollinger band (50, 2) and is above the 100-week EMA.";
+const CWA_SELL_TIP: Record<"trail" | "stop", string> = {
+  trail: "CWA 2 Sigma sell: weekly close fell below the ATR stop (last week's close − 1.8 × ATR 14).",
+  stop: "CWA 2 Sigma sell: weekly close 20% or more below the buy.",
+};
+
 export function NapkinPeriodChart({
   ticker,
   market,
@@ -244,6 +259,7 @@ export function NapkinPeriodChart({
 }) {
   const [series, setSeries] = useState<Pt[] | null>(null);
   const [bench, setBench] = useState<Array<{ date: string; close: number }> | null>(null);
+  const [cwa, setCwa] = useState<Cwa | null>(null);
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState<RangeKey>("Weekly");
   const [hover, setHover] = useState<number | null>(null);
@@ -261,8 +277,9 @@ export function NapkinPeriodChart({
     if (market?.trim()) q.set("market", market.trim());
     void fetch(`/api/quote-tape?${q}`, { signal: AbortSignal.timeout(60_000) })
       .then((r) => r.json())
-      .then((j: { ok?: boolean; tape?: { series?: Pt[]; bench?: Array<{ date: string; close: number }> } }) => {
+      .then((j: { ok?: boolean; tape?: { series?: Pt[]; bench?: Array<{ date: string; close: number }>; cwa?: Cwa } }) => {
         if (!live) return;
+        setCwa(j.ok && j.tape?.cwa ? j.tape.cwa : null);
         setSeries(j.ok && Array.isArray(j.tape?.series) ? j.tape!.series! : null);
         setBench(j.ok && Array.isArray(j.tape?.bench) ? j.tape!.bench! : null);
       })
@@ -327,9 +344,10 @@ export function NapkinPeriodChart({
     const n = candles.length;
     const slot = innerW / n;
     const xAt = (i: number) => padL + (i + 0.5) * slot;
-    const bodyW = Math.max(0.6, Math.min(9, slot * 0.62));
+    const bodyW = Math.max(0.6, Math.min(7, slot * 0.6));
 
-    // Log price scale (like the reference chart): equal % moves get equal height.
+    // Price scale: log on wide ranges (equal % moves get equal height); linear on
+    // narrow ones (1M, 6M), where round ₹ gridlines must sit evenly spaced.
     const band = [
       ...candles.flatMap((c) => [c.high, c.low]),
       ...ma50,
@@ -338,20 +356,23 @@ export function NapkinPeriodChart({
     ].filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
     const lo0 = Math.min(...band);
     const hi0 = Math.max(...band);
-    const lLo0 = Math.log(lo0);
-    const lHi0 = Math.log(hi0);
-    const lPad = (lHi0 - lLo0) * 0.05 || 0.02;
-    const lLo = lLo0 - lPad;
-    const lSpan = lHi0 + lPad - lLo || 1;
-    const yAt = (v: number) => priceTop + priceH - ((Math.log(v) - lLo) / lSpan) * priceH;
+    const useLog = hi0 / lo0 > 2.2;
+    const tf = (v: number) => (useLog ? Math.log(v) : v);
+    const fLo0 = tf(lo0);
+    const fHi0 = tf(hi0);
+    const fRange = fHi0 - fLo0 || Math.abs(fHi0) * 0.02 || 1;
+    // Extra headroom on top: the OHLC readout sits over the top-left corner.
+    const fLo = fLo0 - fRange * 0.05;
+    const fSpan = fHi0 + fRange * 0.16 - fLo;
+    const yAt = (v: number) => priceTop + priceH - ((tf(v) - fLo) / fSpan) * priceH;
 
     // Price ticks, at least 26px apart. Wide ranges: 1 / 1.5 / 2 / 2.5 / 3 / 4 / 5 / 6 / 8 × 10^k (log steps);
     // narrow ranges (1M, 6M): even round steps (e.g. every ₹10 or ₹25), about 5–8 of them.
     const ticks: Array<{ v: number; y: number }> = [];
-    const pLo = Math.exp(lLo);
-    const pHi = Math.exp(lLo + lSpan);
+    const pLo = useLog ? Math.exp(fLo) : fLo;
+    const pHi = useLog ? Math.exp(fLo + fSpan) : fLo + fSpan;
     const cands: number[] = [];
-    if (pHi / pLo > 2.2) {
+    if (useLog) {
       for (let k = Math.floor(Math.log10(pLo)) - 1; k <= Math.ceil(Math.log10(pHi)); k += 1) {
         for (const m of [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8]) cands.push(m * 10 ** k);
       }
@@ -476,6 +497,22 @@ export function NapkinPeriodChart({
       xLabs.push({ x, label });
     }
 
+    // ---- CWA 2 Sigma (weekly views): ↑ under the buy week, ↓ over the sell week.
+    const marks: Array<{ i: number; x: number; y: number; sell: boolean; tip: string }> = [];
+    if (weekly && cwa) {
+      const buySet = new Set(cwa.buys);
+      const sellMap = new Map(cwa.sells.map((s) => [s.date, s.reason]));
+      candles.forEach((c, i) => {
+        const k = weekKey(c.date);
+        if (!k) return;
+        if (buySet.has(k)) {
+          marks.push({ i, x: xAt(i), y: Math.min(yAt(c.low) + 3, priceTop + priceH - 12), sell: false, tip: CWA_BUY_TIP });
+        }
+        const why = sellMap.get(k);
+        if (why) marks.push({ i, x: xAt(i), y: Math.max(yAt(c.high) - 3, priceTop + 12), sell: true, tip: CWA_SELL_TIP[why] });
+      });
+    }
+
     const last = candles[n - 1]!;
     return {
       w,
@@ -507,8 +544,9 @@ export function NapkinPeriodChart({
       xLabs,
       weekly,
       rs,
+      marks,
     };
-  }, [series, bench, range]);
+  }, [series, bench, cwa, range]);
 
   const periodTone =
     periodPct == null ? "" : periodPct >= 0 ? " napkin-px-chg--up" : " napkin-px-chg--down";
@@ -520,6 +558,7 @@ export function NapkinPeriodChart({
   const barChg = bar && prev != null && prev > 0 ? (bar.close / prev - 1) * 100 : null;
   const barTone = barChg == null ? "" : barChg >= 0 ? " napkin-px-chg--up" : " napkin-px-chg--down";
   const rsNow = chart?.rs && at >= 0 ? chart.rs.vals[at] : null;
+  const markAt = chart ? chart.marks.find((m) => m.i === at) : undefined;
 
   return (
     <section className="napkin-px-chart" aria-label="Price change over period" aria-busy={loading}>
@@ -564,6 +603,11 @@ export function NapkinPeriodChart({
                 C <b className={barTone}>{fmtTipPx(bar.close)}</b>
               </span>
               {barChg != null ? <b className={barTone}>{fmtPct(barChg)}</b> : null}
+              {markAt ? (
+                <b className={markAt.sell ? "napkin-px-read-cwa napkin-px-read-cwa--sell" : "napkin-px-read-cwa"} title={markAt.tip}>
+                  {markAt.sell ? "CWA sell" : "CWA buy"}
+                </b>
+              ) : null}
             </div>
             {chart.hasEma && chart.ema30[at] != null ? (
               <div className="napkin-px-read-row napkin-px-read-ema">
@@ -586,6 +630,46 @@ export function NapkinPeriodChart({
             ) : null}
           </div>
         ) : null}
+        {chart?.weekly && cwa?.open ? (() => {
+          const o = cwa.open;
+          const lastPx = chart.candles[chart.candles.length - 1]!.close;
+          const pnl = lastPx - o.entry;
+          const pnlPct = (pnl / o.entry) * 100;
+          return (
+            <table
+              className="napkin-cwa-dash"
+              style={{ top: `${((chart.priceTop + (chart.priceBot - chart.priceTop) * 0.55) / chart.h) * 100}%` }}
+              aria-label="CWA 2 Sigma open trade"
+            >
+              <caption>CWA 2 Sigma</caption>
+              <tbody>
+                <tr className="napkin-cwa-dash--up" title={`Bought at the close of the week of ${fmtTipDate(o.date)}`}>
+                  <th>Buy</th>
+                  <td>{o.entry.toFixed(1)}</td>
+                </tr>
+                <tr className="napkin-cwa-dash--up">
+                  <th>Qty.</th>
+                  <td>1</td>
+                </tr>
+                <tr
+                  className="napkin-cwa-dash--down"
+                  title="Stop for this week: last week's close − 1.8 × ATR (14), or 20% below the buy if that is higher. A weekly close under it is a sell."
+                >
+                  <th>SL</th>
+                  <td>{o.sl.toFixed(1)}</td>
+                </tr>
+                <tr className={pnl >= 0 ? "napkin-cwa-dash--up" : "napkin-cwa-dash--down"}>
+                  <th>P&amp;L</th>
+                  <td>
+                    {pnl >= 0 ? "+" : ""}
+                    {pnl.toFixed(1)} ({pnl >= 0 ? "+" : ""}
+                    {pnlPct.toFixed(1)}%)
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          );
+        })() : null}
         {chart ? (
           <svg
             viewBox={`0 0 ${chart.w} ${chart.h}`}
@@ -642,6 +726,19 @@ export function NapkinPeriodChart({
             {chart.hasEma && chart.pathEma ? (
               <path className="napkin-px-ma napkin-px-ma--ema30" d={chart.pathEma} fill="none" />
             ) : null}
+            {/* CWA 2 Sigma arrows: shaft + head, ↑ below the buy candle, ↓ above the sell candle. */}
+            {chart.marks.map((m) => {
+              const d = m.sell ? -1 : 1; // arrow points up (buy) or down (sell)
+              const tipY = m.y;
+              const tailY = m.y + d * 11;
+              return (
+                <g key={`cwa-${m.i}-${m.sell ? "s" : "b"}`} className={m.sell ? "napkin-px-cwa napkin-px-cwa--sell" : "napkin-px-cwa"}>
+                  <title>{m.tip}</title>
+                  <line x1={m.x} x2={m.x} y1={tipY + d * 3} y2={tailY} />
+                  <path d={`M${m.x.toFixed(1)} ${tipY.toFixed(1)}l3.2 ${(d * 4.5).toFixed(1)}h-6.4z`} />
+                </g>
+              );
+            })}
             <line
               className="napkin-px-last-line"
               x1={chart.padL}

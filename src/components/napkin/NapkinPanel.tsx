@@ -259,7 +259,6 @@ export function NapkinPanel() {
             <NapkinCompanyContext
               ticker={data.ticker}
               exchange={data.exchange}
-              price={napkinPrice}
               qtr={qtr}
               roe={parseDisplayedPct(napkinMetric(data.overview, "roe"))}
               roce={parseDisplayedPct(napkinMetric(data.overview, "roce"))}

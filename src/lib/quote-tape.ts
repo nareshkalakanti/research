@@ -3,7 +3,8 @@
  * All figures from Yahoo daily bars / quote — no issuer hardcoding.
  */
 import { fetchDailyBars, fetchNifty500DailyBars, fetchWeeklyBars } from "./ohlc";
-import { rollingMean } from "./indicators";
+import { rollingMean, type Bar } from "./indicators";
+import { cwaSigmaTrades, type CwaOpen, type CwaSell } from "./cwa-sigma";
 import { yfSymbolCandidates } from "./yfinance";
 import YahooFinance from "yahoo-finance2";
 import { computeReturnsPct, usableAnnounceResultDate } from "./result-dates";
@@ -57,7 +58,46 @@ export type QuoteTape = {
   series?: Array<{ date: string; close: number; open?: number; high?: number; low?: number }>;
   /** Nifty 500 daily closes for the Napkin RS panel. Only with { series: true }. */
   bench?: Array<{ date: string; close: number }>;
+  /**
+   * CWA 2 Sigma weekly trades (Monday week keys). Only with { series: true }.
+   */
+  cwa?: { buys: string[]; sells: CwaSell[]; open: CwaOpen | null };
 };
+
+/** Monday (UTC) of the week a YYYY-MM-DD date falls in. */
+function mondayKey(date: string): string {
+  const d = new Date(`${date.slice(0, 10)}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+/** Daily bars → weekly OHLC, labelled by the week's Monday. */
+function dailyToWeekly(bars: Bar[]): Bar[] {
+  const out: Bar[] = [];
+  for (const b of bars) {
+    if (!b.date || !Number.isFinite(b.close) || b.close <= 0) continue;
+    const key = mondayKey(b.date);
+    const hi = b.high > 0 ? b.high : b.close;
+    const lo = b.low > 0 ? b.low : b.close;
+    const cur = out[out.length - 1];
+    if (cur && cur.date === key) {
+      cur.high = Math.max(cur.high, hi);
+      cur.low = Math.min(cur.low, lo);
+      cur.close = b.close;
+      cur.volume += Number.isFinite(b.volume) ? b.volume : 0;
+    } else {
+      out.push({
+        date: key,
+        open: b.open > 0 ? b.open : b.close,
+        high: hi,
+        low: lo,
+        close: b.close,
+        volume: Number.isFinite(b.volume) ? b.volume : 0,
+      });
+    }
+  }
+  return out;
+}
 
 function lastMean(closes: number[], period: number): number | null {
   if (closes.length < period) return null;
@@ -328,6 +368,15 @@ export async function loadQuoteTape(
     result_date,
     ...(chart ? { chart } : {}),
     ...(series ? { series } : {}),
+    // Weekly from the daily series (live tip included) so arrows match the candles.
+    ...(series ? { cwa: cwaSigmaTrades(dailyToWeekly(series.map((p) => ({
+      date: p.date,
+      open: p.open ?? p.close,
+      high: p.high ?? p.close,
+      low: p.low ?? p.close,
+      close: p.close,
+      volume: 0,
+    })))) } : {}),
     ...(series && benchBars.length >= 60
       ? {
           bench: benchBars
