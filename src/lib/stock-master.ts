@@ -1,4 +1,7 @@
-import { syncRotationFromStockscans, type RotationSyncResult } from "./sector-rotation";
+import { isRightsOrPartlyPaid } from "./listing-name-match";
+import { loadMetricsMap } from "./metrics";
+import { loadScreenerIndustryMap } from "./screener-industries";
+import { labelKey, listRotationSectors, syncRotationFromStockscans, type RotationSyncResult } from "./sector-rotation";
 import { openSqliteNamed } from "./sqlite-utils";
 import { ssLabelCanon } from "./ss-labels";
 
@@ -472,13 +475,87 @@ export function withStockscansLabels<T extends { ticker: string; sector?: string
 
 // ---- Sector Rotation baskets ----------------------------------------------------------
 
-function rotationRows(db: Db): Array<{ ticker: string; name: string; market: string; industry: string }> {
-  return db
+type RotationRow = { ticker: string; name: string; market: string; industry: string };
+
+function rotationRows(db: Db): RotationRow[] {
+  const base = db
     .prepare(
       `SELECT ticker, name, COALESCE(exchange, 'NSE') AS market, industry FROM stocks
        WHERE source = 'stockscans' AND tracked = 1 AND active = 1 AND industry IS NOT NULL AND TRIM(industry) != ''`,
     )
-    .all() as Array<{ ticker: string; name: string; market: string; industry: string }>;
+    .all() as RotationRow[];
+  return [...base, ...extraRotationRows(db, base)];
+}
+
+/** A stock outside the app's company list counts only with a price and market cap this recent. */
+const EXTRA_PRICE_MAX_AGE_MS = 30 * 86_400_000;
+/** Screener sub-sector → Stocks Scan industry: at least this many shared stocks, this share on one industry. */
+const SUB_TO_SS_MIN_STOCKS = 3;
+const SUB_TO_SS_MIN_SHARE = 0.5;
+
+/**
+ * Listed, trading stocks the base rule leaves out:
+ *  - Stocks Scan stocks not in the app's company list (GIRRESORTS, HEMACEM);
+ *  - stocks added by hand (source "own", e.g. JKAGRI), whose industry is a Screener
+ *    label: placed in the basket of that name, else the Stocks Scan industry most
+ *    stocks of the same Screener sub-sector sit in.
+ * Inactive stocks (on the delisted / renamed list) stay out, as do rights and
+ * partly-paid stubs and stocks with no recent price and market cap.
+ */
+function extraRotationRows(db: Db, base: RotationRow[]): RotationRow[] {
+  const have = new Set(base.map((r) => r.ticker.toUpperCase()));
+  const cands = (
+    db
+      .prepare(
+        `SELECT ticker, name, COALESCE(exchange, 'NSE') AS market, industry, source FROM stocks
+         WHERE active = 1 AND industry IS NOT NULL AND TRIM(industry) != ''
+           AND NOT (source = 'stockscans' AND tracked = 1)`,
+      )
+      .all() as Array<RotationRow & { source: string | null }>
+  ).filter((r) => !have.has(r.ticker.toUpperCase()) && !isRightsOrPartlyPaid(r.ticker, r.name));
+  if (!cands.length) return [];
+  const metrics = loadMetricsMap();
+  const now = Date.now();
+  const trading = cands.filter((r) => {
+    const m = metrics.get(r.ticker.toUpperCase());
+    const at = m ? Date.parse(m.fetched_at) : NaN;
+    return !!m && (m.price ?? 0) > 0 && (m.market_cap_cr ?? 0) > 0 && Number.isFinite(at) && now - at <= EXTRA_PRICE_MAX_AGE_MS;
+  });
+  if (!trading.length) return [];
+
+  const basketKeys = new Set(listRotationSectors().map((s) => labelKey(s.label)));
+  let subToSs: Map<string, string> | null = null;
+  const screener = loadScreenerIndustryMap();
+  const ssFor = (sub: string): string | null => {
+    if (!subToSs) {
+      const tally = new Map<string, Map<string, number>>();
+      for (const r of base) {
+        const lab = screener.get(r.ticker.toUpperCase())?.sub_sector?.trim();
+        if (!lab) continue;
+        const m = tally.get(lab) ?? tally.set(lab, new Map()).get(lab)!;
+        m.set(r.industry, (m.get(r.industry) ?? 0) + 1);
+      }
+      subToSs = new Map();
+      for (const [lab, m] of tally) {
+        const total = [...m.values()].reduce((a, b) => a + b, 0);
+        const [ind, n] = [...m].sort((a, b) => b[1] - a[1])[0]!;
+        if (total >= SUB_TO_SS_MIN_STOCKS && n / total >= SUB_TO_SS_MIN_SHARE) subToSs.set(lab, ind);
+      }
+    }
+    return subToSs.get(sub) ?? null;
+  };
+
+  const out: RotationRow[] = [];
+  for (const r of trading) {
+    if (r.source === "stockscans" || basketKeys.has(labelKey(r.industry))) {
+      out.push({ ticker: r.ticker, name: r.name, market: r.market, industry: r.industry });
+      continue;
+    }
+    const sub = screener.get(r.ticker.toUpperCase())?.sub_sector?.trim() || r.industry;
+    const ind = ssFor(sub);
+    if (ind) out.push({ ticker: r.ticker, name: r.name, market: r.market, industry: ind });
+  }
+  return out;
 }
 
 /**

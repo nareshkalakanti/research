@@ -315,7 +315,7 @@ export function MicroDivergencePanel() {
                 close();
                 setView("leaders");
               }}
-              title="Top sub-sectors over 1Y, 6M, 3M and 1W, and the leaders' stocks by Value rank"
+              title="Top sub-sectors over 1Y, 6M, 3M and 1M, and the leaders' stocks by Value rank"
             >
               Leaders
             </button>

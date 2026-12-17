@@ -1,6 +1,6 @@
 /**
  * Sector leaders (Micro Monopolies › Leaders): the sub-sectors at the top over
- * 1Y, 6M, 3M and 1W, the ones that rank high on all four, and inside each of
+ * 1Y, 6M, 3M and 1M, the ones that rank high on all four, and inside each of
  * those the stocks ranked by Value › Ranking (Sales 3Y, ROCE 3Y, P/B).
  *
  * Sub-sectors are ranked on their median stock's return, not the basket
@@ -16,7 +16,7 @@ import {
 } from "./sector-rotation-board";
 import { rankValueSet, valueLegsForTickers } from "./value-tools";
 
-export const LEADER_PERIODS = ["1Y", "6M", "3M", "1W"] as const;
+export const LEADER_PERIODS = ["1Y", "6M", "3M", "1M"] as const;
 type Period = (typeof LEADER_PERIODS)[number];
 
 /** Sub-sectors listed under each period, and leaders shown. */
@@ -24,9 +24,9 @@ const TOP_PER_PERIOD = 10;
 const LEADERS = 10;
 /**
  * Weight of each period in the leader score: the longer trend counts most,
- * 1W only confirms (a week's move alone is mostly noise).
+ * 1M only confirms (a month's move alone is mostly noise).
  */
-export const LEADER_WEIGHTS: Record<Period, number> = { "1Y": 4, "6M": 3, "3M": 2, "1W": 1 };
+export const LEADER_WEIGHTS: Record<Period, number> = { "1Y": 4, "6M": 3, "3M": 2, "1M": 1 };
 const WEIGHT_SUM = LEADER_PERIODS.reduce((a, r) => a + LEADER_WEIGHTS[r], 0);
 /** Value-ranked stocks shown under each leader. */
 const STOCKS_PER_LEADER = 5;

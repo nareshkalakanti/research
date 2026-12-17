@@ -166,6 +166,101 @@ function ensureMetricsDb(): Database.Database {
   return db;
 }
 
+// ---------------------------------------------------------------------------
+// Market cap check against Screener. Yahoo's share count is often wrong for
+// small and SME stocks (RAJPUTANA: ₹8 Cr stored, ₹147 Cr on Screener), which
+// moves a stock in or out of a market-cap band. Screener's share count
+// (its market cap ÷ its price) times today's price replaces Yahoo's figure
+// when the two are more than MCAP_OFF_FACTOR apart.
+
+const MCAP_OFF_FACTOR = 3;
+/** Price moved this much since Screener's read: a split or bonus may have changed the share count. */
+const MCAP_SPLIT_GUARD = 2.5;
+const SCREENER_SHARES_MAX_AGE_MS = 120 * 86_400_000;
+const MCAP_REPAIR_EVERY_MS = 60 * 60 * 1000;
+
+type ScreenerShares = { shares: number; price: number; mcap: number };
+let screenerSharesCache: { at: number; map: Map<string, ScreenerShares> } | null = null;
+const mcapRepair = globalThis as unknown as { __mcapRepairAt?: number };
+
+function screenerSharesMap(db: Database.Database): Map<string, ScreenerShares> {
+  const now = Date.now();
+  if (screenerSharesCache && now - screenerSharesCache.at < 60_000) return screenerSharesCache.map;
+  const map = new Map<string, ScreenerShares>();
+  try {
+    const rows = db
+      .prepare(
+        `SELECT UPPER(ticker) AS t, json_extract(ratios_json, '$.market_cap_cr') AS mcap,
+                json_extract(ratios_json, '$.current_price') AS price, fetched_at
+         FROM screener_ratios_cache`,
+      )
+      .all() as Array<{ t: string; mcap: number | null; price: number | null; fetched_at: string }>;
+    for (const r of rows) {
+      if (!(r.mcap != null && r.mcap > 0 && r.price != null && r.price > 0)) continue;
+      const at = Date.parse(r.fetched_at);
+      if (!Number.isFinite(at) || now - at > SCREENER_SHARES_MAX_AGE_MS) continue;
+      map.set(r.t, { shares: r.mcap / r.price, price: r.price, mcap: r.mcap });
+    }
+  } catch {
+    /* no Screener ratios table yet */
+  }
+  screenerSharesCache = { at: now, map };
+  return map;
+}
+
+/** Market cap to store: Yahoo's, unless Screener's share count says it is more than 3× off. */
+function checkedMcap(
+  sh: ScreenerShares | undefined,
+  price: number | null | undefined,
+  mcap: number | null | undefined,
+): number | null {
+  const own = mcap != null && Number.isFinite(mcap) && mcap > 0 ? mcap : null;
+  if (!sh) return mcap ?? null;
+  let implied: number;
+  if (price != null && Number.isFinite(price) && price > 0) {
+    const move = price / sh.price;
+    if (move > MCAP_SPLIT_GUARD || move < 1 / MCAP_SPLIT_GUARD) return mcap ?? null;
+    implied = price * sh.shares;
+  } else {
+    implied = sh.mcap;
+  }
+  implied = Math.round(implied * 100) / 100;
+  if (own == null) return implied;
+  const off = own / implied;
+  return off > MCAP_OFF_FACTOR || off < 1 / MCAP_OFF_FACTOR ? implied : own;
+}
+
+/** Correct stored market caps against Screener (at most hourly; runs in the dev server). */
+function repairStoredMarketCaps(db: Database.Database): void {
+  const now = Date.now();
+  if (mcapRepair.__mcapRepairAt && now - mcapRepair.__mcapRepairAt < MCAP_REPAIR_EVERY_MS) return;
+  mcapRepair.__mcapRepairAt = now;
+  try {
+    const shares = screenerSharesMap(db);
+    const rows = db.prepare(`SELECT ticker, price, market_cap_cr FROM stock_metrics`).all() as Array<{
+      ticker: string;
+      price: number | null;
+      market_cap_cr: number | null;
+    }>;
+    const upd = db.prepare(`UPDATE stock_metrics SET market_cap_cr = ? WHERE ticker = ?`);
+    let n = 0;
+    db.transaction(() => {
+      for (const r of rows) {
+        // Leave untraded / delisted rows (no price, no market cap) alone.
+        if (r.price == null && r.market_cap_cr == null) continue;
+        const next = checkedMcap(shares.get(r.ticker.toUpperCase()), r.price, r.market_cap_cr);
+        if (next != null && next !== r.market_cap_cr) {
+          upd.run(next, r.ticker);
+          n++;
+        }
+      }
+    })();
+    if (n) console.info(`[metrics] market cap corrected from Screener for ${n} stocks`);
+  } catch (err) {
+    console.warn("[metrics] market cap repair failed:", err);
+  }
+}
+
 export function loadMetricsMap(): Map<string, MetricsRow> {
   const now = Date.now();
   if (metricsFileReplaced()) {
@@ -184,6 +279,7 @@ export function loadMetricsMap(): Map<string, MetricsRow> {
     }
     const readRows = () => {
       const db = ensureMetricsDb();
+      repairStoredMarketCaps(db);
       return db
         .prepare(
           `SELECT ticker, market, yf_symbol, price, market_cap_cr, sector, change_pct, fetched_at
@@ -284,6 +380,7 @@ export function upsertMetrics(
         fetched_at = excluded.fetched_at
     `);
 
+    const shares = screenerSharesMap(db);
     const tx = db.transaction((rows: YfQuote[]) => {
       let n = 0;
       for (const q of rows) {
@@ -297,7 +394,7 @@ export function upsertMetrics(
             null,
           yf_symbol: q.yf_symbol || null,
           price: q.price,
-          market_cap_cr: q.mcap_cr,
+          market_cap_cr: checkedMcap(shares.get(q.ticker.toUpperCase()), q.price, q.mcap_cr),
           sector: q.sector,
           change_pct: q.change_pct ?? null,
           fetched_at: now,

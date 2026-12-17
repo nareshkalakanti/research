@@ -57,7 +57,8 @@ function collapseSectorLabel(label: string): string {
 }
 
 /** Fold Screener/OCR variants onto one key: hyphens, "Equipments" plural. */
-function labelKey(label: string): string {
+/** Basket label match key (case, "&", dashes, "Equipments" folded). */
+export function labelKey(label: string): string {
   return collapseSectorLabel(label)
     .toLowerCase()
     .replace(/&/g, " and ")

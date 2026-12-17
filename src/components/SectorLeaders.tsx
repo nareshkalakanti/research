@@ -6,13 +6,13 @@ import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { napkinUrl, tradingviewUrl } from "@/lib/links";
 
 /**
- * Micro Monopolies › Leaders: the top sub-sectors over 1Y, 6M, 3M and 1W, the
+ * Micro Monopolies › Leaders: the top sub-sectors over 1Y, 6M, 3M and 1M, the
  * ones that rank high across all four, and their stocks by Value › Ranking.
  */
 
-const PERIODS = ["1Y", "6M", "3M", "1W"] as const;
+const PERIODS = ["1Y", "6M", "3M", "1M"] as const;
 type Period = (typeof PERIODS)[number];
-const WEIGHTS: Record<Period, number> = { "1Y": 4, "6M": 3, "3M": 2, "1W": 1 };
+const WEIGHTS: Record<Period, number> = { "1Y": 4, "6M": 3, "3M": 2, "1M": 1 };
 
 type Sub = {
   id: string;
@@ -62,7 +62,8 @@ function subTitle(s: Sub, r: Period, of: number): string {
 export default function SectorLeaders({ weight, minN, capQs, filterWords }: { weight: string; minN: number; capQs: string; filterWords: string }) {
   const [data, setData] = useState<Data | null>(null);
   const [err, setErr] = useState("");
-  const key = `${weight}|${minN}|${capQs}`;
+  // The period set is in the key, so data loaded for other periods is never read with these.
+  const key = `${PERIODS.join(",")}|${weight}|${minN}|${capQs}`;
   const [loadedKey, setLoadedKey] = useState("");
   useEffect(() => {
     let live = true;
@@ -82,12 +83,12 @@ export default function SectorLeaders({ weight, minN, capQs, filterWords }: { we
   }, [weight, minN, capQs, key]);
 
   if (err) return <p className="table-meta">{err}</p>;
-  if (!data || loadedKey !== key) return <Loading label="Ranking sub-sectors" variant="block" />;
+  if (!data || loadedKey !== key || !PERIODS.every((r) => data.periods?.[r])) return <Loading label="Ranking sub-sectors" variant="block" />;
   const leaderIds = new Set(data.leaders.map((l) => l.id));
   const how = [
     `Sub-sectors ${filterWords}, with ${data.minN}+ stocks priced over all four periods (${data.eligible} sub-sectors).`,
     "Ranked on the median stock's return, so one runaway stock can't carry a small basket.",
-    `Leader score: percentile rank on each period, weighted 1Y ${WEIGHTS["1Y"]} · 6M ${WEIGHTS["6M"]} · 3M ${WEIGHTS["3M"]} · 1W ${WEIGHTS["1W"]} (100 = first on all four).`,
+    `Leader score: percentile rank on each period, weighted 1Y ${WEIGHTS["1Y"]} · 6M ${WEIGHTS["6M"]} · 3M ${WEIGHTS["3M"]} · 1M ${WEIGHTS["1M"]} (100 = first on all four).`,
     "Stocks: Value › Ranking inside the sub-sector (Sales 3Y, ROCE 3Y and P/B ranked, the three ranks added; lower is better).",
   ].join("\n");
 
