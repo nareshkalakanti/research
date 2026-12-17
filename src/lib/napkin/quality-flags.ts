@@ -222,7 +222,11 @@ export function cagrCheck(
   opts?: { shareCapital?: { dates: string[]; values: Array<number | null> }; businessBreak?: BusinessBreak | null },
 ): QfCheck {
   const rule = `≥ ${QF_RULES.cagr}% CAGR`;
-  const pts = annualPoints(dates, vals);
+  // Years of exactly 0 before the first real figure: the business hadn't started
+  // (MAGADSUGAR, demerged in 2015, shows ₹0 sales for FY15–FY16). Not a loss to recover from.
+  const raw = annualPoints(dates, vals);
+  const first = raw.findIndex((p) => p.v !== 0);
+  const pts = first > 0 ? raw.slice(first) : raw;
   if (pts.length < QF_RULES.minYears + 1) {
     return { id, label, rule, value: "—", verdict: "na", note: (() => { const n = Math.max(0, pts.length - 1); return n === 0 ? "No yearly history yet" : `Only ${n} year${n === 1 ? "" : "s"} of data`; })() };
   }
