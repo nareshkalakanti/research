@@ -4,14 +4,12 @@ import { useMemo } from "react";
 import { NapkinFundHolders } from "@/components/napkin/NapkinFundHolders";
 import { NapkinScorecard } from "@/components/napkin/NapkinScorecard";
 import { NapkinPortfolioEval } from "@/components/napkin/NapkinPortfolioEval";
-import { NapkinPeriodChart } from "@/components/napkin/NapkinPeriodChart";
 import { sevenRuleFromPanel } from "@/lib/seven-rule-score";
 import type { ExpandQuarterData } from "@/lib/use-expand-quarters";
 import type { NapkinResearch } from "@/lib/napkin/types";
 
 export function NapkinCompanyContext({
   ticker,
-  exchange,
   roe,
   roce,
   qtr,
@@ -26,7 +24,6 @@ export function NapkinCompanyContext({
   /** Napkin growth checks, for the Evaluation row's Growth bubble. */
   growth?: NapkinResearch["growth"];
 }) {
-  const market = (exchange || "").trim() || null;
   const sevenRule = useMemo(
     () =>
       qtr.panel
@@ -37,10 +34,6 @@ export function NapkinCompanyContext({
 
   return (
     <>
-      <div className="napkin-sheet-section">
-        <NapkinPeriodChart ticker={ticker} market={market} />
-      </div>
-
       <NapkinFundHolders ticker={ticker} />
 
       <NapkinScorecard sevenRule={sevenRule} />

@@ -392,7 +392,9 @@ export function parseScreenerQuarterlyHtml(html: string): QuarterPoint[] {
     ) {
       field = "netIncome";
     } else if (label.startsWith("eps")) field = "eps";
-    else if (label.startsWith("operating profit")) field = "ebit";
+    // Banks / NBFCs: Screener shows "Financing Profit" where others show Operating Profit,
+    // so OPM % for them is Screener's "Financing Margin %".
+    else if (label.startsWith("operating profit") || label.startsWith("financing profit")) field = "ebit";
     else if (label.startsWith("other income")) field = "otherIncome";
     if (!field) return;
 
@@ -456,6 +458,10 @@ export type ScreenerQuarterOpts = {
  * Tries consolidated first, then standalone when thin (SME / young listings).
  * Cached 7d; backs off 6h on block. Never uses global search.
  */
+/** When the parser started reading banks' "Financing Profit" row (as operating profit). */
+const FINANCING_PROFIT_READ_AT = Date.parse("2026-12-17T12:00:00Z");
+const opRefetchTried = new Set<string>();
+
 export async function fetchScreenerQuarterlyFundamentals(
   ticker: string,
   opts?: ScreenerQuarterOpts,
@@ -471,7 +477,23 @@ export async function fetchScreenerQuarterlyFundamentals(
     return !!n && Date.now() - Date.parse(`${n}T00:00:00Z`) > 270 * 86_400_000 && !screenerQuartersFetchedWithin(key, 7 * 86_400_000);
   };
 
-  if (!opts?.force) {
+  // Saved before banks' "Financing Profit" row was read: sales but no operating profit in
+  // any quarter. Fetch once more (once per server run) so their OPM / financing margin shows.
+  const needsOpRefetch = (() => {
+    if (!prior || opRefetchTried.has(key)) return false;
+    const row = readCacheRow(key);
+    return (
+      !!row &&
+      Date.parse(row.fetched_at) < FINANCING_PROFIT_READ_AT &&
+      prior.some((q) => q.revenue != null) &&
+      prior.every((q) => q.ebit == null)
+    );
+  })();
+  if (needsOpRefetch) opRefetchTried.add(key);
+
+  if (needsOpRefetch) {
+    /* fall through to the network fetch below; failures return `prior` */
+  } else if (!opts?.force) {
     const cached = readCache(key);
     if (cached === "blocked") return [];
     // Short cache (<5) cannot support same-quarter YoY — refetch when allowed.

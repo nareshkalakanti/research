@@ -43,21 +43,9 @@ export const BUYBACK_FIELDS = {
 } as const;
 export type BuybackField = keyof typeof BUYBACK_FIELDS;
 
-/** The rows on the user's sheet when the page was built (2026-12-17). */
+/** The sheet's Active row when the page was built (2026-12-17); its Past rows were only for checking the formulas. */
 const SEED: Array<Omit<BuybackRow, "id" | "updated_at">> = [
   { stock: "Prime Securities", status: "active", type: "Tender", buyback_pct: 1.79, small_pct: 7, participation_pct: 50, pre_price: 240, buyback_price: 350, record_date: null, post_price: 240 },
-  { stock: "TCS", status: "past", type: "Tender", buyback_pct: 1.08, small_pct: 1.11, participation_pct: 60, pre_price: 3548, buyback_price: 4500, record_date: "23 Feb 2023", post_price: 3548 },
-  { stock: "BAJAJ-AUTO", status: "past", type: "Tender", buyback_pct: 1.41, small_pct: 1, participation_pct: 50, pre_price: 6984, buyback_price: 10000, record_date: "29 Feb 2024", post_price: 6984 },
-  { stock: "Matrimony", status: "past", type: "Tender", buyback_pct: 3.16, small_pct: 3, participation_pct: 50, pre_price: 760, buyback_price: 1025, record_date: null, post_price: 526.9 },
-  { stock: "Elegant Marbles", status: "past", type: "Tender", buyback_pct: 19.04, small_pct: 10, participation_pct: 80, pre_price: 330, buyback_price: 385, record_date: null, post_price: 330 },
-  { stock: "CHAMBLFERT", status: "past", type: "Tender", buyback_pct: 3.74, small_pct: 5.3, participation_pct: 50, pre_price: 378, buyback_price: 450, record_date: "18 Jan 2024", post_price: 378 },
-  { stock: "DWARKESH", status: "past", type: "Tender", buyback_pct: 1.59, small_pct: 18, participation_pct: 50, pre_price: 83.4, buyback_price: 105, record_date: "20 Mar 2024", post_price: 83 },
-  { stock: "TIPSINDLTD", status: "past", type: "Tender", buyback_pct: 0.46, small_pct: 5.9, participation_pct: 50, pre_price: 465, buyback_price: 625, record_date: null, post_price: 465 },
-  { stock: "Anand Rathi", status: "past", type: "Tender", buyback_pct: 0.88, small_pct: 1.5, participation_pct: 50, pre_price: 3000, buyback_price: 4450, record_date: null, post_price: 3000 },
-  { stock: "Wipro", status: "past", type: "Tender", buyback_pct: 4.91, small_pct: 1, participation_pct: 70, pre_price: 368, buyback_price: 445, record_date: null, post_price: 390 },
-  { stock: "Jagran Prakashan", status: "past", type: "Tender", buyback_pct: 17.45, small_pct: 4, participation_pct: 50, pre_price: 73, buyback_price: 75, record_date: null, post_price: 73 },
-  { stock: "Bajaj Auto (70% participation)", status: "past", type: "Tender", buyback_pct: 1.41, small_pct: 1, participation_pct: 70, pre_price: 6983, buyback_price: 10000, record_date: "29 Feb 2024", post_price: 6983 },
-  { stock: "Freshtrop", status: "past", type: "Tender", buyback_pct: 19.45, small_pct: 2, participation_pct: 50, pre_price: 150, buyback_price: 175, record_date: null, post_price: 163 },
 ];
 
 function openWrite(): Database.Database {
@@ -149,4 +137,31 @@ export function updateBuyback(id: number, field: BuybackField, value: unknown): 
 
 export function deleteBuyback(id: number): void {
   withDb((db) => db.prepare("DELETE FROM buybacks WHERE id = ?").run(id));
+}
+
+/** A buyback found by "Fetch latest" (NSE filings): saved as an Active row. */
+export function insertFetchedBuyback(r: Omit<BuybackRow, "id" | "updated_at" | "status">): BuybackRow {
+  return withDb((db) => {
+    const info = db
+      .prepare(
+        `INSERT INTO buybacks (stock, status, type, buyback_pct, small_pct, participation_pct, pre_price, buyback_price, record_date, post_price, updated_at)
+         VALUES (@stock, 'active', @type, @buyback_pct, @small_pct, @participation_pct, @pre_price, @buyback_price, @record_date, @post_price, @updated_at)`,
+      )
+      .run({ ...r, updated_at: new Date().toISOString() });
+    return db.prepare("SELECT * FROM buybacks WHERE id = ?").get(info.lastInsertRowid) as BuybackRow;
+  });
+}
+
+/** NSE symbols "Fetch latest" already read and passed over (open market, no price …), so they are not read again. */
+export function fetchSkipList(): Set<string> {
+  return withDb((db) => {
+    // 'skip:' rows came from a too-wide open-market filter (tender filings say "stock exchange mechanism" too).
+    db.prepare("DELETE FROM buybacks_meta WHERE k LIKE 'skip:%'").run();
+    const rows = db.prepare("SELECT k FROM buybacks_meta WHERE k LIKE 'bbskip:%'").all() as Array<{ k: string }>;
+    return new Set(rows.map((r) => r.k.slice(7)));
+  });
+}
+
+export function addFetchSkip(symbol: string, why: string): void {
+  withDb((db) => db.prepare("INSERT OR REPLACE INTO buybacks_meta (k, v) VALUES (?, ?)").run(`bbskip:${symbol}`, why));
 }

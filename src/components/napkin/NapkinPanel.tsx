@@ -25,6 +25,7 @@ import { useExpandQuarters } from "@/lib/use-expand-quarters";
 import { NapkinValuation } from "@/components/napkin/NapkinValuation";
 import { NapkinIntrinsic } from "@/components/napkin/NapkinIntrinsic";
 import { NapkinCycle } from "@/components/napkin/NapkinCycle";
+import { NapkinPeriodChart } from "@/components/napkin/NapkinPeriodChart";
 import { parseDisplayedMoney } from "@/lib/napkin/format";
 import { StockNetworkSearch } from "@/components/StockNetworkSearch";
 import { governancePersonUrl } from "@/lib/links";
@@ -285,6 +286,11 @@ export function NapkinPanel() {
                 </div>
               </div>
             </NapkinFold>
+
+            {/* Price chart (candles, EMA, RS, CWA 2 Sigma) — under Revenue vs. Earnings. */}
+            <div className="napkin-sheet-section">
+              <NapkinPeriodChart ticker={data.ticker} market={(data.exchange || "").trim() || null} />
+            </div>
 
             <NapkinFold id="intrinsic" title="Intrinsic value">
               <div className="napkin-sheet-section napkin-earn-block">

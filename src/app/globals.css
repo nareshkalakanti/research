@@ -17675,6 +17675,16 @@ button.otrd-co-link {
   border-color: color-mix(in srgb, var(--mcs-down, #b91c1c) 35%, transparent);
   background: color-mix(in srgb, var(--mcs-down, #b91c1c) 10%, transparent);
 }
+.napkin-hero-iv {
+  font-family: var(--napkin-ui);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  cursor: help;
+}
+.napkin-hero-iv small { font-size: 11px; font-weight: 500; color: var(--muted); }
+.napkin-hero-iv--in, .napkin-hero-iv--in small { color: var(--mcs-up, #0f766e); }
 .napkin-hero-asof {
   font-family: var(--napkin-ui);
   font-size: 11px;
@@ -25828,8 +25838,8 @@ html[data-theme="light"] .nsc-drawer-wrap {
   font-size: 0.68rem;
   letter-spacing: 0.04em;
 }
-.napkin-vx-table:not(.napkin-vx-table--6):not(.napkin-vx-table--eval7) th,
-.napkin-vx-table:not(.napkin-vx-table--6):not(.napkin-vx-table--eval7) td {
+.napkin-vx-table:not(.napkin-vx-table--6):not(.napkin-vx-table--eval7):not(.napkin-vx-table--score) th,
+.napkin-vx-table:not(.napkin-vx-table--6):not(.napkin-vx-table--eval7):not(.napkin-vx-table--score) td {
   width: 12.5%;
 }
 .napkin-vx-table--6 th,
@@ -25849,6 +25859,19 @@ html[data-theme="light"] .nsc-drawer-wrap {
   min-width: 0;
   width: 72px;
   justify-content: center;
+}
+/* Score (7 rules + Score + Rating = 9 columns) and Evaluation: header, pill and value all
+   centred in their column — the shared `.num` style right-aligns headers otherwise. */
+.napkin-vx-table th.num,
+.napkin-vx-table td.num {
+  text-align: center;
+}
+.napkin-vx-table.napkin-vx-table--score th,
+.napkin-vx-table.napkin-vx-table--score td {
+  width: 11.11%;
+}
+.napkin-vx-table .vx-score {
+  margin: 0 auto;
 }
 .napkin-vx-table .vx-rating {
   font-size: 0.95rem;
@@ -29765,6 +29788,7 @@ html[data-theme="light"] .vx-pcd .vx-filters .vx-field--pick .fb-multi-btn {
 .bb-add { display: flex; gap: 8px; align-items: center; margin: 4px 0 12px; }
 .bb-add button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; }
 .bb-add button:disabled { opacity: 0.5; cursor: default; }
+.bb-note { font-size: 13px; color: var(--muted); }
 .bb-error { color: var(--vx-red, #d6455d); font-size: 13px; }
 .bb-table td, .bb-table th { white-space: nowrap; vertical-align: middle; padding: 3px 6px; }
 /* Headers wrap onto two or three lines so all twelve columns fit the screen. */

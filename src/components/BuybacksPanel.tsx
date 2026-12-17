@@ -34,10 +34,23 @@ const STEPS = [
 const pct = (v: number | null, sign = false) =>
   v == null || !Number.isFinite(v) ? "—" : `${sign && v > 0 ? "+" : ""}${v.toFixed(2)}%`;
 
+type FetchResult = {
+  ok: boolean;
+  blocked?: boolean;
+  error?: string;
+  added?: BuybackRow[];
+  skipped?: Array<{ symbol: string; why: string }>;
+  left?: number;
+  sourceErrors?: string[];
+};
+type FetchJob = { running: boolean; startedAt: string; step: string; result: FetchResult | null };
+
 export function BuybacksPanel() {
   const [rows, setRows] = useState<BuybackRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
+  const [fetching, setFetching] = useState(false);
+  const [fetchNote, setFetchNote] = useState<{ text: string; tip: string } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -70,6 +83,75 @@ export function BuybacksPanel() {
         setError(null);
       } else setError(`Not saved: ${j.error ?? "error"}`);
     });
+  };
+
+  /** Read the last 90 days of NSE buyback filings; new tender buybacks come back as Active rows. */
+  const showResult = (r: FetchResult) => {
+    if (!r.ok) {
+      setFetchNote({
+        text: r.blocked ? "NSE blocked the request — try again in a minute." : `Fetch failed: ${r.error ?? "error"}`,
+        tip: r.error ?? "",
+      });
+      return;
+    }
+    const added = r.added ?? [];
+    const skipped = r.skipped ?? [];
+    const parts = [added.length ? `Added ${added.map((x) => x.stock).join(", ")}` : "No new tender buybacks"];
+    if (skipped.length) parts.push(`${skipped.length} skipped`);
+    if (r.left) parts.push(`${r.left} more to read — click again`);
+    if (r.sourceErrors?.length) parts.push(r.sourceErrors.map((e) => e.split(":")[0]).join(", ") + " unavailable");
+    setFetchNote({
+      text: parts.join(" · "),
+      tip: [...(r.sourceErrors ?? []), ...skipped.map((x) => `${x.symbol}: ${x.why}`)].join("\n"),
+    });
+  };
+
+  /** Check the background job every 3 s until it is done; a dropped poll just tries again. */
+  const poll = (startedAt: string) => {
+    window.setTimeout(() => {
+      void fetch("/api/buybacks", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((j: { ok: boolean; rows?: BuybackRow[]; job?: FetchJob | null }) => {
+          const job = j.job;
+          if (!job || job.startedAt !== startedAt) {
+            setFetching(false);
+            return;
+          }
+          if (job.running) {
+            setFetchNote({ text: job.step, tip: "" });
+            poll(startedAt);
+            return;
+          }
+          if (j.rows) setRows(j.rows);
+          setFetching(false);
+          if (job.result) showResult(job.result);
+        })
+        .catch(() => poll(startedAt));
+    }, 3000);
+  };
+
+  /** Start reading the last 90 days of NSE buyback filings; new tender buybacks come back as Active rows. */
+  const fetchLatest = () => {
+    setFetching(true);
+    setFetchNote({ text: "Reading NSE filings…", tip: "" });
+    void fetch("/api/buybacks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ fetchLatest: true }),
+    })
+      .then((r) => r.json())
+      .then((j: { ok: boolean; error?: string; job?: FetchJob }) => {
+        if (!j.ok || !j.job) {
+          setFetching(false);
+          setFetchNote({ text: `Fetch failed: ${j.error ?? "error"}`, tip: "" });
+          return;
+        }
+        poll(j.job.startedAt);
+      })
+      .catch((e) => {
+        setFetching(false);
+        setFetchNote({ text: `Fetch failed: ${String(e)}`, tip: "" });
+      });
   };
 
   const add = (status: BuybackStatus) => {
@@ -218,6 +300,19 @@ export function BuybacksPanel() {
         <button type="button" onClick={() => add("active")} disabled={!newName.trim()}>
           + Add buyback
         </button>
+        <button
+          type="button"
+          onClick={fetchLatest}
+          disabled={fetching}
+          title="Read NSE buyback filings of the last 90 days and add new tender buybacks as Active rows (open market skipped). Small holding % is left for you to fill."
+        >
+          {fetching ? "Fetching…" : "Fetch latest"}
+        </button>
+        {fetchNote ? (
+          <span className="bb-note" title={fetchNote.tip || undefined}>
+            {fetchNote.text}
+          </span>
+        ) : null}
       </div>
 
       {error ? <p className="bb-error">{error}</p> : null}

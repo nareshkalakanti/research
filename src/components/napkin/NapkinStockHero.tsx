@@ -8,6 +8,7 @@ import { NapkinPeStrip } from "@/components/napkin/NapkinPeStrip";
 import { listingDisplaySymbol, tradingviewUrl, websiteUrl } from "@/lib/links";
 import { formatNapkinRupee } from "@/lib/napkin/format";
 import type { ExpandQuarterData } from "@/lib/use-expand-quarters";
+import type { IntrinsicRange } from "@/lib/napkin/intrinsic-range";
 
 type AboutPayload = {
   ok?: boolean;
@@ -96,6 +97,8 @@ export function NapkinStockHero({
 }) {
   const [tape, setTape] = useState<TapeBits | null>(null);
   const [about, setAbout] = useState<AboutPayload | null>(null);
+  /** Intrinsic buy lines (5-year median multiple × today's per-share figure) — P/B first. */
+  const [iv, setIv] = useState<{ key: string; lines: Array<{ m: string; buy: number }> } | null>(null);
 
   const listing = (exchange || "").trim();
   const yf = (yfSymbol || "").toUpperCase();
@@ -129,6 +132,31 @@ export function NapkinStockHero({
       })
       .catch(() => {
         /* keep priceFallback */
+      });
+    return () => {
+      live = false;
+    };
+  }, [ticker, listing]);
+
+  useEffect(() => {
+    let live = true;
+    const t = ticker.trim().toUpperCase();
+    if (!t) return;
+    const q = new URLSearchParams({ ticker: t });
+    if (listing) q.set("exchange", listing);
+    void fetch(`/api/napkin/intrinsic?${q}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j: IntrinsicRange | { ok: false }) => {
+        if (!live || !j.ok) return;
+        const lines = [
+          { m: "P/B", buy: j.now?.med },
+          { m: "P/S", buy: j.ps?.now?.med },
+          { m: "P/CF", buy: j.pcf?.now?.med },
+        ].filter((l): l is { m: string; buy: number } => l.buy != null && l.buy > 0);
+        setIv({ key: `${t}|${listing}`, lines });
+      })
+      .catch(() => {
+        /* no buy line shown */
       });
     return () => {
       live = false;
@@ -206,6 +234,9 @@ export function NapkinStockHero({
     return { pct, fromHigh, fromLow };
   }, [price, low, high]);
 
+  const ivLines = iv?.key === `${ticker.trim().toUpperCase()}|${listing}` ? iv.lines : [];
+  const buyLine = ivLines[0] ?? null;
+
   const asOf = asOfLabel(fetchedAt);
   const mark = initials(name, ticker);
   const hasAbout = !!(
@@ -275,6 +306,23 @@ export function NapkinStockHero({
             >
               {chgDown ? "▼" : "▲"} {fmtPct(changePct)} today
             </span>
+          ) : null}
+          {buyLine ? (
+            <div
+              className={`napkin-hero-iv${price != null && price <= buyLine.buy ? " napkin-hero-iv--in" : ""}`}
+              title={[
+                "Intrinsic buy price: the stock's 5-year median multiple × today's per-share figure. Under it the stock can be bought comfortably.",
+                ...ivLines.map((l) => `${l.m} buy line ${fmtPx(l.buy)}`),
+              ].join("\n")}
+            >
+              Intrinsic buy {fmtPx(buyLine.buy)}
+              {price != null ? (
+                <small>
+                  {" "}
+                  · {Math.abs(((price - buyLine.buy) / buyLine.buy) * 100).toFixed(1)}% {price > buyLine.buy ? "above" : "below"}
+                </small>
+              ) : null}
+            </div>
           ) : null}
           {asOf ? <div className="napkin-hero-asof">As of {asOf}</div> : null}
         </div>

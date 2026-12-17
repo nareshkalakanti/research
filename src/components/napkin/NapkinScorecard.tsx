@@ -36,7 +36,7 @@ export function NapkinScorecard({ sevenRule }: { sevenRule: SevenRuleResult | nu
     <div className="napkin-sheet-section">
       <h2 className="napkin-block-title">Score</h2>
       <div className="napkin-vx vx-scroll">
-        <table className="vx-table napkin-vx-table">
+        <table className="vx-table napkin-vx-table napkin-vx-table--score">
           <thead>
             <tr>
               {COLS.map((c) => (
