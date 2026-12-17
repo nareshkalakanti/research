@@ -70,10 +70,10 @@ export default function SectorLeaders({
   minN: number;
   capQs: string;
   filterWords: string;
-  source?: "screener" | "stockscans";
+  source?: "screener" | "stockscans" | "groups";
 }) {
-  const sub = source === "stockscans" ? "industry" : "sub-sector";
-  const subs = source === "stockscans" ? "industries" : "sub-sectors";
+  const sub = source === "stockscans" ? "industry" : source === "groups" ? "business group" : "sub-sector";
+  const subs = source === "stockscans" ? "industries" : source === "groups" ? "business groups" : "sub-sectors";
   const [data, setData] = useState<Data | null>(null);
   const [err, setErr] = useState("");
   // The period set is in the key, so data loaded for other periods is never read with these.
@@ -100,7 +100,7 @@ export default function SectorLeaders({
   if (!data || loadedKey !== key || !PERIODS.every((r) => data.periods?.[r])) return <Loading label={`Ranking ${subs}`} variant="block" />;
   const leaderIds = new Set(data.leaders.map((l) => l.id));
   const how = [
-    `${source === "stockscans" ? "Stocks Scan industries" : "Screener sub-sectors"} ${filterWords}, with ${data.minN}+ stocks priced over all four periods (${data.eligible} ${subs}).`,
+    `${source === "stockscans" ? "Stocks Scan industries" : source === "groups" ? "Business groups (Governance map)" : "Screener sub-sectors"} ${filterWords}, with ${data.minN}+ stocks priced over all four periods (${data.eligible} ${subs}).`,
     "Ranked on the median stock's return, so one runaway stock can't carry a small basket.",
     "Leaders also need their median stock up over 1Y.",
     `Leader score: percentile rank on each period, weighted ${(["6M", "3M", "1Y"] as const).map((r) => `${r} ${WEIGHTS[r]}%`).join(" · ")}; 1M not scored (100 = first on all three).`,
@@ -140,7 +140,7 @@ export default function SectorLeaders({
           <thead>
             <tr>
               <th className="num">#</th>
-              <th>{source === "stockscans" ? "Industry" : "Sub-sector"} / stock</th>
+              <th>{source === "stockscans" ? "Industry" : source === "groups" ? "Business group" : "Sub-sector"} / stock</th>
               {PERIODS.map((r) => (
                 <th key={r} className="num" title={`Median stock return, ${r} (stock rows: the stock's own return)`}>
                   {r}

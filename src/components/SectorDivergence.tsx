@@ -142,8 +142,8 @@ export default function SectorDivergence({
   minN: number;
   /** Market-cap range as query params (`&minCap=…&maxCap=…`). */
   capQs: string;
-  /** Screener's sector › sub-sector, or Stocks Scan's sector › industry (VMono). */
-  source?: "screener" | "stockscans";
+  /** Screener's sector › sub-sector, Stocks Scan's sector › industry (VMono), or sector › business group (G-Mono). */
+  source?: "screener" | "stockscans" | "groups";
   /** The range in words, e.g. "under ₹1,000 Cr". */
   capLabel: string;
   /** Bumped by the page's Refresh. */
@@ -155,7 +155,8 @@ export default function SectorDivergence({
   onSectors?: (sectors: Sector[]) => void;
 }) {
   const ss = source === "stockscans";
-  const subs = ss ? "industries" : "sub-sectors";
+  const grp = source === "groups";
+  const subs = ss ? "industries" : grp ? "business groups" : "sub-sectors";
   const [sectors, setSectors] = useState<Sector[]>([]);
   const [asOf, setAsOf] = useState("");
   const [filled, setFilled] = useState(0);
@@ -257,7 +258,7 @@ export default function SectorDivergence({
                   onClick={() => onOpen(id)}
                   title={`${s.label} · ${s.n[range] ?? 0} stocks · ${counted} ${subs} counted${gap != null ? ` · best − worst ${gap.toFixed(0)} pts` : ""} · open stocks`}
                 >
-                  {ss ? null : <SectorIcon k={s.key} />}
+                  {ss ? null : <SectorIcon k={grp ? s.key.replace(/^grp-/, "") : s.key} />}
                   <span className={`div-pct div-pct--big${tone(s.pct[range])}`}>{fmt(s.pct[range])}</span>
                   <span className="div-name">{s.label}</span>
                 </button>

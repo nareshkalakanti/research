@@ -59,20 +59,22 @@ const BOARDS: Array<{ id: Board; label: string; title: string }> = [
 ];
 /** The slide's universe: under ₹1,000 Cr, no lower bound. */
 const CAP_DEFAULT = { min: "", max: "1000" };
+/** No market-cap bounds. */
+const CAP_ALL = { min: "", max: "" };
 
 const capNum = (v: string): number => {
   const n = Number(v);
   return v.trim() !== "" && Number.isFinite(n) && n > 0 ? n : 0;
 };
 
-function readCap(): { min: string; max: string } {
+function readCap(key: string, dflt: { min: string; max: string }): { min: string; max: string } {
   try {
-    const j = JSON.parse(window.localStorage.getItem(CAP_KEY) || "null") as { min?: unknown; max?: unknown } | null;
+    const j = JSON.parse(window.localStorage.getItem(key) || "null") as { min?: unknown; max?: unknown } | null;
     if (j && typeof j.min === "string" && typeof j.max === "string") return { min: j.min, max: j.max };
   } catch {
     /* default */
   }
-  return CAP_DEFAULT;
+  return dflt;
 }
 
 function capWords(min: number, max: number): string {
@@ -111,35 +113,43 @@ function MiniSpark({ pts }: { pts: Point[] }) {
   );
 }
 
-/** Screener's sector › sub-sector (Micro Monopolies) or Stocks Scan's sector › industry (VMono). */
-export type MonoSource = "screener" | "stockscans";
+/**
+ * Screener's sector › sub-sector (Micro Monopolies), Stocks Scan's sector › industry (VMono),
+ * or sector › business group from the Governance map (G-Mono).
+ */
+export type MonoSource = "screener" | "stockscans" | "groups";
 
 export function MicroDivergencePanel({ source = "screener" }: { source?: MonoSource }) {
   const ss = source === "stockscans";
-  const subWord = ss ? "industry" : "sub-sector";
-  const subsWord = ss ? "industries" : "sub-sectors";
+  const grp = source === "groups";
+  const subWord = ss ? "industry" : grp ? "business group" : "sub-sector";
+  const subsWord = ss ? "industries" : grp ? "business groups" : "sub-sectors";
+  const srcQs = ss ? "&src=ss" : grp ? "&src=grp" : "";
+  // Business groups are mostly larger companies: their own saved range, every market cap by default.
+  const capKey = grp ? `${CAP_KEY}:groups` : CAP_KEY;
+  const capDefault = grp ? CAP_ALL : CAP_DEFAULT;
   const [range, setRange] = useState("1Y");
   const [weight, setWeight] = useState<"equal" | "cap">("equal");
   const [minN, setMinN] = useState(2);
   // Typed values, and the range applied after a pause (each range is a fresh server build).
-  const [cap, setCap] = useState(CAP_DEFAULT);
-  const [applied, setApplied] = useState(CAP_DEFAULT);
+  const [cap, setCap] = useState(capDefault);
+  const [applied, setApplied] = useState(capDefault);
   useEffect(() => {
-    const saved = readCap();
+    const saved = readCap(capKey, capDefault);
     setCap(saved);
     setApplied(saved);
-  }, []);
+  }, [capKey, capDefault]);
   useEffect(() => {
     const t = setTimeout(() => {
       setApplied(cap);
       try {
-        window.localStorage.setItem(CAP_KEY, JSON.stringify(cap));
+        window.localStorage.setItem(capKey, JSON.stringify(cap));
       } catch {
         /* ignore */
       }
     }, 700);
     return () => clearTimeout(t);
-  }, [cap]);
+  }, [cap, capKey]);
   const [view, setViewState] = useState<View>("divergence");
   const setView = (v: View) => {
     setViewState(v);
@@ -170,7 +180,7 @@ export function MicroDivergencePanel({ source = "screener" }: { source?: MonoSou
   const minCr = capNum(applied.min);
   const maxCr = capNum(applied.max);
   // Market cap and board, sent with every divergence and drawer request.
-  const capQs = `&minCap=${minCr}&maxCap=${maxCr}&board=${board}${ss ? "&src=ss" : ""}`;
+  const capQs = `&minCap=${minCr}&maxCap=${maxCr}&board=${board}${srcQs}`;
   const filterWords = `${capWords(minCr, maxCr)}${board === "main" ? ", main board only" : board === "sme" ? ", SME only" : ""}`;
   const [openId, setOpenId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -240,14 +250,14 @@ export function MicroDivergencePanel({ source = "screener" }: { source?: MonoSou
   const [subOf, setSubOf] = useState<Record<string, string>>({});
   useEffect(() => {
     let live = true;
-    fetch(`/api/sector-rotation?divergence=subs${ss ? "&src=ss" : ""}`, { cache: "no-store" })
+    fetch(`/api/sector-rotation?divergence=subs${srcQs}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((j: { ok?: boolean; subOf?: Record<string, string> }) => live && j.ok && setSubOf(j.subOf ?? {}))
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, []);
+  }, [srcQs]);
   const rankOf = useMemo(() => {
     const out = new Map<string, { rank: number; of: number; pct: number; sector: string }>();
     for (const s of divSectors) {
@@ -361,7 +371,7 @@ export function MicroDivergencePanel({ source = "screener" }: { source?: MonoSou
                 value={cap[k]}
                 onChange={(e) => setCap((c) => ({ ...c, [k]: e.target.value.replace(/[^0-9.]/g, "") }))}
                 aria-label={`${k === "min" ? "Minimum" : "Maximum"} market cap in crore`}
-                title={k === "max" ? "The slide's universe is under ₹1,000 Cr" : "Leave empty for no lower bound"}
+                title={k === "max" ? (grp ? "Leave empty for every market cap" : "The slide's universe is under ₹1,000 Cr") : "Leave empty for no lower bound"}
               />
             </label>
           ))}

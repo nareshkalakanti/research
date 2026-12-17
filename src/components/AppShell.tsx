@@ -157,6 +157,14 @@ const VMonoPanel = dynamic(
   { loading: PanelFallback, ssr: false },
 );
 
+/** Micro Monopolies grouped by business group (Governance map), each under its main sector. */
+const GMonoPanel = dynamic(
+  () => import("@/components/MicroDivergencePanel").then((m) => function GMonoPanel() {
+    return <m.MicroDivergencePanel source="groups" />;
+  }),
+  { loading: PanelFallback, ssr: false },
+);
+
 const MicrocapHighLowPanel = dynamic(
   () => import("@/components/MicrocapHighLowPanel").then((m) => m.MicrocapHighLowPanel),
   { loading: PanelFallback, ssr: false },
@@ -197,6 +205,7 @@ const PANELS: Record<AppTab, ComponentType> = {
   microcap: MicrocapPanel,
   "micro-sectors": MicroDivergencePanel,
   vmono: VMonoPanel,
+  gmono: GMonoPanel,
   "micro-highlow": MicrocapHighLowPanel,
   "momentum-money": MomentumMoneyPanel,
   picks: PicksTrackerPanel,

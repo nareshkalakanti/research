@@ -63,6 +63,8 @@ export async function GET(req: NextRequest) {
   const id = (sp.get("id") || "").trim();
   // The page's market-cap range: returns are built from the stocks inside it.
   const band = parseMcapBand(sp.get("minCap"), sp.get("maxCap"));
+  // Divergence pages send both fields: blank means every market cap (no bounds), not the slide's default.
+  const divBand = band ?? (sp.has("maxCap") ? { min: 0, max: 0 } : null);
   try {
     if (sp.get("summary") === "1") {
       const rows = listRotationSectors().map((s) => ({
@@ -81,7 +83,7 @@ export async function GET(req: NextRequest) {
     if (id) {
       // Divergence groups take the page's range as their membership: the return is built from all of them.
       if (isDivergenceId(id)) {
-        const sector = divergenceBasket(id, band, parseDivergenceBoard(sp.get("board")));
+        const sector = divergenceBasket(id, divBand, parseDivergenceBoard(sp.get("board")));
         if (!sector) return NextResponse.json({ error: "not found" }, { status: 404 });
         // Value ranking (as on Value › Ranking) among this basket's stocks only.
         if (sp.get("value") === "1") {
@@ -124,10 +126,10 @@ export async function GET(req: NextRequest) {
     // Sector leaders: top sub-sectors over 1Y / 6M / 3M / 1M, and the leaders' stocks by Value rank.
     if (sp.get("leaders") === "1") {
       const minN = Math.max(1, Math.min(50, Number(sp.get("minN")) || 3));
-      return NextResponse.json({ ok: true, ...(await buildSectorLeaders(weight, band, parseDivergenceBoard(sp.get("board")), minN, parseDivergenceSource(sp.get("src")))) });
+      return NextResponse.json({ ok: true, ...(await buildSectorLeaders(weight, divBand, parseDivergenceBoard(sp.get("board")), minN, parseDivergenceSource(sp.get("src")))) });
     }
     if (sp.get("divergence") === "1") {
-      const d = await buildDivergence(weight, band, parseDivergenceBoard(sp.get("board")), parseDivergenceSource(sp.get("src")));
+      const d = await buildDivergence(weight, divBand, parseDivergenceBoard(sp.get("board")), parseDivergenceSource(sp.get("src")));
       return NextResponse.json({ ok: true, as_of: d.as_of, sectors: d.sectors, filled: d.filled });
     }
     if (sp.get("upcycle") === "1") {

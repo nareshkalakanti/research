@@ -39,7 +39,7 @@ import {
 } from "./screener-annual";
 import { screenerPausedUntil } from "./screener-fetch";
 import { fetchScreenerTopRatios } from "./screener-ratios";
-import { DATA_DIR } from "./sqlite-utils";
+import { DATA_DIR, openSqliteNamed } from "./sqlite-utils";
 import { loadScreenerIndustryMap } from "./screener-industries";
 import { loadStockscansIndustry } from "./stockscans";
 import { fetchHtIvForTicker } from "./strategy/ht-fetch";
@@ -1839,11 +1839,19 @@ export type DivergenceBoard = "all" | "main" | "sme";
  * or Stocks Scan's sector › industry (VMono). Stocks Scan sector keys start "ss-",
  * so a basket id (`div:ss-textiles|Textiles Socks`) names its own source.
  */
-export type DivergenceSource = "screener" | "stockscans";
+export type DivergenceSource = "screener" | "stockscans" | "groups";
 export const SS_KEY_PREFIX = "ss-";
+/** Business-group view: `grp-<Screener sector key>`, each group under the sector most of its companies are in. */
+export const GRP_KEY_PREFIX = "grp-";
 
 export function parseDivergenceSource(v: string | null): DivergenceSource {
+  if (v === "grp" || v === "groups") return "groups";
   return v === "ss" || v === "stockscans" ? "stockscans" : "screener";
+}
+
+function sourceOfKey(sectorKey: string): DivergenceSource {
+  if (sectorKey.startsWith(GRP_KEY_PREFIX)) return "groups";
+  return sectorKey.startsWith(SS_KEY_PREFIX) ? "stockscans" : "screener";
 }
 
 const ssKey = (sector: string) =>
@@ -1998,6 +2006,7 @@ function labelGroups(
   if (source === "screener") {
     return { ...screenerGroups(keep), heads: DIVERGENCE_SECTORS.map((d) => ({ key: d.key, label: d.label, screener: d.screener })) };
   }
+  if (source === "groups") return businessGroups(keep);
   const labels = masterLabels();
   const bySector = new Map<string, SectorMember[]>();
   const bySub = new Map<string, Map<string, SectorMember[]>>();
@@ -2026,6 +2035,94 @@ function labelGroups(
     .sort((a, b) => b[1].length - a[1].length)
     .map(([key]) => ({ key, label: labelOf.get(key)!, screener: labelOf.get(key)! }));
   return { bySector, bySub, fromOf: new Map<string, string>(), filled: 0, heads };
+}
+
+let groupLinks: { at: number; rows: Array<{ t: string; key: string; name: string }> } | null = null;
+
+/** Every company → business group row (`company_groups` on governance.db, read-only). */
+function companyGroupRows(): Array<{ t: string; key: string; name: string }> {
+  if (groupLinks && Date.now() - groupLinks.at < 60_000) return groupLinks.rows;
+  let rows: Array<{ t: string; key: string; name: string }> = [];
+  try {
+    const db = openSqliteNamed("governance.db", { readonly: true, wal: true });
+    try {
+      rows = db
+        .prepare(
+          `SELECT UPPER(TRIM(ticker)) AS t, TRIM(group_key) AS key,
+                  TRIM(COALESCE(NULLIF(group_name, ''), group_key)) AS name
+           FROM company_groups
+           WHERE TRIM(COALESCE(ticker, '')) <> '' AND TRIM(COALESCE(group_key, '')) <> ''`,
+        )
+        .all() as typeof rows;
+    } finally {
+      db.close();
+    }
+  } catch {
+    /* no governance.db: no groups */
+  }
+  groupLinks = { at: Date.now(), rows };
+  return rows;
+}
+
+/**
+ * Trend stocks by business group (each group a basket), each group under the Screener sector most of
+ * its companies carry (all its companies, so the heading doesn't move with the filters); Diversified
+ * when none has a Screener sector. A company in two groups counts in both.
+ */
+function businessGroups(
+  keep: (ticker: string, market: string, sub: string) => boolean,
+): ReturnType<typeof screenerGroups> & { heads: SectorHead[] } {
+  const rows = companyGroupRows();
+  const screener = loadScreenerIndustryMap();
+  const groupsOf = new Map<string, Array<{ key: string; name: string }>>();
+  const tally = new Map<string, Map<DivergenceKey, number>>();
+  for (const r of rows) {
+    groupsOf.set(r.t, [...(groupsOf.get(r.t) ?? []), { key: r.key, name: r.name }]);
+    const sec = screener.get(r.t)?.sector?.trim();
+    const k = sec ? divergenceSectorOf(sec, "") : null;
+    if (!k) continue;
+    const m = tally.get(r.key) ?? tally.set(r.key, new Map()).get(r.key)!;
+    m.set(k, (m.get(k) ?? 0) + 1);
+  }
+  const sectorOfGroup = (g: string): DivergenceKey =>
+    [...(tally.get(g) ?? new Map<DivergenceKey, number>())].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "diversified";
+  // One label per group: two groups can share a name, so the second gets its key.
+  const labelOf = new Map<string, string>();
+  const used = new Set<string>();
+  for (const r of rows) {
+    if (labelOf.has(r.key)) continue;
+    const label = used.has(r.name) ? `${r.name} (${r.key})` : r.name;
+    used.add(label);
+    labelOf.set(r.key, label);
+  }
+  const bySector = new Map<string, SectorMember[]>();
+  const bySub = new Map<string, Map<string, SectorMember[]>>();
+  const fromOf = new Map<string, string>();
+  const seen = new Set<string>();
+  for (const s of listRotationSectors()) {
+    for (const m of s.members) {
+      const t = m.ticker.toUpperCase();
+      if (seen.has(t)) continue;
+      seen.add(t);
+      for (const g of groupsOf.get(t) ?? []) {
+        const label = labelOf.get(g.key)!;
+        if (!keep(t, m.market, label)) continue;
+        const key = `${GRP_KEY_PREFIX}${sectorOfGroup(g.key)}`;
+        const member = { ticker: t, name: m.name, market: m.market };
+        const head = bySector.get(key) ?? [];
+        if (!head.some((x) => x.ticker === t)) bySector.set(key, [...head, member]);
+        const subs = bySub.get(key) ?? new Map<string, SectorMember[]>();
+        subs.set(label, [...(subs.get(label) ?? []), member]);
+        bySub.set(key, subs);
+      }
+    }
+  }
+  const heads = DIVERGENCE_SECTORS.filter((d) => bySector.has(`${GRP_KEY_PREFIX}${d.key}`)).map((d) => ({
+    key: `${GRP_KEY_PREFIX}${d.key}`,
+    label: d.label,
+    screener: d.screener,
+  }));
+  return { bySector, bySub, fromOf, filled: 0, heads };
 }
 
 let ssIndustrySector: { at: number; map: Map<string, string> } | null = null;
@@ -2126,7 +2223,7 @@ export function divergenceBasket(
   if (!sec) return null;
   const metrics = loadMetricsMap();
   const { bySector, bySub, heads } = labelGroups(
-    sec.startsWith(SS_KEY_PREFIX) ? "stockscans" : "screener",
+    sourceOfKey(sec),
     (t, mk) => onBoard(mk, board) && inMcapBand(metrics.get(t)?.market_cap_cr, band),
   );
   const members = sub ? bySub.get(sec)?.get(sub) : bySector.get(sec);
