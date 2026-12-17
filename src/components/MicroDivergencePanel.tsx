@@ -111,7 +111,13 @@ function MiniSpark({ pts }: { pts: Point[] }) {
   );
 }
 
-export function MicroDivergencePanel() {
+/** Screener's sector › sub-sector (Micro Monopolies) or Stocks Scan's sector › industry (VMono). */
+export type MonoSource = "screener" | "stockscans";
+
+export function MicroDivergencePanel({ source = "screener" }: { source?: MonoSource }) {
+  const ss = source === "stockscans";
+  const subWord = ss ? "industry" : "sub-sector";
+  const subsWord = ss ? "industries" : "sub-sectors";
   const [range, setRange] = useState("1Y");
   const [weight, setWeight] = useState<"equal" | "cap">("equal");
   const [minN, setMinN] = useState(2);
@@ -164,7 +170,7 @@ export function MicroDivergencePanel() {
   const minCr = capNum(applied.min);
   const maxCr = capNum(applied.max);
   // Market cap and board, sent with every divergence and drawer request.
-  const capQs = `&minCap=${minCr}&maxCap=${maxCr}&board=${board}`;
+  const capQs = `&minCap=${minCr}&maxCap=${maxCr}&board=${board}${ss ? "&src=ss" : ""}`;
   const filterWords = `${capWords(minCr, maxCr)}${board === "main" ? ", main board only" : board === "sme" ? ", SME only" : ""}`;
   const [openId, setOpenId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -234,7 +240,7 @@ export function MicroDivergencePanel() {
   const [subOf, setSubOf] = useState<Record<string, string>>({});
   useEffect(() => {
     let live = true;
-    fetch("/api/sector-rotation?divergence=subs", { cache: "no-store" })
+    fetch(`/api/sector-rotation?divergence=subs${ss ? "&src=ss" : ""}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((j: { ok?: boolean; subOf?: Record<string, string> }) => live && j.ok && setSubOf(j.subOf ?? {}))
       .catch(() => {});
@@ -251,7 +257,7 @@ export function MicroDivergencePanel() {
     return out;
   }, [divSectors, range, minN]);
   const tailTitle = (sub: string, t: { rank: number; of: number; pct: number; sector: string }) =>
-    `Tailwind: ${sub} ${fmtPct(t.pct)} (${RANGE_WORDS_SHORT(range)}), #${t.rank} of ${t.of} sub-sectors in ${t.sector}${minN > 1 ? ` (${minN}+ stocks)` : ""}`;
+    `Tailwind: ${sub} ${fmtPct(t.pct)} (${RANGE_WORDS_SHORT(range)}), #${t.rank} of ${t.of} ${subsWord} in ${t.sector}${minN > 1 ? ` (${minN}+ stocks)` : ""}`;
   const openSub = openId && openId.includes("|") ? openId.slice(4) : null;
   const openTail = openSub ? rankOf.get(openSub) : undefined;
 
@@ -304,7 +310,7 @@ export function MicroDivergencePanel() {
       <div className="rot-bar">
         <div className="rot-bar-row rot-bar-row--period">
           <div className="rot-seg rot-seg--quiet" role="group" aria-label="View">
-            <button type="button" className={view === "divergence" ? "on" : ""} aria-pressed={view === "divergence"} onClick={() => setView("divergence")} title="Each sector next to its best and worst sub-sectors">
+            <button type="button" className={view === "divergence" ? "on" : ""} aria-pressed={view === "divergence"} onClick={() => setView("divergence")} title={`Each sector next to its best and worst ${subsWord}`}>
               Divergence
             </button>
             <button
@@ -315,7 +321,7 @@ export function MicroDivergencePanel() {
                 close();
                 setView("leaders");
               }}
-              title="Top sub-sectors over 1Y, 6M, 3M and 1M, and the leaders' stocks by Value rank"
+              title={`Top ${subsWord} over 1Y, 6M, 3M and 1M, and the leaders' stocks by Value rank`}
             >
               Leaders
             </button>
@@ -359,9 +365,9 @@ export function MicroDivergencePanel() {
               />
             </label>
           ))}
-          <label className="rot-min-n" title="Leave out sub-sectors with fewer stocks">
+          <label className="rot-min-n" title={`Leave out ${subsWord} with fewer stocks`}>
             <span className="rot-min-n-label">Min</span>
-            <select value={minN} onChange={(e) => setMinN(Number(e.target.value))} aria-label="Minimum stocks per sub-sector">
+            <select value={minN} onChange={(e) => setMinN(Number(e.target.value))} aria-label={`Minimum stocks per ${subWord}`}>
               {MIN_N_OPTS.map((n) => (
                 <option key={n} value={n}>
                   {n}+
@@ -375,7 +381,7 @@ export function MicroDivergencePanel() {
       <div className={openId ? "rot-shell is-drawer" : "rot-shell"}>
         <div className="rot-shell-main">
           {view === "leaders" ? (
-            <SectorLeaders weight={weight} minN={minN} capQs={capQs} filterWords={filterWords} />
+            <SectorLeaders weight={weight} minN={minN} capQs={capQs} filterWords={filterWords} source={source} />
           ) : null}
           {view === "divergence" && spread ? (
             <p className="div-spread" title={spread.title}>
@@ -386,6 +392,7 @@ export function MicroDivergencePanel() {
           ) : null}
           {view === "divergence" ? (
           <SectorDivergence
+            source={source}
             onSectors={setDivSectors}
             range={range}
             weight={weight}

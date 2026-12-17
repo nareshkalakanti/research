@@ -147,6 +147,13 @@ const MicroDivergencePanel = dynamic(
   () => import("@/components/MicroDivergencePanel").then((m) => m.MicroDivergencePanel),
   { loading: PanelFallback, ssr: false },
 );
+/** Micro Monopolies grouped by Stocks Scan's sector › industry (as VStock is to Value). */
+const VMonoPanel = dynamic(
+  () => import("@/components/MicroDivergencePanel").then((m) => function VMonoPanel() {
+    return <m.MicroDivergencePanel source="stockscans" />;
+  }),
+  { loading: PanelFallback, ssr: false },
+);
 
 const MicrocapHighLowPanel = dynamic(
   () => import("@/components/MicrocapHighLowPanel").then((m) => m.MicrocapHighLowPanel),
@@ -187,6 +194,7 @@ const PANELS: Record<AppTab, ComponentType> = {
   breakouts: BreakoutsPanel,
   microcap: MicrocapPanel,
   "micro-sectors": MicroDivergencePanel,
+  vmono: VMonoPanel,
   "micro-highlow": MicrocapHighLowPanel,
   "momentum-money": MomentumMoneyPanel,
   picks: PicksTrackerPanel,

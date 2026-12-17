@@ -24,6 +24,7 @@ import {
   isDivergenceId,
   divergenceBasket,
   divergenceSubSectorIndex,
+  parseDivergenceSource,
   parseDivergenceBoard,
   buildRotationLiteBoard,
   hydrateRotationCards,
@@ -118,15 +119,15 @@ export async function GET(req: NextRequest) {
     }
     // Every stock's Divergence sector and sub-sector (all sizes, both boards): for the basket spread line.
     if (sp.get("divergence") === "subs") {
-      return NextResponse.json({ ok: true, subOf: Object.fromEntries(divergenceSubSectorIndex().subOf) });
+      return NextResponse.json({ ok: true, subOf: Object.fromEntries(divergenceSubSectorIndex(parseDivergenceSource(sp.get("src"))).subOf) });
     }
     // Sector leaders: top sub-sectors over 1Y / 6M / 3M / 1M, and the leaders' stocks by Value rank.
     if (sp.get("leaders") === "1") {
       const minN = Math.max(1, Math.min(50, Number(sp.get("minN")) || 3));
-      return NextResponse.json({ ok: true, ...(await buildSectorLeaders(weight, band, parseDivergenceBoard(sp.get("board")), minN)) });
+      return NextResponse.json({ ok: true, ...(await buildSectorLeaders(weight, band, parseDivergenceBoard(sp.get("board")), minN, parseDivergenceSource(sp.get("src")))) });
     }
     if (sp.get("divergence") === "1") {
-      const d = await buildDivergence(weight, band, parseDivergenceBoard(sp.get("board")));
+      const d = await buildDivergence(weight, band, parseDivergenceBoard(sp.get("board")), parseDivergenceSource(sp.get("src")));
       return NextResponse.json({ ok: true, as_of: d.as_of, sectors: d.sectors, filled: d.filled });
     }
     if (sp.get("upcycle") === "1") {

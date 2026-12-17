@@ -200,6 +200,8 @@ const GROUP_ICON: Record<string, string> = {
   momentum: "M3 17l5-5 4 4 9-9M14 7h7v7",
   value: "M4 20V10M10 20V4M16 20v-7M22 20H2",
   vstock: "M3 20h18M6 20v-6M11 20V8M16 20v-9M21 4l-5 5-4-3-6 6",
+  "micro-sectors": "M4 6h4v12H4zM10 10h4v8h-4zM16 4h4v14h-4z",
+  vmono: "M3 20h18M4 14h4v6H4zM10 9h4v11h-4zM16 12h4v8h-4zM5 10l6-5 4 3 5-4",
   governance: "M12 3l9 4v6c0 5-4 8-9 9-5-1-9-4-9-9V7l9-4z",
   research: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4.2-4.2",
 };
@@ -260,6 +262,7 @@ const ICON: Partial<Record<AppTab, string>> = {
   breakouts: "M3 17l6-6 4 4 8-8M15 7h6v6",
   microcap: "M3 17h18M5 17V9M9 17V6M13 17v-4M17 17V8",
   "micro-sectors": "M4 6h4v12H4zM10 10h4v8h-4zM16 4h4v14h-4z",
+  vmono: "M3 20h18M4 14h4v6H4zM10 9h4v11h-4zM16 12h4v8h-4zM5 10l6-5 4 3 5-4",
   "micro-highlow": "M4 14h4v6H4zM10 8h4v12h-4zM16 4h4v16h-4z",
   rotation: "M3 3v18h18M7 15l4-4 3 3 5-6",
   "price-action": "M3 12h4l3-8 4 16 3-8h4",

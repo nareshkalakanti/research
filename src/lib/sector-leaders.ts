@@ -11,6 +11,7 @@ import { loadMetricsMap } from "./metrics";
 import {
   buildDivergence,
   type DivergenceBoard,
+  type DivergenceSource,
   type McapBand,
   type RotationWeight,
 } from "./sector-rotation-board";
@@ -74,8 +75,9 @@ export async function buildSectorLeaders(
   band: McapBand,
   board: DivergenceBoard,
   minN: number,
+  source: DivergenceSource = "screener",
 ): Promise<SectorLeaders> {
-  const d = await buildDivergence(weight, band, board);
+  const d = await buildDivergence(weight, band, board, source);
   const subs: Omit<LeaderSub, "rank" | "score">[] = [];
   for (const s of d.sectors) {
     for (const b of s.subs) {

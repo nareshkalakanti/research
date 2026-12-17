@@ -28,6 +28,7 @@ export type AppTab =
   | "breakouts"
   | "microcap"
   | "micro-sectors"
+  | "vmono"
   | "micro-highlow"
   | "sme-discovery"
   | "buybacks"
@@ -54,6 +55,7 @@ export const APP_TABS: { id: AppTab; label: string; short: string }[] = [
   { id: "breakouts", label: "Breakouts", short: "BO" },
   { id: "microcap", label: "Microcap", short: "Micro" },
   { id: "micro-sectors", label: "Micro Monopolies", short: "µMono" },
+  { id: "vmono", label: "V-Mono (StockScans industries)", short: "VMono" },
   { id: "momentum-money", label: "Money & Momentum", short: "M&M" },
   { id: "ipo2", label: "IPO", short: "IPO" },
   { id: "picks", label: "Picks tracker", short: "Picks" },
@@ -110,6 +112,16 @@ export const APP_GROUPS: AppGroup[] = [
       { id: "vstock", label: "Industry Cycle", view: { param: "v", value: "cycle" } },
     ],
   },
+  // Micro Monopolies on Screener's sector › sub-sector, and V-Mono on StockScans' sector › industry.
+  {
+    id: "micro-sectors",
+    label: "Micro Monopolies",
+    short: "Mono",
+    tabs: [
+      { id: "micro-sectors", label: "µMono · Screener" },
+      { id: "vmono", label: "V-Mono · StockScans" },
+    ],
+  },
   {
     id: "governance",
     label: "Governance",
@@ -138,7 +150,6 @@ export const APP_GROUPS: AppGroup[] = [
       { id: "research", label: "Research" },
       { id: "cycle-map", label: "Cycle Map" },
       { id: "ipo2", label: "LLM Strategy", view: { param: "v", value: "llm" } },
-      { id: "micro-sectors", label: "Micro Monopolies" },
       { id: "sme-discovery", label: "SME Discovery" },
       { id: "buybacks", label: "Buybacks" },
       { id: "demergers", label: "Demergers" },

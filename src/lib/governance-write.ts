@@ -16,7 +16,13 @@ import {
 const DATA_DIR = path.join(process.cwd(), "data");
 const GOV_PATH = path.join(DATA_DIR, "governance.db");
 
-let writeDb: Database.Database | null = null;
+/**
+ * The one write connection, kept on globalThis: a dev reload of this module must reuse
+ * it, not open a second connection on governance.db while the first is still open.
+ */
+const govGlobal = globalThis as unknown as { __govWriteDb?: Database.Database | null };
+/** Stored names tidied once per module load (on the shared connection). */
+let namesCleaned = false;
 
 function utcNow(): string {
   return new Date().toISOString();
@@ -28,6 +34,7 @@ function safeStr(v: unknown): string {
 }
 
 export { isPlaceholderDirectorName } from "./gov-director-name";
+import { cleanDirectorName } from "./gov-director-name";
 
 function nameKey(name: string): string {
   let text = safeStr(name).toLowerCase();
@@ -72,8 +79,39 @@ export function sharedGovernanceDb(): Database.Database {
   });
 }
 
+/**
+ * Names saved before cleanDirectorName existed ("= Yugandhar Meka"): tidied once per
+ * open. A DIN holder's match key follows the clean name; a no-DIN person keeps its
+ * key (it is their person id).
+ */
+function cleanStoredDirectorNames(db: Database.Database): void {
+  try {
+    const rows = db
+      .prepare(`SELECT person_id, din, name FROM directors WHERE name GLOB '[^A-Za-z]*' OR name GLOB '*[^A-Za-z)]' OR name GLOB '[a-z]*'`)
+      .all() as Array<{ person_id: string; din: string | null; name: string }>;
+    const upd = db.prepare(`UPDATE directors SET name = ?, name_key = CASE WHEN ? = 1 THEN ? ELSE name_key END WHERE person_id = ?`);
+    db.transaction(() => {
+      for (const r of rows) {
+        const clean = cleanDirectorName(r.name);
+        if (!clean || clean === r.name || clean.length < 3) continue;
+        const hasDin = !!r.din && r.din.length === 8;
+        upd.run(clean, hasDin ? 1 : 0, nameKey(clean), r.person_id);
+      }
+    })();
+  } catch (err) {
+    console.warn("[governance] director name cleanup skipped:", err);
+  }
+}
+
 export function getGovernanceWriteDb(): Database.Database {
-  if (writeDb) return writeDb;
+  const open = govGlobal.__govWriteDb;
+  if (open) {
+    if (!namesCleaned) {
+      namesCleaned = true;
+      cleanStoredDirectorNames(open);
+    }
+    return open;
+  }
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   stripEmptyWalSidecars(GOV_PATH);
   let db: Database.Database;
@@ -152,7 +190,9 @@ export function getGovernanceWriteDb(): Database.Database {
   `);
   migrateCompaniesMarketCheck(db);
   syncListedSmeFromAbout(db);
-  writeDb = db;
+  cleanStoredDirectorNames(db);
+  namesCleaned = true;
+  govGlobal.__govWriteDb = db;
   return db;
 }
 
@@ -255,7 +295,7 @@ function migrateCompaniesMarketCheck(db: Database.Database): void {
 
 /** Push WAL frames into the main DB so a later sidecar heal cannot drop seats. */
 export function flushGovernanceWrites(db?: Database.Database): void {
-  const handle = db ?? writeDb;
+  const handle = db ?? govGlobal.__govWriteDb;
   if (!handle) return;
   try {
     handle.pragma("wal_checkpoint(FULL)");
@@ -295,14 +335,15 @@ export function recoverGovernanceWal(): void {
 }
 
 export function closeGovernanceWriteDb(): void {
-  if (!writeDb) return;
-  flushGovernanceWrites(writeDb);
+  const db = govGlobal.__govWriteDb;
+  if (!db) return;
+  flushGovernanceWrites(db);
   try {
-    writeDb.close();
+    db.close();
   } catch {
     /* ignore */
   }
-  writeDb = null;
+  govGlobal.__govWriteDb = null;
 }
 
 function healGovernanceWriteDb(): void {
@@ -619,7 +660,7 @@ export function saveCompanyBoard(opts: {
   }> = [];
 
   for (const raw of opts.seats) {
-    const person = safeStr(raw.name);
+    const person = cleanDirectorName(raw.name);
     const designation = safeStr(raw.designation) || "Director";
     const din = isPlaceholderDin(raw.din) ? "" : normDin(raw.din);
     if (!person) throw new Error("Director name required");
@@ -838,7 +879,7 @@ export function applyDinRegistryFill(opts: {
   }>;
 }): { name_updated: boolean; seats_written: number } {
   const din = normDin(opts.din);
-  const person = safeStr(opts.name);
+  const person = cleanDirectorName(opts.name);
   if (!din || din.length !== 8) throw new Error("DIN required");
   if (!person || isPlaceholderDirectorName(person)) {
     throw new Error("Real director name required");
@@ -1079,7 +1120,7 @@ export function relinkSeatToSourceDin(opts: {
 }): { ok: boolean; reason: string } {
   const ticker = safeStr(opts.ticker).toUpperCase();
   const din = normDin(opts.din);
-  const sourceName = safeStr(opts.name);
+  const sourceName = cleanDirectorName(opts.name);
   if (!ticker || din.length !== 8 || sourceName.length < 5) {
     return { ok: false, reason: "Need ticker, name, and DIN" };
   }

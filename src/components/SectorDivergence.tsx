@@ -130,6 +130,7 @@ export default function SectorDivergence({
   weight,
   minN,
   capQs,
+  source = "screener",
   capLabel,
   tick,
   openId,
@@ -141,6 +142,8 @@ export default function SectorDivergence({
   minN: number;
   /** Market-cap range as query params (`&minCap=…&maxCap=…`). */
   capQs: string;
+  /** Screener's sector › sub-sector, or Stocks Scan's sector › industry (VMono). */
+  source?: "screener" | "stockscans";
   /** The range in words, e.g. "under ₹1,000 Cr". */
   capLabel: string;
   /** Bumped by the page's Refresh. */
@@ -151,6 +154,8 @@ export default function SectorDivergence({
   /** The loaded sectors, for the page's tailwind ranks and basket spread. */
   onSectors?: (sectors: Sector[]) => void;
 }) {
+  const ss = source === "stockscans";
+  const subs = ss ? "industries" : "sub-sectors";
   const [sectors, setSectors] = useState<Sector[]>([]);
   const [asOf, setAsOf] = useState("");
   const [filled, setFilled] = useState(0);
@@ -225,7 +230,7 @@ export default function SectorDivergence({
       </h3>
       <p className="div-sub">
           <>
-            Companies {capLabel}. Each Screener sector&apos;s return, its best and worst sub-sectors
+            Companies {capLabel}. Each {ss ? "Stocks Scan" : "Screener"} sector&apos;s return, its best and worst {subs}
             {filled ? (
               <span title="Stocks Screener has no sub-sector for, placed by their Stocks Scan industry: each industry goes to the Screener sub-sector most of its Screener-labelled stocks share (3+ shared stocks, 60%+ on one sub-sector)">
                 {`, ${filled} unlabelled stocks placed by their Stocks Scan industry`}
@@ -233,7 +238,7 @@ export default function SectorDivergence({
             ) : null}
             , {weightWord}
           </>
-        {minN > 1 ? `, sub-sectors with ${minN}+ stocks` : ""}
+        {minN > 1 ? `, ${subs} with ${minN}+ stocks` : ""}
         {asOf ? ` · as of ${asOf}` : ""} · click any line for its stocks
       </p>
       {err ? <p className="table-meta">{err}</p> : null}
@@ -250,9 +255,9 @@ export default function SectorDivergence({
                   type="button"
                   className={openId === id ? "div-cell div-cell--sector is-open" : "div-cell div-cell--sector"}
                   onClick={() => onOpen(id)}
-                  title={`${s.label} · ${s.n[range] ?? 0} stocks · ${counted} sub-sectors counted${gap != null ? ` · best − worst ${gap.toFixed(0)} pts` : ""} · open stocks`}
+                  title={`${s.label} · ${s.n[range] ?? 0} stocks · ${counted} ${subs} counted${gap != null ? ` · best − worst ${gap.toFixed(0)} pts` : ""} · open stocks`}
                 >
-                  <SectorIcon k={s.key} />
+                  {ss ? null : <SectorIcon k={s.key} />}
                   <span className={`div-pct div-pct--big${tone(s.pct[range])}`}>{fmt(s.pct[range])}</span>
                   <span className="div-name">{s.label}</span>
                 </button>
@@ -265,7 +270,7 @@ export default function SectorDivergence({
                   {bottom.length ? (
                     <ol className="div-list">{bottom.map((b) => row(s, b))}</ol>
                   ) : (
-                    <p className="div-none" title={`Not enough sub-sectors with ${minN}+ stocks`}>—</p>
+                    <p className="div-none" title={`Not enough ${subs} with ${minN}+ stocks`}>—</p>
                   )}
                 </div>
                 {(() => {

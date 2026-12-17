@@ -59,7 +59,21 @@ function subTitle(s: Sub, r: Period, of: number): string {
   ].join("\n");
 }
 
-export default function SectorLeaders({ weight, minN, capQs, filterWords }: { weight: string; minN: number; capQs: string; filterWords: string }) {
+export default function SectorLeaders({
+  weight,
+  minN,
+  capQs,
+  filterWords,
+  source = "screener",
+}: {
+  weight: string;
+  minN: number;
+  capQs: string;
+  filterWords: string;
+  source?: "screener" | "stockscans";
+}) {
+  const sub = source === "stockscans" ? "industry" : "sub-sector";
+  const subs = source === "stockscans" ? "industries" : "sub-sectors";
   const [data, setData] = useState<Data | null>(null);
   const [err, setErr] = useState("");
   // The period set is in the key, so data loaded for other periods is never read with these.
@@ -83,19 +97,19 @@ export default function SectorLeaders({ weight, minN, capQs, filterWords }: { we
   }, [weight, minN, capQs, key]);
 
   if (err) return <p className="table-meta">{err}</p>;
-  if (!data || loadedKey !== key || !PERIODS.every((r) => data.periods?.[r])) return <Loading label="Ranking sub-sectors" variant="block" />;
+  if (!data || loadedKey !== key || !PERIODS.every((r) => data.periods?.[r])) return <Loading label={`Ranking ${subs}`} variant="block" />;
   const leaderIds = new Set(data.leaders.map((l) => l.id));
   const how = [
-    `Sub-sectors ${filterWords}, with ${data.minN}+ stocks priced over all four periods (${data.eligible} sub-sectors).`,
+    `${source === "stockscans" ? "Stocks Scan industries" : "Screener sub-sectors"} ${filterWords}, with ${data.minN}+ stocks priced over all four periods (${data.eligible} ${subs}).`,
     "Ranked on the median stock's return, so one runaway stock can't carry a small basket.",
     `Leader score: percentile rank on each period, weighted 1Y ${WEIGHTS["1Y"]} · 6M ${WEIGHTS["6M"]} · 3M ${WEIGHTS["3M"]} · 1M ${WEIGHTS["1M"]} (100 = first on all four).`,
-    "Stocks: Value › Ranking inside the sub-sector (Sales 3Y, ROCE 3Y and P/B ranked, the three ranks added; lower is better).",
+    `Stocks: Value › Ranking inside the ${sub} (Sales 3Y, ROCE 3Y and P/B ranked, the three ranks added; lower is better).`,
   ].join("\n");
 
   return (
     <div className="sl">
       <p className="rot-muted sl-head" title={how}>
-        As of {data.as_of} · {data.eligible} sub-sectors with {data.minN}+ stocks · {filterWords} · ranked on median stock return
+        As of {data.as_of} · {data.eligible} {subs} with {data.minN}+ stocks · {filterWords} · ranked on median stock return
       </p>
 
       <div className="sl-periods">
@@ -125,13 +139,13 @@ export default function SectorLeaders({ weight, minN, capQs, filterWords }: { we
           <thead>
             <tr>
               <th className="num">#</th>
-              <th>Sub-sector / stock</th>
+              <th>{source === "stockscans" ? "Industry" : "Sub-sector"} / stock</th>
               {PERIODS.map((r) => (
                 <th key={r} className="num" title={`Median stock return, ${r} (stock rows: the stock's own return)`}>
                   {r}
                 </th>
               ))}
-              <th className="num" title="Leader score (sub-sector) · Value rank in its sub-sector (stock)">
+              <th className="num" title={`Leader score (${sub}) · Value rank in its ${sub} (stock)`}>
                 Score / V
               </th>
               <th className="num">Mcap</th>
