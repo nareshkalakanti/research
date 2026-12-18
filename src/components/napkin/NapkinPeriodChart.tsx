@@ -217,9 +217,8 @@ function cwaDashSpot(chart: {
   priceTop: number;
   priceBot: number;
   bars: Array<{ x: number; yHigh: number; yLow: number }>;
-}): CSSProperties {
+}, bh = 64): CSSProperties {
   const bw = chart.w * 0.16;
-  const bh = 64;
   const readout = 44;
   const left = chart.padL + 2;
   const right = chart.w - chart.padR - 2 - bw;
@@ -287,7 +286,7 @@ type Cwa = {
 };
 
 const CWA_BUY_TIP =
-  "CWA 2 Sigma buy: weekly close broke above the upper Bollinger band (50, 2) and is above the 100-week EMA.";
+  "CWA 2 Sigma buy: weekly close broke above the upper Bollinger band (50, 2).";
 type TqZone = "green" | "yellow" | "red";
 type TqPt = { date: string; v: number; z: TqZone };
 const TQ_LINE_TIP =
@@ -633,8 +632,8 @@ export function NapkinPeriodChart({
       candles.forEach((c, i) => {
         const k = weekKey(c.date);
         if (!k || !tqSet.has(k)) return;
-        const below = yAt(c.low) + (cwaBuy.has(k) ? 24 : 11);
-        tqMarks.push({ i, x: xAt(i), y: Math.min(below, priceTop + priceH - 2) });
+        const below = yAt(c.low) + (cwaBuy.has(k) ? 18 : 3);
+        tqMarks.push({ i, x: xAt(i), y: Math.min(below, priceTop + priceH - 21) });
       });
     }
 
@@ -765,15 +764,19 @@ export function NapkinPeriodChart({
             ) : null}
           </div>
         ) : null}
-        {chart?.weekly && cwa?.open ? (() => {
-          const o = cwa.open;
+        {chart?.weekly && (cwa?.open || chart.tqMarks.length) ? (() => {
+          const o = cwa?.open ?? null;
           const lastPx = chart.candles[chart.candles.length - 1]!.close;
-          const pnl = lastPx - o.entry;
-          const pnlPct = (pnl / o.entry) * 100;
+          const tqM = chart.tqMarks[chart.tqMarks.length - 1] ?? null;
+          const tqBar = tqM ? chart.candles[tqM.i] : null;
           return (
+            <div className="napkin-sig-dash" style={cwaDashSpot(chart, (o ? 64 : 0) + (tqBar ? (o ? 30 : 26) : 0))}>
+              {o ? (() => {
+                const pnl = lastPx - o.entry;
+                const pnlPct = (pnl / o.entry) * 100;
+                return (
             <table
               className="napkin-cwa-dash"
-              style={cwaDashSpot(chart)}
               aria-label="CWA 2 Sigma open trade"
             >
               <caption>CWA 2 Sigma</caption>
@@ -788,7 +791,7 @@ export function NapkinPeriodChart({
                 </tr>
                 <tr
                   className="napkin-cwa-dash--down"
-                  title="Stop for this week: last week's close − 1.8 × ATR (14), or 20% below the buy if that is higher. A weekly close under it is a sell."
+                  title="Stop for this week: the highest of last week's close − 1.8 × ATR (14), 20% below the buy, and the 100-week EMA. A weekly close under it is a sell, filled the next week."
                 >
                   <th>SL</th>
                   <td>{o.sl.toFixed(1)}</td>
@@ -803,6 +806,20 @@ export function NapkinPeriodChart({
                 </tr>
               </tbody>
             </table>
+                );
+              })() : null}
+              {tqBar ? (
+                <table className="napkin-cwa-dash" aria-label="TQ : W52 latest buy">
+                  <caption>TQ</caption>
+                  <tbody>
+                    <tr className="napkin-cwa-dash--up" title={`Close of the week of ${fmtTipDate(tqBar.date)}, when the TQ : W52 line turned green`}>
+                      <th>Buy</th>
+                      <td>{tqBar.close.toFixed(1)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              ) : null}
+            </div>
           );
         })() : null}
         {chart ? (
@@ -874,11 +891,15 @@ export function NapkinPeriodChart({
                 </g>
               );
             })}
-            {chart.tqMarks.map((m) => (
-              <text key={`tq-${m.i}`} className="napkin-px-tq" x={m.x} y={m.y} textAnchor="middle">
+            {/* Latest TQ only, as a TradingView label pointing up at the candle; earlier ones show on hover. */}
+            {chart.tqMarks.slice(-1).map((m) => (
+              <g key={`tq-${m.i}`} className="napkin-px-tq" transform={`translate(${m.x.toFixed(1)} ${m.y.toFixed(1)}) scale(0.75)`}>
                 <title>{TQ_TIP}</title>
-                TQ
-              </text>
+                <path d="M0 0L4 5H11Q13 5 13 7V17Q13 19 11 19H-11Q-13 19 -13 17V7Q-13 5 -11 5H-4Z" />
+                <text x={0} y={12.5} textAnchor="middle">
+                  TQ
+                </text>
+              </g>
             ))}
             <line
               className="napkin-px-last-line"

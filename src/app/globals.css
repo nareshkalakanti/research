@@ -19019,22 +19019,33 @@ html[data-theme="dark"] .napkin-eval-metric-cell b {
 }
 /* TQ : W52 — the week its line turns green (green = the signal, as on TradingView). */
 .napkin-px-chart-plot .napkin-px-tq {
-  fill: #16a34a;
-  font-family: var(--napkin-ui);
-  font-size: 8.5px;
-  font-weight: 700;
-  dominant-baseline: hanging;
   cursor: help;
+}
+.napkin-px-chart-plot .napkin-px-tq path {
+  fill: #66ad57;
+}
+.napkin-px-chart-plot .napkin-px-tq text {
+  fill: #fff;
+  font-family: var(--napkin-ui);
+  font-size: 9.5px;
+  font-weight: 700;
+  dominant-baseline: middle;
 }
 .napkin-px-read .napkin-px-read-tq {
   color: #16a34a;
   font-weight: 700;
 }
-/* CWA 2 Sigma Dashboard (open trade), like the TradingView indicator's table. */
-.napkin-cwa-dash {
+/* CWA 2 Sigma Dashboard (open trade), like the TradingView indicator's table; the TQ buy under it. */
+.napkin-sig-dash {
   position: absolute;
   left: 8px;
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.napkin-cwa-dash {
   border-collapse: collapse;
   font-family: var(--napkin-ui);
   font-size: 0.66rem;
