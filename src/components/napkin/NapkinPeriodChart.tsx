@@ -288,6 +288,12 @@ type Cwa = {
 
 const CWA_BUY_TIP =
   "CWA 2 Sigma buy: weekly close broke above the upper Bollinger band (50, 2) and is above the 100-week EMA.";
+type TqZone = "green" | "yellow" | "red";
+type TqPt = { date: string; v: number; z: TqZone };
+const TQ_LINE_TIP =
+  "TQ : W52 = (stock ÷ stock 52 weeks ago) ÷ (Nifty 50 ÷ Nifty 50 52 weeks ago) − 1, as on TradingView. Green: every TQ entry condition holds. Red: below 0 and falling. Amber: anything else.";
+const TQ_TIP =
+  "TQ : W52 turns green this week: 52-week and 13-week strength vs the Nifty 50 above 0, RSI (21) over 55, price above the SuperTrend (10, 3), ADX over 20 with +DI over −DI, and price and volume above their 13-week averages.";
 const CWA_SELL_TIP: Record<"trail" | "stop" | "ema", string> = {
   trail: "CWA 2 Sigma sell: weekly close fell below the ATR stop (last week's close − 1.8 × ATR 14).",
   ema: "CWA 2 Sigma sell: weekly close fell below the 100-week EMA.",
@@ -304,6 +310,8 @@ export function NapkinPeriodChart({
   const [series, setSeries] = useState<Pt[] | null>(null);
   const [bench, setBench] = useState<Array<{ date: string; close: number }> | null>(null);
   const [cwa, setCwa] = useState<Cwa | null>(null);
+  const [tq, setTq] = useState<string[] | null>(null);
+  const [tqLine, setTqLine] = useState<TqPt[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState<RangeKey>("Weekly");
   const [hover, setHover] = useState<number | null>(null);
@@ -321,9 +329,11 @@ export function NapkinPeriodChart({
     if (market?.trim()) q.set("market", market.trim());
     void fetch(`/api/quote-tape?${q}`, { signal: AbortSignal.timeout(60_000) })
       .then((r) => r.json())
-      .then((j: { ok?: boolean; tape?: { series?: Pt[]; bench?: Array<{ date: string; close: number }>; cwa?: Cwa } }) => {
+      .then((j: { ok?: boolean; tape?: { series?: Pt[]; bench?: Array<{ date: string; close: number }>; cwa?: Cwa; tq?: string[]; tqLine?: TqPt[] } }) => {
         if (!live) return;
         setCwa(j.ok && j.tape?.cwa ? j.tape.cwa : null);
+        setTq(j.ok && Array.isArray(j.tape?.tq) ? j.tape!.tq! : null);
+        setTqLine(j.ok && Array.isArray(j.tape?.tqLine) ? j.tape!.tqLine! : null);
         setSeries(j.ok && Array.isArray(j.tape?.series) ? j.tape!.series! : null);
         setBench(j.ok && Array.isArray(j.tape?.bench) ? j.tape!.bench! : null);
       })
@@ -509,6 +519,63 @@ export function NapkinPeriodChart({
       }
     }
 
+    // ---- TQ : W52 pane (weekly views): the line coloured by zone, as on TradingView.
+    let tqPane: {
+      vals: Array<number | null>;
+      zones: Array<TqZone | null>;
+      top: number;
+      y0: number;
+      segs: Array<{ z: TqZone; d: string }>;
+      ticks: Array<{ v: number; y: number }>;
+      last: { v: number; y: number; z: TqZone } | null;
+    } | null = null;
+    if (weekly && tqLine?.length) {
+      const byWeek = new Map(tqLine.map((p) => [p.date, p]));
+      const pts = candles.map((c) => {
+        const k = weekKey(c.date);
+        return k ? (byWeek.get(k) ?? null) : null;
+      });
+      const nums = [...pts.map((p) => p?.v ?? null), 0].filter((v): v is number => v != null && Number.isFinite(v));
+      if (nums.length > 1) {
+        const top = cursor + 10;
+        const h = 86;
+        const inT = 16;
+        const inB = 6;
+        const lo0 = Math.min(...nums);
+        const hi0 = Math.max(...nums);
+        const pad = (hi0 - lo0) * 0.08 || 0.1;
+        const lo = lo0 - pad;
+        const span = hi0 + pad - lo || 1;
+        const ty = (v: number) => top + inT + (h - inT - inB) - ((v - lo) / span) * (h - inT - inB);
+        // One path per run of the same colour; each run starts at the week before it.
+        const segs: Array<{ z: TqZone; d: string }> = [];
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          if (!p) continue;
+          const prevP = i > 0 ? pts[i - 1] : null;
+          const cur = segs[segs.length - 1];
+          const pt = `${xAt(i).toFixed(1)} ${ty(p.v).toFixed(1)}`;
+          if (cur && cur.z === p.z && prevP) cur.d += `L${pt}`;
+          else segs.push({ z: p.z, d: prevP ? `M${xAt(i - 1).toFixed(1)} ${ty(prevP.v).toFixed(1)}L${pt}` : `M${pt}` });
+        }
+        const lastP = [...pts].reverse().find((p) => p != null) ?? null;
+        const lastY = lastP ? ty(lastP.v) : null;
+        const tickVals = [hi0, 0, lo0]
+          .filter((v, i, a) => a.findIndex((x) => Math.abs(ty(x) - ty(v)) < 12) === i)
+          .filter((v) => lastY == null || Math.abs(ty(v) - lastY) >= 12);
+        tqPane = {
+          vals: pts.map((p) => p?.v ?? null),
+          zones: pts.map((p) => p?.z ?? null),
+          top,
+          y0: ty(0),
+          segs,
+          ticks: tickVals.map((v) => ({ v, y: ty(v) })),
+          last: lastP && lastY != null ? { v: lastP.v, y: lastY, z: lastP.z } : null,
+        };
+        cursor = top + h;
+      }
+    }
+
     // ---- Date axis: years on long views, months on short ones.
     const axisY = cursor + 14;
     const h = cursor + 20;
@@ -557,6 +624,20 @@ export function NapkinPeriodChart({
       });
     }
 
+    // ---- TQ : W52 (weekly views): "TQ" under the week the line turns green,
+    // below the CWA buy arrow when both fall on the same week.
+    const tqMarks: Array<{ i: number; x: number; y: number }> = [];
+    if (weekly && tq?.length) {
+      const tqSet = new Set(tq);
+      const cwaBuy = new Set(cwa?.buys ?? []);
+      candles.forEach((c, i) => {
+        const k = weekKey(c.date);
+        if (!k || !tqSet.has(k)) return;
+        const below = yAt(c.low) + (cwaBuy.has(k) ? 24 : 11);
+        tqMarks.push({ i, x: xAt(i), y: Math.min(below, priceTop + priceH - 2) });
+      });
+    }
+
     const last = candles[n - 1]!;
     return {
       w,
@@ -589,8 +670,10 @@ export function NapkinPeriodChart({
       weekly,
       rs,
       marks,
+      tqMarks,
+      tqPane,
     };
-  }, [series, bench, cwa, range]);
+  }, [series, bench, cwa, tq, tqLine, range]);
 
   const periodTone =
     periodPct == null ? "" : periodPct >= 0 ? " napkin-px-chg--up" : " napkin-px-chg--down";
@@ -603,6 +686,9 @@ export function NapkinPeriodChart({
   const barTone = barChg == null ? "" : barChg >= 0 ? " napkin-px-chg--up" : " napkin-px-chg--down";
   const rsNow = chart?.rs && at >= 0 ? chart.rs.vals[at] : null;
   const markAt = chart ? chart.marks.find((m) => m.i === at) : undefined;
+  const tqAt = chart ? chart.tqMarks.some((m) => m.i === at) : false;
+  const tqNow = chart?.tqPane && at >= 0 ? chart.tqPane.vals[at] : null;
+  const tqZoneNow = chart?.tqPane && at >= 0 ? chart.tqPane.zones[at] : null;
 
   return (
     <section className="napkin-px-chart" aria-label="Price change over period" aria-busy={loading}>
@@ -650,6 +736,11 @@ export function NapkinPeriodChart({
               {markAt ? (
                 <b className={markAt.sell ? "napkin-px-read-cwa napkin-px-read-cwa--sell" : "napkin-px-read-cwa"} title={markAt.tip}>
                   {markAt.sell ? "CWA sell" : "CWA buy"}
+                </b>
+              ) : null}
+              {tqAt ? (
+                <b className="napkin-px-read-tq" title={TQ_TIP}>
+                  TQ
                 </b>
               ) : null}
             </div>
@@ -783,6 +874,12 @@ export function NapkinPeriodChart({
                 </g>
               );
             })}
+            {chart.tqMarks.map((m) => (
+              <text key={`tq-${m.i}`} className="napkin-px-tq" x={m.x} y={m.y} textAnchor="middle">
+                <title>{TQ_TIP}</title>
+                TQ
+              </text>
+            ))}
             <line
               className="napkin-px-last-line"
               x1={chart.padL}
@@ -847,6 +944,38 @@ export function NapkinPeriodChart({
                 <path className="napkin-rs-ma" d={chart.rs.pathMa} fill="none" />
                 <path className="napkin-rs-line napkin-rs-line--up" d={chart.rs.path} fill="none" clipPath="url(#napkin-rs-above)" />
                 <path className="napkin-rs-line napkin-rs-line--down" d={chart.rs.path} fill="none" clipPath="url(#napkin-rs-below)" />
+              </g>
+            ) : null}
+
+            {/* TQ : W52 pane */}
+            {chart.tqPane ? (
+              <g>
+                <line className="napkin-rs-sep" x1={0} x2={chart.w} y1={chart.tqPane.top - 4} y2={chart.tqPane.top - 4} />
+                <text className="napkin-px-axis napkin-rs-title" x={chart.padL} y={chart.tqPane.top + 8}>
+                  <title>{TQ_LINE_TIP}</title>
+                  TQ : W52
+                  <tspan className="napkin-tq-inputs"> NIFTY 52 −0.25 13 10 3 21 55 45 20 13 13</tspan>
+                  {tqNow != null ? (
+                    <tspan className={`napkin-tq-val napkin-tq--${tqZoneNow ?? "yellow"}`}> {tqNow.toFixed(2)}</tspan>
+                  ) : null}
+                </text>
+                {chart.tqPane.ticks.map((t) => (
+                  <text key={`tq-${t.v}`} className="napkin-px-axis" x={chart.w - chart.padR + 6} y={t.y + 3}>
+                    {t.v.toFixed(2)}
+                  </text>
+                ))}
+                <line className="napkin-tq-level" x1={chart.padL} x2={chart.w - chart.padR} y1={chart.tqPane.y0} y2={chart.tqPane.y0} />
+                {chart.tqPane.segs.map((sg, i) => (
+                  <path key={`tqs-${i}`} className={`napkin-tq-line napkin-tq--${sg.z}`} d={sg.d} fill="none" />
+                ))}
+                {chart.tqPane.last ? (
+                  <g className={`napkin-tq-last napkin-tq--${chart.tqPane.last.z}`}>
+                    <rect x={chart.w - chart.padR + 2} y={chart.tqPane.last.y - 7} width={chart.padR - 4} height={14} rx={2} />
+                    <text x={chart.w - chart.padR + 6} y={chart.tqPane.last.y + 3}>
+                      {chart.tqPane.last.v.toFixed(2)}
+                    </text>
+                  </g>
+                ) : null}
               </g>
             ) : null}
 

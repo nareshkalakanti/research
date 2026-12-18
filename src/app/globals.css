@@ -19017,6 +19017,19 @@ html[data-theme="dark"] .napkin-eval-metric-cell b {
 .napkin-px-read .napkin-px-read-cwa--sell {
   color: #d500f9;
 }
+/* TQ : W52 — the week its line turns green (green = the signal, as on TradingView). */
+.napkin-px-chart-plot .napkin-px-tq {
+  fill: #16a34a;
+  font-family: var(--napkin-ui);
+  font-size: 8.5px;
+  font-weight: 700;
+  dominant-baseline: hanging;
+  cursor: help;
+}
+.napkin-px-read .napkin-px-read-tq {
+  color: #16a34a;
+  font-weight: 700;
+}
 /* CWA 2 Sigma Dashboard (open trade), like the TradingView indicator's table. */
 .napkin-cwa-dash {
   position: absolute;
@@ -19142,6 +19155,52 @@ html[data-theme="dark"] .napkin-eval-metric-cell b {
 .napkin-rs-ma {
   stroke: color-mix(in srgb, var(--muted) 75%, transparent);
   stroke-width: 0.8;
+}
+/* TQ : W52 pane, TradingView's style: Color 0 amber, Color 1 green (all TQ entry conditions),
+   Color 2 red (below the -0.25 exit threshold and falling), dotted level at 0, last value tagged on the scale */
+.napkin-tq-line {
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.napkin-tq-line.napkin-tq--green {
+  stroke: #66ad57;
+}
+.napkin-tq-line.napkin-tq--yellow {
+  stroke: #f2b95f;
+}
+.napkin-tq-line.napkin-tq--red {
+  stroke: #ec5d55;
+}
+.napkin-tq-level {
+  stroke: color-mix(in srgb, var(--muted) 80%, transparent);
+  stroke-width: 0.9;
+  stroke-dasharray: 1 2.5;
+}
+.napkin-tq-val {
+  font-weight: 600;
+}
+/* TradingView's "Inputs in status line": the indicator inputs after the title */
+.napkin-tq-inputs {
+  fill: color-mix(in srgb, var(--muted) 75%, transparent);
+}
+.napkin-tq-val.napkin-tq--green,
+.napkin-tq-last.napkin-tq--green rect {
+  fill: #66ad57;
+}
+.napkin-tq-val.napkin-tq--yellow,
+.napkin-tq-last.napkin-tq--yellow rect {
+  fill: #f2b95f;
+}
+.napkin-tq-val.napkin-tq--red,
+.napkin-tq-last.napkin-tq--red rect {
+  fill: #ec5d55;
+}
+.napkin-tq-last text {
+  fill: #fff;
+  font-family: var(--napkin-ui);
+  font-size: 0.56rem;
+  font-weight: 600;
 }
 /* Hover: guide line and a small OHLC label. */
 .napkin-px-hover-line {

@@ -2,9 +2,10 @@
  * Price tape for watchlist expand: SMA 20/50/100/200, 52-week range, PE, CAGR.
  * All figures from Yahoo daily bars / quote — no issuer hardcoding.
  */
-import { fetchDailyBars, fetchNifty500DailyBars, fetchWeeklyBars } from "./ohlc";
+import { fetchDailyBars, fetchNifty500DailyBars, fetchNiftyDailyBars, fetchWeeklyBars } from "./ohlc";
 import { rollingMean, type Bar } from "./indicators";
 import { cwaSigmaTrades, type CwaOpen, type CwaSell } from "./cwa-sigma";
+import { tqChart } from "./signals";
 import { yfSymbolCandidates } from "./yfinance";
 import YahooFinance from "yahoo-finance2";
 import { computeReturnsPct, usableAnnounceResultDate } from "./result-dates";
@@ -62,6 +63,13 @@ export type QuoteTape = {
    * CWA 2 Sigma weekly trades (Monday week keys). Only with { series: true }.
    */
   cwa?: { buys: string[]; sells: CwaSell[]; open: CwaOpen | null };
+  /**
+   * Weeks TradingView's TQ : W52 line turns green (Monday week keys, vs NSE:NIFTY).
+   * Only with { series: true }.
+   */
+  tq?: string[];
+  /** TQ : W52 pane: weekly 52-week RS vs NIFTY and its colour. Only with { series: true }. */
+  tqLine?: Array<{ date: string; v: number; z: "green" | "yellow" | "red" }>;
 };
 
 /** Monday (UTC) of the week a YYYY-MM-DD date falls in. */
@@ -188,7 +196,7 @@ export async function loadQuoteTape(
 
   // Period / 5Y chart needs a longer daily window than the SMA strip.
   const yearsBack = opts?.series ? 6 : opts?.chart ? 4 : 4;
-  const [bars, quote, weeklyBars, benchBars] = await Promise.all([
+  const [bars, quote, weeklyBars, benchBars, nifty50] = await Promise.all([
     fetchDailyBars(t, market, yearsBack),
     quoteLiveBits(t, market),
     // 200 weeks ≈ 3.9 years — fetch 5 for the prior-week checks.
@@ -196,6 +204,8 @@ export async function loadQuoteTape(
       ? fetchWeeklyBars(t, market, 5).catch(() => [])
       : Promise.resolve([]),
     opts?.series ? fetchNifty500DailyBars(6).catch(() => []) : Promise.resolve([]),
+    // TQ : W52 compares against NSE:NIFTY (Nifty 50).
+    opts?.series ? fetchNiftyDailyBars(6).catch(() => []) : Promise.resolve([]),
   ]);
   const closes = bars.map((b) => b.close).filter((c) => Number.isFinite(c));
   const lastClose = closes.length ? round2(closes[closes.length - 1]!) : null;
@@ -377,6 +387,23 @@ export async function loadQuoteTape(
       close: p.close,
       volume: 0,
     })))) } : {}),
+    ...(series && nifty50.length >= 60
+      ? (() => {
+          const volBy = new Map(bars.map((b) => [(b.date || "").slice(0, 10), b.volume]));
+          const wk = dailyToWeekly(
+            series.map((p) => ({
+              date: p.date,
+              open: p.open ?? p.close,
+              high: p.high ?? p.close,
+              low: p.low ?? p.close,
+              close: p.close,
+              volume: volBy.get(p.date) ?? 0,
+            })),
+          );
+          const t = tqChart(wk, dailyToWeekly(nifty50));
+          return { tq: t.starts, tqLine: t.line };
+        })()
+      : {}),
     ...(series && benchBars.length >= 60
       ? {
           bench: benchBars

@@ -888,9 +888,12 @@ export function analyzeBbWeekly(bars: Bar[]) {
 /**
  * TradingView TQ : W52 line colour (read off the TV pane, MSTCLTD 2023–26):
  * green  = every TQ entry condition true this week (see `tqEntryOk`)
- * red    = W52 RS below 0 and falling
+ * red    = W52 RS below the −0.25 exit threshold and lower than 13 weeks ago
  * yellow = anything else (incl. RS above 0 without the full entry set)
  */
+/** TQ : W52 input "RS Long Term Exit Threshold". */
+const TQ_RS_EXIT = -0.25;
+
 export function classifyTqW52Zone(
   rs: number | null | undefined,
   prevRs: number | null | undefined,
@@ -898,7 +901,7 @@ export function classifyTqW52Zone(
 ): "green" | "yellow" | "red" | null {
   if (rs == null || !Number.isFinite(rs)) return null;
   if (entryOk) return "green";
-  if (rs < 0 && (prevRs == null || !Number.isFinite(prevRs) || rs <= prevRs)) {
+  if (rs < TQ_RS_EXIT && prevRs != null && Number.isFinite(prevRs) && rs < prevRs) {
     return "red";
   }
   return "yellow";
@@ -912,6 +915,73 @@ export function isTqW52GreenFromBelow(
   if (rs == null || prevRs == null) return false;
   if (!Number.isFinite(rs) || !Number.isFinite(prevRs)) return false;
   return prevRs < 0 && rs >= 0;
+}
+
+/**
+ * TradingView TQ : W52 entry set per bar, on aligned stock / NSE:NIFTY bars
+ * (inputs: RS 52/13 vs NIFTY, ST 10×3, RSI 21 > 55, ADX > 20 with DMI 13,
+ * price & volume above 13-week MA). The line is green while all hold.
+ */
+export function tqSeries(stock: Bar[], nifty: Bar[]) {
+  const closes = stock.map((b) => b.close);
+  const volumes = stock.map((b) => b.volume);
+  const niftyCloses = nifty.map((b) => b.close);
+  const rsiVals = rsi(closes, 21);
+  const { line: stLine } = supertrend(stock, 10, 3);
+  const { adx: adxVals, diPlus, diMinus } = adx(stock, 13);
+  const priceMa = rollingMean(closes, 13);
+  const volMa = rollingMean(volumes, 13);
+  const longRs = relativeStrength(closes, niftyCloses, 52);
+  const shortRs = relativeStrength(closes, niftyCloses, 13);
+  const ok = stock.map((_, k) => {
+    const lrs = longRs[k];
+    const srs = shortRs[k];
+    const r = rsiVals[k];
+    const st = stLine[k];
+    const a = adxVals[k];
+    const dp = diPlus[k];
+    const dm = diMinus[k];
+    const pma = priceMa[k];
+    const vma = volMa[k];
+    const c = closes[k];
+    const v = volumes[k];
+    if (
+      lrs == null || srs == null || r == null || st == null || a == null ||
+      dp == null || dm == null || pma == null || vma == null ||
+      !Number.isFinite(c) || !Number.isFinite(v)
+    ) {
+      return false;
+    }
+    return lrs >= 0 && srs > 0 && r > 55 && c > st && a > 20 && dp > dm && c > pma && v > vma;
+  });
+  return { ok, rsiVals, adxVals, diPlus, diMinus, longRs, shortRs };
+}
+
+/** Weeks the TQ : W52 line turns green (entry set true now, not the week before). */
+export function tqGreenStarts(stockBars: Bar[], niftyBars: Bar[]): string[] {
+  return tqChart(stockBars, niftyBars).starts;
+}
+
+/**
+ * The TQ : W52 pane: each week's 52-week RS vs NIFTY with its colour
+ * (`classifyTqW52Zone`), and the weeks the line turns green.
+ */
+export function tqChart(
+  stockBars: Bar[],
+  niftyBars: Bar[],
+): { line: Array<{ date: string; v: number; z: "green" | "yellow" | "red" }>; starts: string[] } {
+  const aligned = alignBars(stockBars, niftyBars, 65);
+  if (!aligned) return { line: [], starts: [] };
+  const { ok, longRs } = tqSeries(aligned.stock, aligned.nifty);
+  const line: Array<{ date: string; v: number; z: "green" | "yellow" | "red" }> = [];
+  const starts: string[] = [];
+  for (let k = 0; k < ok.length; k++) {
+    const date = aligned.stock[k]!.date;
+    if (k > 0 && ok[k] && !ok[k - 1]) starts.push(date);
+    const z = classifyTqW52Zone(longRs[k], k >= 13 ? longRs[k - 13] : null, ok[k]);
+    if (z) line.push({ date, v: Math.round(longRs[k]! * 10000) / 10000, z });
+  }
+  return { line, starts };
 }
 
 /**
@@ -931,53 +1001,13 @@ export function analyzeTqWeekly(
   if (!aligned) return null;
   const { stock, nifty } = aligned;
   const closes = stock.map((b) => b.close);
-  const volumes = stock.map((b) => b.volume);
-  const niftyCloses = nifty.map((b) => b.close);
 
   const nanClose = closes.filter((c) => !Number.isFinite(c)).length;
   if (nanClose > closes.length * 0.1) return null;
 
-  const rsiVals = rsi(closes, 21);
-  const { line: stLine } = supertrend(stock, 10, 3);
-  const { adx: adxVals, diPlus, diMinus } = adx(stock, 13);
-  const priceMa = rollingMean(closes, 13);
-  const volMa = rollingMean(volumes, 13);
-  const longRs = relativeStrength(closes, niftyCloses, 52);
-  const shortRs = relativeStrength(closes, niftyCloses, 13);
-
-  // TV TQ : W52 entry set (inputs: RS 52/13 vs NSE:NIFTY, ST 10×3, RSI 21
-  // > 55, ADX > 20 with DMI 13, price & volume above 13-week MA). The line is
-  // green while all hold; a TQ hit is the week it turns green.
-  const entryOk = (k: number): boolean => {
-    const lrs = longRs[k];
-    const srs = shortRs[k];
-    const r = rsiVals[k];
-    const s = stLine[k];
-    const a = adxVals[k];
-    const dp = diPlus[k];
-    const dm = diMinus[k];
-    const pma = priceMa[k];
-    const vma = volMa[k];
-    const c = closes[k];
-    const v = volumes[k];
-    if (
-      lrs == null || srs == null || r == null || s == null || a == null ||
-      dp == null || dm == null || pma == null || vma == null ||
-      !Number.isFinite(c) || !Number.isFinite(v)
-    ) {
-      return false;
-    }
-    return (
-      lrs >= 0 &&
-      srs > 0 &&
-      r > 55 &&
-      c > s &&
-      a > 20 &&
-      dp > dm &&
-      c > pma &&
-      v > vma
-    );
-  };
+  const t = tqSeries(stock, nifty);
+  const { rsiVals, adxVals, diPlus, diMinus, longRs, shortRs } = t;
+  const entryOk = (k: number) => t.ok[k] === true;
 
   const i = stock.length - 1;
   const prev = i - 1;
