@@ -8450,6 +8450,54 @@
    "mcap_cr": 55.05,
    "sector": null,
    "sub_sector": null
+  },
+  {
+   "ticker": "GOVIN",
+   "name": "GOVINDAH NUTRITION LIMITED",
+   "market": "BSE SME",
+   "scrip_code": "545068",
+   "group": "MT",
+   "isin": "INE1KBR01019",
+   "industry": null,
+   "mcap_cr": 206.88,
+   "sector": null,
+   "sub_sector": null
+  },
+  {
+   "ticker": "MOTHERAGRI",
+   "name": "Mother Agri Food Limited",
+   "market": "BSE SME",
+   "scrip_code": "545054",
+   "group": "MT",
+   "isin": "INE0ROK01014",
+   "industry": null,
+   "mcap_cr": 114.65,
+   "sector": null,
+   "sub_sector": null
+  },
+  {
+   "ticker": "SOBO",
+   "name": "SOBO Films Holding Limited",
+   "market": "BSE SME",
+   "scrip_code": "545064",
+   "group": "MT",
+   "isin": "INE1NXX01015",
+   "industry": null,
+   "mcap_cr": 85.87,
+   "sector": null,
+   "sub_sector": null
+  },
+  {
+   "ticker": "VRCL",
+   "name": "VISHWAS REFOILS & CONSUMER LIMITED",
+   "market": "BSE SME",
+   "scrip_code": "545048",
+   "group": "MT",
+   "isin": "INE0Q8001010",
+   "industry": null,
+   "mcap_cr": 128.97,
+   "sector": null,
+   "sub_sector": null
   }
  ]
 }
