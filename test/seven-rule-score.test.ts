@@ -108,10 +108,40 @@ const lossPrior = sevenRuleScore({
   opm: [10, 12],
   order: "newest-last",
 });
+// Loss base, as Screener: change ÷ size of the loss (−5 → 10 = +300%), with a hover note.
 const pq = lossPrior.rules.find((r) => r.id === "profit_qoq");
-assert.equal(pq?.verdict, "unknown");
-assert.equal(lossPrior.provisional, true);
+assert.equal(pq?.verdict, "pass");
+assert.ok(pq?.value?.startsWith("300%"));
+assert.ok(pq?.value?.includes("Loss → profit"));
 assert.ok(lossPrior.ratingLabel);
+
+// Kopran Q2 FY27 (Screener): Sep 2025 −₹9.92 Cr → Sep 2026 ₹4.39 Cr = +144% YoY.
+const kopran = sevenRuleScore({
+  roce: 6.65,
+  roe: 4.91,
+  sales: [117.91, 194.28, 234.02, 153.99, 211.26],
+  profit: [-9.92, 9.34, 18.87, 6.7, 4.39],
+  opm: [-4.5, 9.1, 14.1, 10.27, 7.29],
+  labels: ["Sep 2025", "Dec 2025", "Mar 2026", "Jun 2026", "Sep 2026"],
+  order: "newest-last",
+});
+const kv = (id: string) => kopran.rules.find((r) => r.id === id);
+assert.ok(kv("profit_yoy")?.value?.startsWith("144.3%"));
+assert.equal(kv("profit_yoy")?.verdict, "pass");
+assert.ok(kv("profit_qoq")?.value?.startsWith("-34.5%"));
+assert.ok(kv("sales_yoy")?.value?.startsWith("79.2%"));
+
+// A zero base still has no growth %.
+const zeroPrior = sevenRuleScore({
+  roce: 20,
+  roe: 20,
+  sales: [100, 120],
+  profit: [0, 10],
+  opm: [10, 12],
+  order: "newest-last",
+});
+assert.equal(zeroPrior.rules.find((r) => r.id === "profit_qoq")?.verdict, "unknown");
+assert.equal(zeroPrior.provisional, true);
 
 const oldestLastBaseline = sevenRuleScore({
   roce: 0.16,

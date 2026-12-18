@@ -5,7 +5,7 @@
  */
 import * as cheerio from "cheerio";
 import { openSqliteNamed } from "./sqlite-utils";
-import { fetchScreenerCompanyHtml, stockBlockedUntil } from "./screener-fetch";
+import { fetchScreenerCompanyHtml, fetchScreenerXhrHtml, stockBlockedUntil } from "./screener-fetch";
 import type { QuarterPoint } from "./quarter-panel";
 import {
   dropZeroSalesPlaceholders,
@@ -437,6 +437,44 @@ export function parseScreenerQuarterlyHtml(html: string): QuarterPoint[] {
   );
 }
 
+
+/**
+ * Some Screener tables show whole crores only (WANBURY standalone: Jun 2026 profit
+ * "3", Sep 2026 "12" → +300%, while Screener's own QoQ Profits is +267% from
+ * ₹3.24 → ₹11.88 Cr). The page's Net Profit breakdown has the exact figures:
+ * use them when they round to the table's numbers.
+ */
+async function exactNetProfit(
+  html: string,
+  quarters: QuarterPoint[],
+  consolidated: boolean,
+): Promise<QuarterPoint[]> {
+  const np = quarters.map((q) => q.netIncome).filter((v): v is number => v != null);
+  if (!np.length || np.some((v) => !Number.isInteger(v))) return quarters;
+  const id = html.match(/data-company-id="(\d+)"/)?.[1];
+  if (!id) return quarters;
+  try {
+    const url = `https://www.screener.in/api/company/${id}/schedules/?parent=Net%20Profit&section=quarters${consolidated ? "&consolidated=" : ""}`;
+    const body = await fetchScreenerXhrHtml(url, "https://www.screener.in/");
+    if (!body) return quarters;
+    const rows = JSON.parse(body) as Record<string, Record<string, string>>;
+    const exact = rows["Profit for EPS"] ?? rows["Profit for PE"];
+    if (!exact) return quarters;
+    const byDate = new Map<string, number>();
+    for (const [label, raw] of Object.entries(exact)) {
+      const d = parsePeriodLabel(label);
+      const v = parseNum(String(raw));
+      if (d && v != null) byDate.set(d, v);
+    }
+    return quarters.map((q) => {
+      const v = byDate.get(q.date);
+      return v != null && q.netIncome != null && Math.abs(v - q.netIncome) <= 1 ? { ...q, netIncome: v } : q;
+    });
+  } catch {
+    return quarters;
+  }
+}
+
 /**
  * Merge Screener quarterly onto Yahoo/BSE/NSE — union by date (units aligned).
  * Prefer Screener values when both exist; keep extra Screener history for YoY.
@@ -466,6 +504,26 @@ export type ScreenerQuarterOpts = {
 /** When the parser started reading banks' "Financing Profit" row (as operating profit). */
 const FINANCING_PROFIT_READ_AT = Date.parse("2026-12-17T12:00:00Z");
 const opRefetchTried = new Set<string>();
+const gapRefetchTried = new Set<string>();
+
+/**
+ * True when the newest 5 quarters are not back-to-back (a skipped filing).
+ * WANBURY: consolidated runs Jun 2025 → Sep 2026 with four quarters missing, so
+ * QoQ and YoY would compare the wrong quarters. Standalone is complete there.
+ */
+export function quarterSeriesHasRecentGap(qs: QuarterPoint[]): boolean {
+  const all = [...new Set(qs.map((q) => q.date))].sort();
+  const mon = (d: string) => {
+    const t = new Date(`${d}T00:00:00Z`);
+    return t.getUTCFullYear() * 12 + t.getUTCMonth();
+  };
+  const steps = all.slice(1).map((d, i) => mon(d) - mon(all[i]!));
+  if (!steps.length) return false;
+  // Half-yearly reporters (many SMEs) step 6 months by design — only a step
+  // past that is a gap. Quarterly reporters: any step over 3 months.
+  const quarterly = steps.filter((s) => s === 3).length >= steps.length * 0.7;
+  return steps.slice(-4).some((s) => s > (quarterly ? 4 : 7));
+}
 
 export async function fetchScreenerQuarterlyFundamentals(
   ticker: string,
@@ -495,8 +553,23 @@ export async function fetchScreenerQuarterlyFundamentals(
     );
   })();
   if (needsOpRefetch) opRefetchTried.add(key);
+  // Saved series with a skipped quarter, or whole-crore profits only: re-read once
+  // per server run so the complete standalone table / exact profits replace it.
+  const wholeCroreProfit = (qs: QuarterPoint[]) => {
+    const np = qs.map((q) => q.netIncome).filter((v): v is number => v != null);
+    return np.length > 0 && np.every((v) => Number.isInteger(v));
+  };
+  // Whole-crore only on an explicit refresh (bulk scans would re-read ~1,300
+  // series); weekly cache expiry fills the rest.
+  const needsGapRefetch =
+    !needsOpRefetch &&
+    !opts?.cacheOnly &&
+    !!prior &&
+    !gapRefetchTried.has(key) &&
+    (quarterSeriesHasRecentGap(prior) || (!!opts?.force && wholeCroreProfit(prior)));
+  if (needsGapRefetch) gapRefetchTried.add(key);
 
-  if (needsOpRefetch) {
+  if (needsOpRefetch || needsGapRefetch) {
     /* fall through to the network fetch below; failures return `prior` */
   } else if (!opts?.force) {
     const cached = readCache(key);
@@ -514,31 +587,38 @@ export async function fetchScreenerQuarterlyFundamentals(
   try {
     const preferCons = opts?.consolidated !== false;
     let quarters: QuarterPoint[] = [];
-    if (preferCons) {
-      const html = await fetchScreenerCompanyHtml(key, { consolidated: true });
-      quarters = parseScreenerQuarterlyHtml(html);
-    } else {
-      const html = await fetchScreenerCompanyHtml(key, { consolidated: false });
-      quarters = parseScreenerQuarterlyHtml(html);
-    }
+    let pageHtml = await fetchScreenerCompanyHtml(key, { consolidated: preferCons });
+    let pageCons = preferCons;
+    quarters = parseScreenerQuarterlyHtml(pageHtml);
     // Some SME / young listings only populate standalone quarterly results, and
     // some companies stopped consolidated filing years ago (e.g. KAMDHENU after
     // its demerger: consolidated ends Mar 2022) — use standalone when newer.
     const newest = quarters.map((q) => q.date).sort().at(-1) ?? "";
     const staleCons = !!newest && Date.now() - Date.parse(`${newest}T00:00:00Z`) > 270 * 86_400_000;
-    if ((quarters.length < 2 || staleCons) && preferCons) {
+    const gapCons = quarterSeriesHasRecentGap(quarters);
+    if ((quarters.length < 2 || staleCons || gapCons) && preferCons) {
       try {
         const standHtml = await fetchScreenerCompanyHtml(key, {
           consolidated: false,
         });
         const stand = parseScreenerQuarterlyHtml(standHtml);
         const standNewest = stand.map((q) => q.date).sort().at(-1) ?? "";
-        if (stand.length >= 2 && (quarters.length < 2 || standNewest > newest)) quarters = stand;
+        if (
+          stand.length >= 2 &&
+          (quarters.length < 2 ||
+            standNewest > newest ||
+            (gapCons && standNewest >= newest && !quarterSeriesHasRecentGap(stand)))
+        ) {
+          quarters = stand;
+          pageHtml = standHtml;
+          pageCons = false;
+        }
       } catch {
         /* keep consolidated parse */
       }
     }
     if (quarters.length >= 2) {
+      quarters = await exactNetProfit(pageHtml, quarters, pageCons);
       writeCache(key, quarters);
       return quarters;
     }

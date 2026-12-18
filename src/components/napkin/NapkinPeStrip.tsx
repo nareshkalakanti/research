@@ -36,7 +36,11 @@ export function NapkinPeStrip({
   const peMissing = !pe || pe === "N/A" || pe === "N/Ax";
   const peLoss = peMissing && ttmEps != null && ttmEps < 0;
   const yoy = data.panel ? epsYoyOf(data.panel) : null;
-  const epsYoy = yoy?.growth ?? null;
+  // A loss a year ago: as Screener, the change ÷ the size of the loss (−₹2.06 → ₹0.91 = +144%).
+  const lossBase = !!(yoy?.latest && yoy.yearAgo && yoy.yearAgo.eps < 0);
+  const epsYoy =
+    yoy?.growth ??
+    (lossBase ? Math.round(((yoy!.latest!.eps - yoy!.yearAgo!.eps) / Math.abs(yoy!.yearAgo!.eps)) * 1000) / 10 : null);
 
   return (
     <div className="napkin-pe-strip" aria-busy={loading}>
@@ -74,7 +78,9 @@ export function NapkinPeStrip({
         className="napkin-pe-stat"
         title={
           yoy?.latest && yoy.yearAgo
-            ? `EPS growth YoY: ${yoy.latest.label} ₹${yoy.latest.eps} vs ${yoy.yearAgo.label} ₹${yoy.yearAgo.eps}`
+            ? `EPS growth YoY: ${yoy.latest.label} ₹${yoy.latest.eps} vs ${yoy.yearAgo.label} ₹${yoy.yearAgo.eps}${
+                lossBase ? `\n${yoy.latest.eps > 0 ? "Loss → profit" : "Still a loss"}: change ÷ size of the loss (as Screener)` : ""
+              }`
             : yoy?.reason ?? undefined
         }
       >
@@ -84,7 +90,11 @@ export function NapkinPeStrip({
             epsYoy == null ? "fpe-na" : epsYoy >= 0 ? "fpe-good" : "fpe-bad"
           }`}
         >
-          {loading ? "…" : epsYoy == null ? "—" : `${epsYoy > 0 ? "+" : ""}${epsYoy.toFixed(1)}%`}
+          {loading
+            ? "…"
+            : epsYoy != null
+              ? `${epsYoy > 0 ? "+" : ""}${epsYoy.toFixed(1)}%`
+              : "—"}
         </span>
       </div>
     </div>

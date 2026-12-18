@@ -13,7 +13,7 @@ const NSE_ARCHIVES = "https://nsearchives.nseindia.com/content/indices";
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-export const NIFTY_INDEX_IDS = ["NIFTY_200", "NIFTY_500"] as const;
+export const NIFTY_INDEX_IDS = ["NIFTY_200", "NIFTY_500", "NIFTY_MICROCAP_250"] as const;
 export type NiftyIndexId = (typeof NIFTY_INDEX_IDS)[number];
 
 export const NIFTY_INDEX_META: Record<
@@ -29,6 +29,11 @@ export const NIFTY_INDEX_META: Record<
     label: "Nifty 500",
     short: "N500",
     csv: "ind_nifty500list.csv",
+  },
+  NIFTY_MICROCAP_250: {
+    label: "Nifty Microcap 250",
+    short: "MC250",
+    csv: "ind_niftymicrocap250_list.csv",
   },
 };
 

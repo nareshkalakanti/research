@@ -63,8 +63,8 @@ export function NapkinScorecard({ sevenRule }: { sevenRule: SevenRuleResult | nu
                           : "no data"
                       }
                     >
-                      {/* OPM pill shows the latest quarter; "vs prior" and unknown-rule notes are in the hover. */}
-                      {r?.value && r.verdict !== "unknown" ? r.value.split(" vs ")[0] : "—"}
+                      {/* OPM pill shows the latest quarter; "vs prior", loss-base and unknown-rule notes are in the hover. */}
+                      {r?.value && r.verdict !== "unknown" ? r.value.split(/ vs | · /)[0] : "—"}
                     </span>
                   </td>
                 );

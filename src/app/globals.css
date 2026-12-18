@@ -17676,15 +17676,44 @@ button.otrd-co-link {
   background: color-mix(in srgb, var(--mcs-down, #b91c1c) 10%, transparent);
 }
 .napkin-hero-iv {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
   font-family: var(--napkin-ui);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink);
   font-variant-numeric: tabular-nums;
   cursor: help;
 }
-.napkin-hero-iv small { font-size: 11px; font-weight: 500; color: var(--muted); }
-.napkin-hero-iv--in, .napkin-hero-iv--in small { color: var(--mcs-up, #0f766e); }
+.napkin-hero-iv-k {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.napkin-hero-iv-row { display: grid; justify-items: end; gap: 4px; }
+.napkin-hero-iv-row b {
+  font-family: var(--napkin-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.napkin-hero-iv-gap {
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.napkin-hero-iv--in .napkin-hero-iv-gap {
+  color: var(--mcs-up, #0f766e);
+  border-color: color-mix(in srgb, var(--mcs-up, #0f766e) 35%, transparent);
+  background: color-mix(in srgb, var(--mcs-up, #0f766e) 10%, transparent);
+}
 .napkin-hero-asof {
   font-family: var(--napkin-ui);
   font-size: 11px;
@@ -29897,3 +29926,14 @@ html .vx-table.bb-table thead th { white-space: normal; max-width: 7.5em; paddin
 
 /* Leaders: NP right after the stock name. */
 .sl-np { margin-left: 4px; vertical-align: 1px; }
+
+/* Napkin › Reverse DCF (stats as Intrinsic value: .nai-*) */
+.rdcf-try { display: flex; align-items: center; gap: 8px; font-size: 0.74rem; color: var(--muted); }
+.rdcf-try input[type="range"] { flex: 1; min-width: 120px; max-width: 420px; height: 2px; accent-color: var(--muted); cursor: pointer; }
+.rdcf-try-k { margin-right: 4px; }
+.rdcf-try-end { font-variant-numeric: tabular-nums; }
+.rdcf-reset { font-size: 0.74rem; margin-left: 6px; }
+.rdcf-gap { font-size: 0.72rem; font-weight: 600; }
+.rdcf-foot { margin: 0; }
+.rdcf-try input[type="range"]:focus { outline: none; }
+.rdcf-try input[type="range"]:focus-visible { outline: 1px solid var(--line-strong); outline-offset: 4px; }

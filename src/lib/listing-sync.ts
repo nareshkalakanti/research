@@ -42,6 +42,7 @@ import { ensureCompanyAboutRow } from "./company-about-write";
 import { ensureGovernanceCompanyStub } from "./governance-write";
 import { invalidateCompanyCache } from "./db";
 import { openSqliteNamed } from "./sqlite-utils";
+import { exchangeIsinOf } from "./exchange-bars";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const ABOUT_PATH = path.join(DATA_DIR, "company_about.db");
@@ -147,12 +148,15 @@ export function lastListingSync(): { at: string | null; summary: string | null }
 /** Move a renamed ticker's rows in user lists (never overwrite existing). */
 function moveTickerRows(from: string, to: string): number {
   let moved = 0;
-  const targets: Array<[string, string]> = [
-    ["named_watchlists.db", "named_watchlists"],
-    ["holdings.db", "holdings"],
-    ["sector_rotation.db", "sector_members"],
+  // [file, table, membership list]: in a membership list a row left behind because the
+  // new ticker is already there is a duplicate and is dropped (never for holdings).
+  const targets: Array<[string, string, boolean]> = [
+    ["named_watchlists.db", "named_watchlists", true],
+    ["holdings.db", "holdings", false],
+    ["sector_rotation.db", "sector_members", true],
+    ["portfolio_review.db", "portfolio_review", true],
   ];
-  for (const [file, table] of targets) {
+  for (const [file, table, membership] of targets) {
     if (!fs.existsSync(path.join(DATA_DIR, file))) continue;
     const db = openSqliteNamed(file, { readonly: false, wal: true });
     try {
@@ -160,6 +164,10 @@ function moveTickerRows(from: string, to: string): number {
         .prepare(`UPDATE OR IGNORE ${table} SET ticker = ? WHERE UPPER(ticker) = ?`)
         .run(to, from);
       moved += Number(info.changes || 0);
+      if (membership) {
+        const gone = db.prepare(`DELETE FROM ${table} WHERE UPPER(ticker) = ?`).run(from);
+        moved += Number(gone.changes || 0);
+      }
     } catch {
       /* table missing / shape differs — skip */
     } finally {
@@ -189,6 +197,8 @@ export async function runListingSync(opts?: {
   dryRun?: boolean;
   /** Board-scan newly added NSE names (network; on for auto runs). */
   scanBoards?: boolean;
+  /** Only map renamed tickers (status + moved watchlist / holdings / portfolio rows). */
+  renamesOnly?: boolean;
 }): Promise<ListingSyncResult> {
   const dry = !!opts?.dryRun;
   const at = new Date().toISOString();
@@ -330,21 +340,69 @@ export async function runListingSync(opts?: {
       });
       return hits.length === 1 ? hits[0]!.ticker.toUpperCase() : undefined;
     };
+    // BSE renames its scrip IDs too (PHCAP → ABCAP, GSBFIN → COFI): ISIN → BSE ticker.
+    const isinToBse = new Map<string, string>();
+    for (const r of [...(bseMainOk ? bseMainRaw : []), ...bse]) {
+      if (r.isin && /^INE/i.test(r.isin)) isinToBse.set(r.isin, r.ticker.toUpperCase());
+    }
+    // ISIN: governance first, else the exchange daily files (names with no stored ISIN).
+    const isinOf = (t: string) => govIsin.get(t) ?? exchangeIsinOf(t);
+    const renameTarget = (t: string): string | undefined => {
+      const isin = isinOf(t);
+      const nt = (isin ? (isinToNse.get(isin) ?? isinToBse.get(isin)) : undefined) ?? renameByName(t);
+      return nt && nt !== t ? nt : undefined;
+    };
+    const prevRows = withAbout(false, (db) =>
+      hasTable(db, "listing_status")
+        ? (db.prepare(`SELECT UPPER(ticker) AS t, status, UPPER(COALESCE(new_ticker, '')) AS nt FROM listing_status`).all() as Array<{
+            t: string;
+            status: string;
+            nt: string;
+          }>)
+        : [],
+    );
+    const prevKind = new Map(prevRows.map((r) => [r.t, r.status]));
+    const prevRenamed = new Map(prevRows.filter((r) => r.status === "renamed" && r.nt).map((r) => [r.t, r.nt]));
     const renameTo = new Map<string, string>();
     for (const [t, m] of appMarket) {
+      // Kept as a BSE name but the company now trades on NSE under another symbol
+      // (CREATIVE → CNL, WORTH → WORTHPERI): the NSE ticker is the one to keep.
+      if (/^BSE/i.test(m) && !mainBy.has(t) && !smeBy.has(t) && !prevStatus.has(t)) {
+        const isin = isinOf(t);
+        const nt = isin ? isinToNse.get(isin) : undefined;
+        if (nt && nt !== t && appMarket.has(nt)) {
+          renameTo.set(t, nt);
+          continue;
+        }
+      }
       if (mainBy.has(t) || smeBy.has(t) || bseBy.has(t) || bseOnlyBy.has(t)) continue;
-      // Already marked on an earlier run — nothing new to do.
-      if (prevStatus.has(t)) continue;
+      // Already marked on an earlier run — nothing new to do, except a name marked
+      // delisted that now trades under a new symbol (SANGINITA → AGASTYAEN).
+      if (prevStatus.has(t)) {
+        if (prevKind.get(t) === "delisted") {
+          const nt = renameTarget(t);
+          if (nt) renameTo.set(t, nt);
+        }
+        continue;
+      }
       // BSE main board: only delist when BSE's full list loaded and it's not on it.
       if (m.toUpperCase() === "BSE" && (!bseMainOk || bseMainAll.has(t))) continue;
-      const nt =
-        (govIsin.get(t) ? isinToNse.get(govIsin.get(t)!) : undefined) ?? renameByName(t);
-      if (nt && nt !== t) renameTo.set(t, nt);
+      const nt = renameTarget(t);
+      if (nt) renameTo.set(t, nt);
       else res.delisted.push(t);
     }
     // Back on a list → clear the old status.
     for (const t of prevStatus) {
       if (mainBy.has(t) || smeBy.has(t) || bseBy.has(t) || bseOnlyBy.has(t)) res.relisted.push(t);
+    }
+
+    // Renames only: leave additions, board moves and delistings for a full run
+    // (used when one source list looks incomplete).
+    if (opts?.renamesOnly) {
+      res.added = { nse: [], nse_sme: [], bse_sme: [], bse: [] };
+      res.retagged = [];
+      res.delisted = [];
+      res.relisted = [];
     }
 
     if (dry) {
@@ -354,7 +412,7 @@ export async function runListingSync(opts?: {
 
     // ---- writes ----
     // NSE SME inserts + SME→NSE relabels via the existing universe helper.
-    applyNseEquityUniverse({ sme: smeRaw, main: mainRaw });
+    if (!opts?.renamesOnly) applyNseEquityUniverse({ sme: smeRaw, main: mainRaw });
 
     for (const t of res.added.nse) {
       const r = mainBy.get(t)!;
@@ -404,25 +462,44 @@ export async function runListingSync(opts?: {
       at: string;
     };
     const statusRows: StatusRow[] = [];
+    const done = new Set<string>();
     for (const [from, to] of renameTo) {
       if (!appMarket.has(to)) {
         const r = mainBy.get(to) ?? smeBy.get(to);
         if (r) {
           ensureCompanyAboutRow(r.ticker, { name: r.name, market: mainBy.has(to) ? "NSE" : "NSE SME" });
           ensureGovernanceCompanyStub({ ticker: r.ticker, name: r.name, market: mainBy.has(to) ? "NSE" : "NSE SME", isin: r.isin });
+        } else {
+          // Renamed on BSE: the company was already tracked, so keep it whatever its size.
+          const b = bseBy.get(to) ?? (bseMainOk ? bseMainRaw.find((x) => x.ticker.toUpperCase() === to) : undefined);
+          if (b) {
+            const market = bseBy.has(to) ? "BSE SME" : "BSE";
+            ensureCompanyAboutRow(b.ticker, { name: b.name, market });
+            ensureGovernanceCompanyStub({ ticker: b.ticker, name: b.name, market, isin: b.isin });
+            if (market === "BSE" && "scrip_code" in b && b.scrip_code) {
+              try {
+                cacheBseScripCode(b.ticker, String(b.scrip_code));
+              } catch {
+                /* best effort */
+              }
+            }
+          }
         }
       }
       const moved = moveTickerRows(from, to);
       res.renamed.push({ from, to, moved_rows: moved });
+      done.add(from);
       statusRows.push({
         ticker: from,
         status: "renamed" satisfies ListingStatus,
         new_ticker: to,
-        isin: govIsin.get(from) ?? null,
+        isin: isinOf(from),
         detail: `ISIN now trades as ${to}`,
         at,
       });
     }
+    // Earlier renames: rows saved under the old ticker since then move too.
+    for (const [from, to] of prevRenamed) if (!done.has(from)) moveTickerRows(from, to);
     for (const t of res.delisted) {
       statusRows.push({
         ticker: t,
@@ -463,8 +540,11 @@ export async function runListingSync(opts?: {
         for (const x of res.retagged) setMarket.run(x.to, x.ticker);
         for (const r of statusRows) upsertStatus.run(r);
         for (const t of res.relisted) clear.run(t);
-        meta.run("last_run_at", at);
-        meta.run("last_summary", summary);
+        // A renames-only pass is not a full sync: keep the last full run's time.
+        if (!opts?.renamesOnly) {
+          meta.run("last_run_at", at);
+          meta.run("last_summary", summary);
+        }
       })();
     });
 

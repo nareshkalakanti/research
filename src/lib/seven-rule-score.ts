@@ -202,13 +202,20 @@ export function sevenRuleRatingFromPassed(passed: number): {
   return { rating: "no", ratingLabel: "NO" };
 }
 
-/** Profit QoQ/YoY — UNKNOWN when prior ≤ 0 (avoid misleading % on zero/loss base). */
+/** Hover note when the base quarter was a loss: the % is measured against the size of the loss. */
+function lossBaseNote(latest: number | null, prior: number | null): string | undefined {
+  if (latest == null || prior == null || !Number.isFinite(latest) || !Number.isFinite(prior) || prior >= 0) return undefined;
+  return `${latest > 0 ? "Loss → profit" : "Still a loss"}: ₹${latest} Cr vs ₹${prior} Cr, change ÷ size of the loss (as Screener)`;
+}
+
+/**
+ * Profit QoQ/YoY as Screener shows it: over a loss base, the change ÷ the size of the
+ * loss (−₹9.92 Cr → ₹4.39 Cr = +144%). UNKNOWN only on a zero base.
+ */
 function profitGrowthPct(
   latest: number | null,
   prior: number | null,
 ): number | null {
-  if (latest == null || prior == null || !Number.isFinite(latest)) return null;
-  if (!Number.isFinite(prior) || prior <= 0) return null;
   return profitYoyPct(latest, prior);
 }
 
@@ -268,7 +275,7 @@ export function sevenRuleScore(input: SevenRuleInput): SevenRuleResult {
       id: "profit_qoq",
       label: "QoQ profit growth ≥ 5%",
       verdict: verdictFromThreshold(profitQoq, PROFIT_QOQ_MIN),
-      value: fmtPctPts(profitQoq),
+      value: lossBaseNote(pLatest, pPrev) && profitQoq != null ? `${fmtPctPts(profitQoq)} · ${lossBaseNote(pLatest, pPrev)}` : fmtPctPts(profitQoq),
       threshold: "≥ 5%",
     },
     {
@@ -285,8 +292,11 @@ export function sevenRuleScore(input: SevenRuleInput): SevenRuleResult {
       label: "YoY quarterly profit ≥ 10%",
       verdict: verdictFromThreshold(profitYoy, PROFIT_YOY_MIN),
       value:
-        fmtPctPts(profitYoy) ??
-        yoyUnknownNote(profit, labels, "profit"),
+        profitYoy != null
+          ? lossBaseNote(pYLatest, pYPrior)
+            ? `${fmtPctPts(profitYoy)} · ${lossBaseNote(pYLatest, pYPrior)}`
+            : fmtPctPts(profitYoy)
+          : yoyUnknownNote(profit, labels, "profit"),
       threshold: "≥ 10%",
     },
     {

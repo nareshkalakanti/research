@@ -315,13 +315,17 @@ export function NapkinStockHero({
                 ...ivLines.map((l) => `${l.m} buy line ${fmtPx(l.buy)}`),
               ].join("\n")}
             >
-              Intrinsic buy {fmtPx(buyLine.buy)}
-              {price != null ? (
-                <small>
-                  {" "}
-                  · {Math.abs(((price - buyLine.buy) / buyLine.buy) * 100).toFixed(1)}% {price > buyLine.buy ? "above" : "below"}
-                </small>
-              ) : null}
+              <span className="napkin-hero-iv-row">
+                <b>{fmtPx(buyLine.buy)}</b>
+                {price != null ? (
+                  <span className="napkin-hero-iv-gap">
+                    {price <= buyLine.buy
+                      ? `In buy zone · ${Math.round(((buyLine.buy - price) / buyLine.buy) * 100)}% below`
+                      : `${Math.round(((price - buyLine.buy) / buyLine.buy) * 100)}% above`}
+                  </span>
+                ) : null}
+              </span>
+              <span className="napkin-hero-iv-k">Intrinsic</span>
             </div>
           ) : null}
           {asOf ? <div className="napkin-hero-asof">As of {asOf}</div> : null}

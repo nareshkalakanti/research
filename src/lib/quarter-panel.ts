@@ -245,9 +245,10 @@ function scaleValues(
     // Rupee row (Yahoo): convert rupee cells; ₹ Cr cells mixed in stay. ₹ Cr row: untouched.
     return rupees && Math.abs(v) >= ABSOLUTE_INR_FLOOR ? v / INR_CRORE : v;
   });
-  // Small companies: ₹0.4 Cr must not show as 0 — keep 2 decimals under ₹10 Cr.
-  const small = cr.every((v) => v == null || Math.abs(v) < 10);
-  return cr.map((v) => (v == null ? null : small ? Math.round(v * 100) / 100 : Math.round(v)));
+  // Kept to 2 decimals (₹ Cr): QoQ / YoY / OPM are worked out from these, and whole crores
+  // made Kopran's ₹4.39 vs ₹6.70 Cr quarter read −42.9% instead of Screener's −34.5%.
+  // The table rounds for display (fmtQVal).
+  return cr.map((v) => (v == null ? null : Math.round(v * 100) / 100));
 }
 
 /**

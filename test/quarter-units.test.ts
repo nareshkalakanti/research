@@ -70,7 +70,8 @@ const panel = buildQuarterPanel(merged);
 assert.ok(panel);
 const sales = panel!.rows.find((r) => r.label === "Sales")!.values;
 // Must not collapse Cr quarters to 0 because one Yahoo cell was absolute ₹.
-assert.deepEqual(sales, [265, 286, 269]);
+// Kept to 2 decimals (the table rounds for display).
+assert.deepEqual(sales, [265, 285.87, 269]);
 
 const filled = mergeQuarterFill(
   [

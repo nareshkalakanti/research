@@ -243,3 +243,50 @@ export function loadExchangeHistory(ex: Exchange): ExchangeHistory {
     return history;
   });
 }
+
+/**
+ * The stock's other exchange symbols, oldest first, found by ISIN in the daily files:
+ * a renamed BSE code (Singer India traded as SINGER until 17 Mar 2026, SINGERIND since)
+ * or the BSE code of an NSE ticker. Yahoo keeps a renamed stock's long history under
+ * the old symbol. Read-only; [] when the files have not been loaded.
+ */
+export function earlierExchangeSymbols(ticker: string): Array<{ ex: Exchange; symbol: string }> {
+  const t = ticker.trim().toUpperCase();
+  if (!t) return [];
+  try {
+    const db = openSqliteNamed(DB, { readonly: true, wal: true });
+    try {
+      return db
+        .prepare(
+          `SELECT ex, symbol, MIN(day) AS first FROM trades
+           WHERE isin IN (SELECT DISTINCT isin FROM trades WHERE symbol = ? AND isin <> '')
+             AND symbol <> ?
+           GROUP BY ex, symbol ORDER BY first`,
+        )
+        .all(t, t) as Array<{ ex: Exchange; symbol: string }>;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return [];
+  }
+}
+
+/** ISIN a symbol last traded under in the daily files (read-only); null when unknown. */
+export function exchangeIsinOf(ticker: string): string | null {
+  const t = ticker.trim().toUpperCase();
+  if (!t) return null;
+  try {
+    const db = openSqliteNamed(DB, { readonly: true, wal: true });
+    try {
+      const r = db
+        .prepare(`SELECT isin FROM trades WHERE symbol = ? AND isin <> '' ORDER BY day DESC LIMIT 1`)
+        .get(t) as { isin: string } | undefined;
+      return r?.isin ?? null;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}

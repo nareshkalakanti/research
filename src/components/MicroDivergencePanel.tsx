@@ -51,11 +51,12 @@ const CAP_KEY = "micro-monopolies:cap";
 const BOARD_KEY = "micro-monopolies:board";
 const VIEW_KEY = "micro-monopolies:view";
 type View = "divergence" | "leaders";
-type Board = "all" | "main" | "sme";
+type Board = "all" | "main" | "sme" | "mc250";
 const BOARDS: Array<{ id: Board; label: string; title: string }> = [
   { id: "all", label: "All", title: "Main board and SME" },
   { id: "main", label: "Main board", title: "NSE and BSE main board" },
   { id: "sme", label: "SME", title: "NSE SME and BSE SME" },
+  { id: "mc250", label: "Microcap 250", title: "Nifty Microcap 250 members (NSE's list, re-read monthly)" },
 ];
 /** The slide's universe: under ₹1,000 Cr, no lower bound. */
 const CAP_DEFAULT = { min: "", max: "1000" };
@@ -163,7 +164,7 @@ export function MicroDivergencePanel({ source = "screener" }: { source?: MonoSou
   useEffect(() => {
     try {
       const b = window.localStorage.getItem(BOARD_KEY);
-      if (b === "main" || b === "sme") setBoardState(b);
+      if (b === "main" || b === "sme" || b === "mc250") setBoardState(b);
       if (window.localStorage.getItem(VIEW_KEY) === "leaders") setViewState("leaders");
     } catch {
       /* default */
@@ -181,7 +182,7 @@ export function MicroDivergencePanel({ source = "screener" }: { source?: MonoSou
   const maxCr = capNum(applied.max);
   // Market cap and board, sent with every divergence and drawer request.
   const capQs = `&minCap=${minCr}&maxCap=${maxCr}&board=${board}${srcQs}`;
-  const filterWords = `${capWords(minCr, maxCr)}${board === "main" ? ", main board only" : board === "sme" ? ", SME only" : ""}`;
+  const filterWords = `${capWords(minCr, maxCr)}${board === "main" ? ", main board only" : board === "sme" ? ", SME only" : board === "mc250" ? ", Nifty Microcap 250 only" : ""}`;
   const [openId, setOpenId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [detailErr, setDetailErr] = useState("");

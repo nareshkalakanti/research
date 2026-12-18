@@ -15,7 +15,7 @@ import {
   type RotationSector,
   type SectorMember,
 } from "./sector-rotation";
-import { NIFTY_INDEX_META } from "./nse-index-constituents";
+import { NIFTY_INDEX_META, ensureIndexConstituents, indexTickerSet, loadIndexConstituents } from "./nse-index-constituents";
 import {
   barsCoverWindow,
   capWeightIndex,
@@ -1875,8 +1875,20 @@ const divergenceCache = new Map<string, DivergenceSnap>();
 const DIVERGENCE_CACHE_MAX = 16;
 const divergenceInflight = new Map<string, Promise<DivergenceSnap>>();
 
-/** Listing board: every stock, main board only (NSE, BSE), or SME only (NSE SME, BSE SME). */
-export type DivergenceBoard = "all" | "main" | "sme";
+/**
+ * Listing board: every stock, main board only (NSE, BSE), SME only (NSE SME, BSE SME),
+ * or the Nifty Microcap 250 index members (NSE's list).
+ */
+export type DivergenceBoard = "all" | "main" | "sme" | "mc250";
+const MC250 = "NIFTY_MICROCAP_250";
+/** NSE rebalances the index twice a year: re-read its list when a month old. */
+const MC250_REFRESH_MS = 30 * 86_400_000;
+async function ensureMicrocap250(): Promise<void> {
+  const rows = loadIndexConstituents(MC250);
+  const at = Date.parse(rows[0]?.fetched_at ?? "");
+  const stale = !rows.length || !Number.isFinite(at) || Date.now() - at > MC250_REFRESH_MS;
+  if (stale) await ensureIndexConstituents(MC250, { force: true }).catch(() => null);
+}
 
 /**
  * Whose labels group the stocks: Screener's sector › sub-sector (Micro Monopolies),
@@ -1902,11 +1914,12 @@ const ssKey = (sector: string) =>
   `${SS_KEY_PREFIX}${sector.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
 
 export function parseDivergenceBoard(v: string | null): DivergenceBoard {
-  return v === "main" || v === "sme" ? v : "all";
+  return v === "main" || v === "sme" || v === "mc250" ? v : "all";
 }
 
-function onBoard(market: string | null | undefined, board: DivergenceBoard): boolean {
+function onBoard(ticker: string, market: string | null | undefined, board: DivergenceBoard): boolean {
   if (board === "all") return true;
+  if (board === "mc250") return indexTickerSet(MC250).has(ticker.toUpperCase());
   const sme = /\bSME\b/i.test(market ?? "");
   return board === "sme" ? sme : !sme;
 }
@@ -1918,6 +1931,7 @@ export async function buildDivergence(
   source: DivergenceSource = "screener",
 ): Promise<DivergenceSnap> {
   const band = divergenceBand(bandIn);
+  if (board === "mc250") await ensureMicrocap250();
   const years = rotationFetchYears();
   const nifty = await niftyBarsOrThrow(years);
   const last = nifty[nifty.length - 1]?.date || "";
@@ -1930,7 +1944,7 @@ export async function buildDivergence(
     const metrics = loadMetricsMap();
     const { bySector, bySub, fromOf, filled, heads } = labelGroups(
       source,
-      (t, mk) => onBoard(mk, board) && inMcapBand(metrics.get(t)?.market_cap_cr, band),
+      (t, mk) => onBoard(t, mk, board) && inMcapBand(metrics.get(t)?.market_cap_cr, band),
     );
     const barsBy = new Map<string, Promise<Array<{ date: string; close: number }>>>();
     const closes = (m: SectorMember) => {
@@ -2278,7 +2292,7 @@ export function divergenceBasket(
   const metrics = loadMetricsMap();
   const { bySector, bySub, heads } = labelGroups(
     sourceOfKey(sec),
-    (t, mk) => onBoard(mk, board) && inMcapBand(metrics.get(t)?.market_cap_cr, band),
+    (t, mk) => onBoard(t, mk, board) && inMcapBand(metrics.get(t)?.market_cap_cr, band),
   );
   const members = sub ? bySub.get(sec)?.get(sub) : bySector.get(sec);
   if (!members?.length) return null;

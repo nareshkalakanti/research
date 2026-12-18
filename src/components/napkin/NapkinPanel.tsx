@@ -24,6 +24,7 @@ import { earnAnnualFromNapkin } from "@/lib/earn-annual";
 import { useExpandQuarters } from "@/lib/use-expand-quarters";
 import { NapkinValuation } from "@/components/napkin/NapkinValuation";
 import { NapkinIntrinsic } from "@/components/napkin/NapkinIntrinsic";
+import { NapkinReverseDcf } from "@/components/napkin/NapkinReverseDcf";
 import { NapkinCycle } from "@/components/napkin/NapkinCycle";
 import { NapkinPeriodChart } from "@/components/napkin/NapkinPeriodChart";
 import { parseDisplayedMoney } from "@/lib/napkin/format";
@@ -341,6 +342,15 @@ export function NapkinPanel() {
                 <div className="napkin-earn-card">
                   <h3 className="napkin-mm-title">Intrinsic value</h3>
                   <NapkinIntrinsic key={data.ticker} ticker={data.ticker} exchange={data.exchange || null} />
+                </div>
+              </div>
+            </NapkinFold>
+
+            <NapkinFold id="reverse-dcf" title="What the price implies">
+              <div className="napkin-sheet-section napkin-earn-block">
+                <div className="napkin-earn-card">
+                  <h3 className="napkin-mm-title">What the price implies</h3>
+                  <NapkinReverseDcf key={data.ticker} data={data} />
                 </div>
               </div>
             </NapkinFold>

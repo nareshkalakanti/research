@@ -2,7 +2,9 @@ import { cachedAnnualCf, cachedAnnualPlBs, fetchScreenerAnnualCf, fetchScreenerP
 import { loadCachedQuartersSeries } from "@/lib/screener-quarters";
 import { fetchScreenerTopRatios } from "@/lib/screener-ratios";
 import { openSqliteNamed } from "@/lib/sqlite-utils";
-import { toYfinanceSymbol } from "@/lib/yfinance";
+import { toYfinanceSymbol, yfSymbolCandidates } from "@/lib/yfinance";
+import { earlierExchangeSymbols } from "@/lib/exchange-bars";
+import { fetchGrowwDailyBarsOne } from "@/lib/ohlc";
 import { industryPbBand, type IndustryPbBand } from "@/lib/napkin/industry-pb-band";
 
 /**
@@ -444,12 +446,48 @@ export async function intrinsicRange(ticker: string, exchange: string | null): P
   const startYm = start.toISOString().slice(0, 7);
   // A short NSE history may only mean the stock moved to NSE late (e.g. Rubfila: BSE for
   // decades, NSE from Aug 2024). Its BSE prices then reach further back: use those.
-  if (bars[0]!.ym > startYm && symbol.endsWith(".NS")) {
-    const bse = toYfinanceSymbol(ticker, "BSE");
-    const older = bse && bse !== symbol ? await yahooMonthly(bse) : [];
-    if (older.length && older[0]!.ym < bars[0]!.ym) {
-      symbol = bse;
-      bars = older;
+  // A short history may be the wrong Yahoo symbol, not a recent listing:
+  //  - NSE SME: Yahoo now keeps the history on bare .NS (AIMTRON.NS from Jun 2024),
+  //    -SM.NS has a single bar;
+  //  - a BSE veteran new to NSE (Rubfila): its .BO history reaches further back;
+  //  - a renamed stock (Singer India: SINGER.BO back to 2016, SINGERIND only from Mar 2026),
+  //    found by ISIN in the exchange daily files.
+  // The longest history whose latest close agrees with today's (within 15%: not a ghost
+  // listing) is kept, with the newer months of the short series added on.
+  if (bars[0]!.ym > startYm) {
+    const bare = ticker.trim().toUpperCase().replace(/-SM$/, "");
+    const candidates = [
+      ...yfSymbolCandidates(ticker, exchange),
+      `${bare}.NS`,
+      `${bare}.BO`,
+      ...earlierExchangeSymbols(bare).map((o) => `${o.symbol}.${o.ex === "BSE" ? "BO" : "NS"}`),
+    ];
+    const tried = new Set([symbol]);
+    const ref = bars.at(-1)!;
+    for (const alt of candidates) {
+      if (!alt || tried.has(alt)) continue;
+      tried.add(alt);
+      const older = await yahooMonthly(alt);
+      if (!older.length || older[0]!.ym >= bars[0]!.ym) continue;
+      const near = older.find((b) => b.ym === ref.ym) ?? older.at(-1)!;
+      if (Math.abs(near.close / ref.close - 1) >= 0.15) continue;
+      const lastYm = older.at(-1)!.ym;
+      symbol = alt;
+      bars = [...older, ...bars.filter((b) => b.ym > lastYm)];
+      if (bars[0]!.ym <= startYm) break;
+    }
+    // NSE SME names Yahoo has no history for at all (Ambani Orgo: a single -SM.NS bar):
+    // Groww's NSE daily closes, as the Trend and price charts use, made monthly.
+    if (bars[0]!.ym > startYm && /SME/i.test(exchange ?? "") && !/BSE/i.test(exchange ?? "")) {
+      const daily = await fetchGrowwDailyBarsOne(bare, "NSE", HISTORY_YEARS * 366).catch(() => []);
+      const byYm = new Map<string, number>();
+      for (const d of daily) if (d.close > 0) byYm.set(d.date.slice(0, 7), d.close);
+      const monthly = [...byYm.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([ym, close]) => ({ ym, close }));
+      if (monthly.length && monthly[0]!.ym < bars[0]!.ym) {
+        const lastYm = monthly.at(-1)!.ym;
+        symbol = `${bare} (NSE, Groww)`;
+        bars = [...monthly, ...bars.filter((b) => b.ym > lastYm)];
+      }
     }
   }
   const listed = bars[0]!.ym > startYm ? bars[0]!.ym : null;
