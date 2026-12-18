@@ -281,15 +281,16 @@ function periodChangePct(full: Pt[], range: RangeKey): number | null {
 /** CWA 2 Sigma weekly trades from /api/quote-tape (Monday week keys). */
 type Cwa = {
   buys: string[];
-  sells: Array<{ date: string; reason: "trail" | "stop" }>;
+  sells: Array<{ date: string; reason: "trail" | "stop" | "ema" }>;
   /** Trade still open: buy close, its week, and this week's stop. */
   open: { date: string; entry: number; sl: number } | null;
 };
 
 const CWA_BUY_TIP =
   "CWA 2 Sigma buy: weekly close broke above the upper Bollinger band (50, 2) and is above the 100-week EMA.";
-const CWA_SELL_TIP: Record<"trail" | "stop", string> = {
+const CWA_SELL_TIP: Record<"trail" | "stop" | "ema", string> = {
   trail: "CWA 2 Sigma sell: weekly close fell below the ATR stop (last week's close − 1.8 × ATR 14).",
+  ema: "CWA 2 Sigma sell: weekly close fell below the 100-week EMA.",
   stop: "CWA 2 Sigma sell: weekly close 20% or more below the buy.",
 };
 

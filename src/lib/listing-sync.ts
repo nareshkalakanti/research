@@ -42,7 +42,7 @@ import { ensureCompanyAboutRow } from "./company-about-write";
 import { ensureGovernanceCompanyStub } from "./governance-write";
 import { invalidateCompanyCache } from "./db";
 import { openSqliteNamed } from "./sqlite-utils";
-import { exchangeIsinOf } from "./exchange-bars";
+import { exchangeIsinOf, recentlyTradedSymbols } from "./exchange-bars";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const ABOUT_PATH = path.join(DATA_DIR, "company_about.db");
@@ -364,6 +364,7 @@ export async function runListingSync(opts?: {
     const prevKind = new Map(prevRows.map((r) => [r.t, r.status]));
     const prevRenamed = new Map(prevRows.filter((r) => r.status === "renamed" && r.nt).map((r) => [r.t, r.nt]));
     const renameTo = new Map<string, string>();
+    const tradedLately = recentlyTradedSymbols(14);
     for (const [t, m] of appMarket) {
       // Kept as a BSE name but the company now trades on NSE under another symbol
       // (CREATIVE → CNL, WORTH → WORTHPERI): the NSE ticker is the one to keep.
@@ -389,7 +390,9 @@ export async function runListingSync(opts?: {
       if (m.toUpperCase() === "BSE" && (!bseMainOk || bseMainAll.has(t))) continue;
       const nt = renameTarget(t);
       if (nt) renameTo.set(t, nt);
-      else res.delisted.push(t);
+      // Still trading per the exchange daily files: a list that left it out is
+      // incomplete (BSE's API dropped SpiceJet, SML… in Dec 2026), not a delisting.
+      else if (!tradedLately.has(t)) res.delisted.push(t);
     }
     // Back on a list → clear the old status.
     for (const t of prevStatus) {

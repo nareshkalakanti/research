@@ -5,9 +5,12 @@
  * Buy  — out of a trade, the close breaks above the upper band (it was at or
  *        below it the bar before) and is above the 100 EMA.
  * Sell — in a trade, the close falls below the ATR stop (last bar's close −
- *        1.8 × last bar's ATR; it is set fresh each bar, it does not only move up)
- *        or 20% below the buy close. Checked against TradingView's Dashboard
- *        (AXISBANK 2026-12: SL 1347.0 = 1467.5 − 1.8 × 66.9).
+ *        1.8 × last bar's ATR; it is set fresh each bar, it does not only move up),
+ *        below the 100 EMA, or 20% below the buy close. Checked against TradingView's
+ *        Dashboard (AXISBANK 2026-12: SL 1347.0 = 1467.5 − 1.8 × 66.9; MARKSANS: the
+ *        EMA exit sells Aug 2025 at 178.6, then Buy 246.2 May 2026, SL 242.8 — without
+ *        it the Dec 2022 buy at 61.6 never closed, as a slow fall stays above a stop
+ *        that is re-set below each close).
  * No new buy until after a sell. Pure: bars in, dates out.
  */
 import { atr, bollingerBands, ema, type Bar } from "./indicators";
@@ -21,7 +24,7 @@ export const CWA = {
   stopPct: 20,
 } as const;
 
-export type CwaSell = { date: string; reason: "trail" | "stop" };
+export type CwaSell = { date: string; reason: "trail" | "stop" | "ema" };
 
 /**
  * The trade still open after the last bar — TradingView's Dashboard: Buy (entry
@@ -65,8 +68,10 @@ export function cwaSigmaTrades(bars: Bar[]): { buys: string[]; sells: CwaSell[];
     const atrStop = pa != null ? closes[k - 1]! - CWA.atrFactor * pa : -Infinity;
     const hard = entry * (1 - CWA.stopPct / 100);
     sl = Math.max(atrStop, hard);
-    if (c < atrStop || c <= hard) {
-      sells.push({ date: bars[k]!.date, reason: c < atrStop && atrStop >= hard ? "trail" : "stop" });
+    const e = emaV[k];
+    if (c < atrStop || c <= hard || (e != null && c < e)) {
+      const reason = c < atrStop && atrStop >= hard ? "trail" : c <= hard ? "stop" : c < atrStop ? "trail" : "ema";
+      sells.push({ date: bars[k]!.date, reason });
       inTrade = false;
     }
   }

@@ -290,3 +290,27 @@ export function exchangeIsinOf(ticker: string): string | null {
     return null;
   }
 }
+
+/**
+ * Symbols with a trade on any exchange in the last `days` days of the daily files
+ * (read-only). Empty when the files have not been loaded.
+ */
+export function recentlyTradedSymbols(days: number): Set<string> {
+  try {
+    const db = openSqliteNamed(DB, { readonly: true, wal: true });
+    try {
+      const last = (db.prepare(`SELECT MAX(day) AS d FROM trades`).get() as { d: string | null }).d;
+      if (!last) return new Set();
+      const from = new Date(Date.parse(`${last}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+      return new Set(
+        (db.prepare(`SELECT DISTINCT symbol FROM trades WHERE day >= ?`).all(from) as Array<{ symbol: string }>).map((r) =>
+          r.symbol.toUpperCase(),
+        ),
+      );
+    } finally {
+      db.close();
+    }
+  } catch {
+    return new Set();
+  }
+}
