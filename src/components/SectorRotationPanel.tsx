@@ -15,6 +15,7 @@ import { isRightsOrPartlyPaid } from "@/lib/listing-name-match";
 import { napkinUrl, tradingviewUrl, websiteUrl } from "@/lib/links";
 import { ReviewPlusButton } from "@/components/ReviewPlusButton";
 import { StockLinks } from "@/components/StockLinks";
+import SectorLeaders from "@/components/SectorLeaders";
 import {
   ROTATION_MA_PERIODS,
   ROTATION_RANGES,
@@ -813,6 +814,30 @@ export function SectorRotationPanel() {
   const [shotDrag, setShotDrag] = useState(false);
   const [shotLog, setShotLog] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Charts: the basket cards · Leaders: industries leading on 6M / 3M / 1Y with their Value-ranked stocks. */
+  const [view, setView] = useState<"charts" | "leaders">("charts");
+  const [groupsOf, setGroupsOf] = useState<Record<string, string[]>>({});
+  const groupsAsked = useRef(false);
+  useEffect(() => {
+    if (view !== "leaders" || groupsAsked.current) return;
+    groupsAsked.current = true;
+    fetch(`/api/sector-rotation?groupsOf=1`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j: { groups?: Record<string, string[]> }) => setGroupsOf(j.groups ?? {}))
+      .catch(() => {
+        groupsAsked.current = false;
+      });
+  }, [view]);
+  const leadersCapQs = `&minCap=${Number(minCap) || 0}&maxCap=${Number(maxCap) || 0}&board=all&src=trend`;
+  const leadersCapWords = (() => {
+    const lo = Number(minCap) || 0;
+    const hi = Number(maxCap) || 0;
+    const cr = (n: number) => `₹${n.toLocaleString("en-IN")} Cr`;
+    if (lo && hi) return `from ${cr(lo)} to ${cr(hi)} market cap`;
+    if (hi) return `up to ${cr(hi)} market cap`;
+    if (lo) return `from ${cr(lo)} market cap up`;
+    return "of every market cap";
+  })();
   const hydrateGen = useRef(0);
   const rankGen = useRef(0);
   const detailGen = useRef(0);
@@ -1999,6 +2024,22 @@ export function SectorRotationPanel() {
 
       <div className="rot-bar">
         <div className="rot-bar-row rot-bar-row--main">
+          <div className="rot-seg" role="group" aria-label="View">
+            <button type="button" className={view === "charts" ? "on" : ""} aria-pressed={view === "charts"} onClick={() => setView("charts")}>
+              Charts
+            </button>
+            <button
+              type="button"
+              className={view === "leaders" ? "on" : ""}
+              aria-pressed={view === "leaders"}
+              onClick={() => setView("leaders")}
+              title="Industries leading on 6M, 3M and 1Y, each with its best stocks on Value"
+            >
+              Leaders
+            </button>
+          </div>
+          {view === "charts" ? (
+          <>
           <label className="rot-search rot-search--wide">
             <span aria-hidden>⌕</span>
             <input
@@ -2028,7 +2069,10 @@ export function SectorRotationPanel() {
               </button>
             ))}
           </div>
+          </>
+          ) : null}
             <>
+          {view === "charts" ? (
           <div className="rot-seg" role="group" aria-label="Movers">
             {(
               [
@@ -2061,6 +2105,8 @@ export function SectorRotationPanel() {
               </button>
             ))}
           </div>
+          ) : null}
+          {view === "charts" ? (
           <button
             type="button"
             className={watchOnly ? "rot-watch on" : "rot-watch"}
@@ -2070,6 +2116,7 @@ export function SectorRotationPanel() {
             <span aria-hidden>★</span>
             <em className="rot-watch-label">Watchlist</em>
           </button>
+          ) : null}
           <label className="rot-min-n" title="Hide baskets with fewer names">
             <span className="rot-min-n-label">Min</span>
             <select
@@ -2087,6 +2134,7 @@ export function SectorRotationPanel() {
             </>
         </div>
         <div className="rot-bar-row rot-bar-row--period">
+          {view === "charts" ? (
           <div className="rot-seg rot-seg--quiet rot-seg--period" role="group" aria-label="Period">
             {ROTATION_RANGES.map((r) => (
               <button
@@ -2100,6 +2148,7 @@ export function SectorRotationPanel() {
               </button>
             ))}
           </div>
+          ) : null}
           <span className="rot-bar-spacer" />
           <div className="rot-seg rot-seg--quiet" role="group" aria-label="Index type">
             <button
@@ -2287,6 +2336,17 @@ export function SectorRotationPanel() {
         </div>
       ) : null}
 
+      {view === "leaders" ? (
+        <SectorLeaders
+          weight={weight}
+          minN={minN}
+          capQs={leadersCapQs}
+          filterWords={leadersCapWords}
+          source="stockscans"
+          groupsOf={groupsOf}
+          trend
+        />
+      ) : (
       <div className={openId ? "rot-shell is-drawer" : "rot-shell"}>
         <div className="rot-shell-main">
           <div className="rot-pager">
@@ -2632,6 +2692,7 @@ export function SectorRotationPanel() {
           </>
         ) : null}
       </div>
+      )}
     </section>
   );
 }

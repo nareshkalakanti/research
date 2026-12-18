@@ -29878,3 +29878,22 @@ html .vx-table.bb-table thead th { white-space: normal; max-width: 7.5em; paddin
   padding: 0 7px;
   margin-left: 4px;
 }
+
+.sl-list-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sl-list-head .sl-sec { margin-right: auto; }
+
+/* Trends › Leaders stage (Emerging / Established / Fading): neutral, the word carries it. */
+.result-tag.sl-stage {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.66rem;
+  padding: 0 6px;
+  margin-left: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+/* Leaders: NP right after the stock name. */
+.sl-np { margin-left: 4px; vertical-align: 1px; }

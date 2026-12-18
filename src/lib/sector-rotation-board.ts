@@ -1358,6 +1358,36 @@ async function bandRankSnapshot(weight: RotationWeight, band: NonNullable<McapBa
   return job;
 }
 
+/** A Trends industry basket for Leaders: its card returns, and its members inside the cap range. */
+export type TrendBasket = {
+  id: string;
+  label: string;
+  sector: string;
+  members: SectorMember[];
+  /** Basket return by range chip: the same figures the Trends cards and Top 20 use. */
+  pct: Record<string, number | null>;
+};
+
+/** Every Trends industry basket with its card returns (same weight and cap range as the cards). */
+export async function trendIndustryBaskets(
+  weight: RotationWeight,
+  band: McapBand,
+): Promise<{ as_of: string; baskets: TrendBasket[]; bench: Record<string, number | null> }> {
+  const snap = band ? await bandRankSnapshot(weight, band) : await rankSnapshot(weight);
+  const metrics = loadMetricsMap();
+  const baskets = listRotationSectors().map((sec) => {
+    const tickers = sec.members.map((m) => m.ticker.toUpperCase());
+    return {
+      id: sec.id,
+      label: sec.label,
+      sector: stockscansSectorForMembers(tickers, sec.label) ?? "",
+      members: bandMembers(sec.members, metrics, band),
+      pct: snap.bySector.get(sec.id)?.pct ?? {},
+    };
+  });
+  return { as_of: snap.last || "", baskets, bench: snap.bench };
+}
+
 /**
  * All range returns for every basket in one pull (no sparklines / no liteCard).
  * Client stores this once per weight and switches 1D…5Y locally.
@@ -1841,6 +1871,8 @@ type DivergenceSnap = {
   subMembers: Map<string, SectorMember[]>;
 };
 const divergenceCache = new Map<string, DivergenceSnap>();
+/** µMono, V-Mono and Trends Leaders each keep their own source / cap / weight snapshots: room for all of them. */
+const DIVERGENCE_CACHE_MAX = 16;
 const divergenceInflight = new Map<string, Promise<DivergenceSnap>>();
 
 /** Listing board: every stock, main board only (NSE, BSE), or SME only (NSE SME, BSE SME). */
@@ -1964,7 +1996,7 @@ export async function buildDivergence(
   })()
     .then((snap) => {
       divergenceCache.set(key, snap);
-      while (divergenceCache.size > BAND_RANK_MAX) divergenceCache.delete(divergenceCache.keys().next().value!);
+      while (divergenceCache.size > DIVERGENCE_CACHE_MAX) divergenceCache.delete(divergenceCache.keys().next().value!);
       return snap;
     })
     .finally(() => divergenceInflight.delete(key));

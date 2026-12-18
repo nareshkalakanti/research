@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { loadMetricsMap } from "@/lib/metrics";
 import { rankValueSet } from "@/lib/value-rank";
-import { buildSectorLeaders } from "@/lib/sector-leaders";
+import { buildSectorLeaders, buildTrendLeaders } from "@/lib/sector-leaders";
 import { valueLegsForTickers } from "@/lib/value-tools";
 import { bootstrapCompanyTicker } from "@/lib/company-ticker-bootstrap";
 import { invalidateCompanyCache } from "@/lib/db";
@@ -133,6 +133,10 @@ export async function GET(req: NextRequest) {
     // Sector leaders: top sub-sectors over 1Y / 6M / 3M / 1M, and the leaders' stocks by Value rank.
     if (sp.get("leaders") === "1") {
       const minN = Math.max(1, Math.min(50, Number(sp.get("minN")) || 3));
+      // Trends › Leaders: the Trends industry baskets on their card returns (the page's own cap range and Min).
+      if (sp.get("src") === "trend") {
+        return NextResponse.json({ ok: true, ...(await buildTrendLeaders(weight, band, minN)) });
+      }
       return NextResponse.json({ ok: true, ...(await buildSectorLeaders(weight, divBand, parseDivergenceBoard(sp.get("board")), minN, parseDivergenceSource(sp.get("src")))) });
     }
     if (sp.get("divergence") === "1") {

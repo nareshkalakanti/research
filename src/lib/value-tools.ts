@@ -101,11 +101,23 @@ function fullYearIdx(dates: string[]): number[] {
   return out;
 }
 
+/** Parsed legs, kept until either Screener cache table changes (a row added, removed or re-fetched). */
+let screenerLegsCache: { stamp: string; map: Map<string, ScreenerLegs> } | null = null;
+
 function loadScreenerLegs(): Map<string, ScreenerLegs> {
   const out = new Map<string, ScreenerLegs>();
   try {
     const db = openSqliteNamed("metrics.db", { readonly: true, wal: true });
     try {
+      const stamp = JSON.stringify(
+        db
+          .prepare(
+            `SELECT (SELECT COUNT(*) FROM screener_annual_cache) AS a, (SELECT MAX(fetched_at) FROM screener_annual_cache) AS b,
+                    (SELECT COUNT(*) FROM screener_annual_bs_cache) AS c, (SELECT MAX(fetched_at) FROM screener_annual_bs_cache) AS d`,
+          )
+          .get(),
+      );
+      if (screenerLegsCache?.stamp === stamp) return screenerLegsCache.map;
       for (const r of db.prepare(`SELECT UPPER(ticker) AS t, annual_json FROM screener_annual_cache`).all() as Array<{
         t: string;
         annual_json: string;
@@ -155,6 +167,7 @@ function loadScreenerLegs(): Map<string, ScreenerLegs> {
           /* skip */
         }
       }
+      screenerLegsCache = { stamp, map: out };
     } finally {
       db.close();
     }
